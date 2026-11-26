@@ -3,8 +3,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { appShell } from '#lib/app-shell.js';
 import { scenarioShell } from '#lib/scenario-shell.js';
-import { createFlow, writeFlowFile } from '#lib/core';
+import { createFlow, readFlowFile, writeFlowFile } from '#lib/core';
 import type { Shell } from '#lib/host.js';
+import type { ServerAdapter } from '#lib/server-api.js';
 import { OPEN_LINK_FEATURE } from '#lib/shell-open-link.js';
 import { cloudEditor, fakeDraftStore, fakeHost, fakeServer, fakeSettings, flush, testEditor, type FakeCloudFlow } from '#lib/test-fakes.js';
 import { flowOf, libSample } from '#lib/test-flows.js';
@@ -42,6 +43,21 @@ function linkingShell(held: string | null, features = [OPEN_LINK_FEATURE, 'setti
 			held = token;
 			listener?.();
 		}
+	};
+}
+
+/** 讀分享連結先卡住（讀流程要一下子）：release() 才讀；stop() 之後點的不再卡。 */
+function slowLinks(server: ServerAdapter) {
+	const read = server.linkedFlow.bind(server);
+	const held = Promise.withResolvers<void>();
+	let holding = true;
+	server.linkedFlow = async (token) => {
+		if (holding) await held.promise;
+		return read(token);
+	};
+	return {
+		release: () => held.resolve(),
+		stop: () => (holding = false)
 	};
 }
 
@@ -172,7 +188,141 @@ describe('點分享連結打開 App', () => {
 		await flush();
 		expect(s.editor.file.source.kind).not.toBe('link');
 		expect(s.editor.file.cloud).not.toBeNull();
-		expect(openRoom.mock.calls.length - close.mock.calls.length).toBeLessThanOrEqual(1);
+		expect(openRoom.mock.calls.length - close.mock.calls.length).toBe(0);
+		disconnect();
+	});
+
+	it('點連結時剛改的名字還沒進草稿（不到 1 秒）：換過去前先存，草稿是改過的', async () => {
+		const { shell, hand } = linkingShell(null);
+		fakeHost({ shell });
+		const drafts = fakeDraftStore();
+		const { editor, session } = testEditor(null, { draftStore: drafts.store, server: linkServer() });
+		const disconnect = editor.file.connect();
+		await flush();
+		editor.file.create(flowOf(createFlow({ name: '練習', field: { strips: 9, layout: 'vertical' } })));
+		await flush();
+		session.ask.send({ name: 'renameFlow', args: ['區賽'] });
+		hand('share-1');
+		await flush();
+		await flush();
+		expect(session.flow?.name).toBe('測試');
+		const names = [...drafts.all.values()].map((d) => {
+			const r = readFlowFile(d.bytes);
+			return r.kind === 'ok' ? r.flow.name : '';
+		});
+		expect(names).toContain('區賽');
+		disconnect();
+	});
+
+	it('讀連結時雲端流程又多了沒送到的步：不換，沒送到的步不丟', async () => {
+		const { shell, hand } = linkingShell(null);
+		fakeHost({ shell });
+		const s = await cloudEditor();
+		s.state.flows.push(structuredClone(wangsFlow));
+		const slow = slowLinks(s.server);
+		const disconnect = s.editor.file.connect();
+		await flush();
+		hand('share-1');
+		await flush();
+		s.state.holdRoom = true;
+		s.session.ask.send({ name: 'renameFlow', args: ['區賽'] });
+		slow.release();
+		await flush();
+		await flush();
+		expect(s.editor.file.source.kind).toBe('cloud');
+		expect(s.editor.file.cloud!.unsent).toBe(1);
+		expect(s.session.notice).toBe('還有 1 步沒送到雲端：送到了再點一次分享連結');
+		disconnect();
+	});
+
+	it('讀連結時全上表改了格子：先問，答應丟掉才換', async () => {
+		const { shell, hand } = linkingShell(null);
+		fakeHost({ shell });
+		const server = linkServer();
+		const slow = slowLinks(server);
+		const { editor, session } = testEditor(null, { server });
+		const disconnect = editor.file.connect();
+		await flush();
+		editor.file.create(flowOf(createFlow({ name: '練習', field: { strips: 9, layout: 'vertical' } })));
+		hand('share-1');
+		await flush();
+		let go: (() => void) | null = null;
+		session.practiceLeave = (then) => (go = then);
+		slow.release();
+		await flush();
+		await flush();
+		expect(session.flow?.name).toBe('練習');
+		expect(go).not.toBeNull();
+		session.practiceLeave = null;
+		go!();
+		await flush();
+		await flush();
+		expect(session.flow?.name).toBe('測試');
+		disconnect();
+	});
+
+	it('答應丟掉全上表後先點的那條讀到打不開、已經開了後點的：不說先點那條打不開', async () => {
+		const { shell, hand } = linkingShell(null);
+		fakeHost({ shell });
+		const server = linkServer();
+		const { editor, session } = testEditor(null, { server });
+		const disconnect = editor.file.connect();
+		await flush();
+		editor.file.create(flowOf(createFlow({ name: '練習', field: { strips: 9, layout: 'vertical' } })));
+		let go: (() => void) | null = null;
+		session.practiceLeave = (then) => (go = then);
+		hand('share-old');
+		await flush();
+		session.practiceLeave = null;
+		const slow = slowLinks(server);
+		go!();
+		await flush();
+		slow.stop();
+		hand('share-1');
+		await flush();
+		await flush();
+		expect(session.flow?.name).toBe('測試');
+		const said = session.notice;
+		slow.release();
+		await flush();
+		await flush();
+		expect(session.flow?.name).toBe('測試');
+		expect(session.notice).toBe(said);
+		expect(editor.file.openError).toBe('');
+		disconnect();
+	});
+
+	it('答應丟掉全上表後先點的那條還在讀、又點了別條：開的是後點的那條', async () => {
+		const { shell, hand } = linkingShell(null);
+		fakeHost({ shell });
+		const later: FakeCloudFlow = {
+			...structuredClone(wangsFlow),
+			id: 'c8',
+			flow: flowOf(createFlow({ name: '區賽', field: { strips: 9, layout: 'vertical' } })),
+			link: 'share-2'
+		};
+		const server = fakeServer({ flows: [structuredClone(wangsFlow), later] }).server;
+		const { editor, session } = testEditor(null, { server });
+		const disconnect = editor.file.connect();
+		await flush();
+		editor.file.create(flowOf(createFlow({ name: '練習', field: { strips: 9, layout: 'vertical' } })));
+		let go: (() => void) | null = null;
+		session.practiceLeave = (then) => (go = then);
+		hand('share-1');
+		await flush();
+		session.practiceLeave = null;
+		const slow = slowLinks(server);
+		go!();
+		await flush();
+		slow.stop();
+		hand('share-2');
+		await flush();
+		await flush();
+		expect(session.flow?.name).toBe('區賽');
+		slow.release();
+		await flush();
+		await flush();
+		expect(session.flow?.name).toBe('區賽');
 		disconnect();
 	});
 

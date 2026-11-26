@@ -117,6 +117,8 @@ export class FlowFile {
 	#handing: Promise<unknown> = Promise.resolve();
 	/** 正在開殼交來的檔（拿到了、還沒開好或還在問）：App 換新網頁要等它（#384 審查）。 */
 	#handingFile = false;
+	/** 殼交來第幾條分享連結：還在讀的舊的那條不蓋掉後點的。 */
+	#linkTurn = 0;
 
 	/** 給編輯器的流程算從檔案開的。 */
 	constructor(editor: Editor) {
@@ -587,8 +589,9 @@ export class FlowFile {
 	/**
 	 * 用分享連結打開（網址 #share=…）：已經登入、有權限的人照自己的權限打開（跟從首頁點的一樣）；
 	 * 沒有權限的只拿到編排（沒有紀錄），只能看：不連房間、沒有草稿。連結關了、換了，首頁說打不開。
+	 * still：讀好了、要換上前最後再看一次，回 false 就不開（殼交來的連結）。
 	 */
-	async openLink(token: string) {
+	async openLink(token: string, still = () => true) {
 		const server = this.#editor.adapters.server;
 		let found;
 		try {
@@ -601,9 +604,10 @@ export class FlowFile {
 			this.#openError = m.file_link_dead();
 			return;
 		}
-		if (found.role) return this.openCloud(found.id);
+		if (found.role) return this.openCloud(found.id, false, still);
 		const flow = found.flow as Flow;
 		const music = await this.#editor.readMusic(await this.#cloudAudio(flow, (audioId) => server.linkAudioBytes(token, audioId)));
+		if (!still()) return;
 		this.#start(flow, 'cloud', newDraftId(), music);
 		this.#source = { kind: 'link', id: found.id };
 		this.#rememberLast();
@@ -1124,23 +1128,38 @@ export class FlowFile {
 			const token = await takeOpenedLink(host().shell).catch(() => null);
 			if (!token) return false;
 			this.#reopening = false;
+			const turn = ++this.#linkTurn;
 			const { session, adapters } = this.#editor;
-			if (session.flow) adapters.pendingInput.flush();
-			const unsent = this.cloud?.unsent ?? 0;
-			if (unsent) {
-				session.notice = (unsent === 1 ? m.link_open_after_unsent_one : m.link_open_after_unsent)({ n: unsent });
-				return true;
-			}
+			// 拿到連結時、讀好流程和音樂要換上時各看一次（讀的時候改的也算，跟開交來的檔一樣）。
+			// left：答應丟掉的那張全上表，不再問；後來又點了別條：這條不開
+			type Guard = (go: () => void) => void;
+			const blocked = (left: Guard | null) => {
+				if (turn !== this.#linkTurn) return true;
+				if (session.flow) adapters.pendingInput.flush();
+				const unsent = this.cloud?.unsent ?? 0;
+				if (unsent) {
+					session.notice = (unsent === 1 ? m.link_open_after_unsent_one : m.link_open_after_unsent)({ n: unsent });
+					return true;
+				}
+				const leave = session.practiceLeave;
+				if (leave && leave !== left) {
+					leave(() => void open(leave));
+					return true;
+				}
+				// 不先問就換：停手還不到 1 秒、還沒進草稿的改動現在存
+				if (this.#draftTimer !== undefined) this.#saveDraftNow();
+				return false;
+			};
 			// 開著別支時打不開（連結關了、連不上）：首頁的錯誤看不到，改用提示說
-			const open = async () => {
-				await this.openLink(token);
+			const open = async (left: Guard | null) => {
+				await this.openLink(token, () => !blocked(left));
+				// 後來又點了別條（可能已經開好了）：這條打不開不說
+				if (turn !== this.#linkTurn) this.#openError = '';
 				if (!session.flow || !this.#openError) return;
 				session.notice = this.#openError;
 				this.#openError = '';
 			};
-			const leave = session.practiceLeave;
-			if (leave) leave(() => void open());
-			else await open();
+			if (!blocked(null)) await open(null);
 			return true;
 		} finally {
 			this.#handingFile = false;
