@@ -115,7 +115,7 @@ async fn privacy_and_support_with_a_trailing_slash_go_to_the_page() {
     }
 }
 
-/// 自動填密碼（#395）：iPhone 照這個檔認 App 和網站是一家的。要是 JSON；
+/// 自動填密碼（#395）、點分享連結打開 App：iPhone 照這個檔認 App 和網站是一家的。要是 JSON；
 /// 沒有這條路由的話會拿到 200.html（狀態也是 200），所以連檔案類型、內容一起比。
 #[tokio::test]
 async fn apple_app_site_association_is_json_naming_the_app() {
@@ -135,7 +135,14 @@ async fn apple_app_site_association_is_json_naming_the_app() {
     assert_eq!(
         json,
         serde_json::json!({
-            "webcredentials": { "apps": ["N5HMWTF697.com.littlebluewhite.cheereditor"] }
+            "webcredentials": { "apps": ["N5HMWTF697.com.littlebluewhite.cheereditor"] },
+            // 點分享連結打開 App：只認首頁的 #share=…，設密碼的信、使用說明照樣開網頁
+            "applinks": {
+                "details": [{
+                    "appIDs": ["N5HMWTF697.com.littlebluewhite.cheereditor"],
+                    "components": [{ "/": "/", "#": "share=?*" }]
+                }]
+            }
         })
     );
 }

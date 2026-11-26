@@ -33,6 +33,9 @@ enum ShellParts {
             // #384
             OpenFilePart.inApp(context),
 
+            // 點分享連結打開 App（萬用連結，SceneDelegate 交網址給它）。只認正式站：apple-app-site-association 只有它送
+            { let part = OpenLinkPart(site: SiteAddress.production, outbox: context.outbox); context.openLink = part; return part }(),
+
             // #385
             SaveFilePart.inApp(context),
 

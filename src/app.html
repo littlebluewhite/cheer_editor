@@ -12,6 +12,13 @@
 		<script>
 			if (location.hash.startsWith('#share=')) document.documentElement.dataset.openingLink = '';
 		</script>
+		<!-- iPhone、iPad 的 Safari 上方的「打開／取得 App」橫條（id 跟 src/lib/app-update.svelte.ts 的 APP_STORE_URL 一樣）。
+		     App 裡不放；分享連結先不放：1.0 的 App 還不會接分享連結，按「打開」會開到別支（出了會接的 App 再放）。
+		     用 document.write：跟寫死在 head 裡一樣，Safari 讀得到（之後才加進去的不一定認） -->
+		<script>
+			if (!window.__cheerShell && !location.hash.startsWith('#share='))
+				document.write('<meta name="apple-itunes-app" content="app-id=6838406228" />');
+		</script>
 		<!-- App 回上次那支（#378）：殼塞的小設定記著上次那支，首頁先藏起畫面，不先閃一下首頁（+page.svelte 接手） -->
 		<script>
 			(function () {

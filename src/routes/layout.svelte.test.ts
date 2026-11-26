@@ -40,15 +40,15 @@ describe('+layout 接手語言', () => {
 });
 
 describe('App 裡停在別頁時交來流程檔（#384）', () => {
-	/** 殼：say() 是說 fileOpened。 */
-	function fileShell() {
+	/** 殼：say() 是說 fileOpened（或 said 那一句）。 */
+	function fileShell(said = 'fileOpened') {
 		const listeners = new Set<(body: unknown) => void>();
 		const shell: Shell = {
 			inApp: true,
-			can: (f) => f === 'openFile',
+			can: (f) => f === 'openFile' || f === 'openLink',
 			send: async () => null,
 			on(name, fn) {
-				if (name !== 'fileOpened') return () => {};
+				if (name !== said) return () => {};
 				listeners.add(fn);
 				return () => listeners.delete(fn);
 			}
@@ -58,6 +58,16 @@ describe('App 裡停在別頁時交來流程檔（#384）', () => {
 
 	it('在使用說明、帳號、登入頁：回編輯器（編輯器一開就拿那個檔打開）', () => {
 		const { shell, say } = fileShell();
+		fakeHost({ shell });
+		at.route = '/guide';
+		render(Layout, { children });
+		say();
+		expect(goto).toHaveBeenCalledWith('/');
+	});
+
+	it('點分享連結打開 App 時在使用說明：一樣回編輯器（編輯器一開就拿那條連結打開）', () => {
+		vi.mocked(goto).mockClear();
+		const { shell, say } = fileShell('linkOpened');
 		fakeHost({ shell });
 		at.route = '/guide';
 		render(Layout, { children });

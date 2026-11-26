@@ -1,5 +1,13 @@
 {
 	"webcredentials": {
 		"apps": ["N5HMWTF697.com.littlebluewhite.cheereditor"]
+	},
+	"applinks": {
+		"details": [
+			{
+				"appIDs": ["N5HMWTF697.com.littlebluewhite.cheereditor"],
+				"components": [{ "/": "/", "#": "share=?*" }]
+			}
+		]
 	}
 }

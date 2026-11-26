@@ -41,6 +41,7 @@ import { host } from '#lib/host.js';
 import { loadLastFlow, loadSaveTarget, saveLastFlow, saveSaveTarget } from '#lib/local-settings.js';
 import { SETTINGS_FEATURE } from '#lib/shell-settings.js';
 import { OPEN_FILE_FEATURE, takeOpenedFile } from '#lib/shell-open-file.js';
+import { OPEN_LINK_FEATURE, takeOpenedLink } from '#lib/shell-open-link.js';
 import { SAVE_FILE_FEATURE, shareFlowFile } from '#lib/shell-save-file.js';
 import { m } from '#lib/paraglide/messages.js';
 
@@ -170,9 +171,15 @@ export class FlowFile {
 			const open = () => this.#openHandedFile();
 			this.#handing = this.#handing.then(open, open);
 		});
+		// 點分享連結打開開著的 App：一樣排在前一個交來的後面
+		const stopLinks = host().shell.on('linkOpened', () => {
+			const open = () => this.#openHandedLink();
+			this.#handing = this.#handing.then(open, open);
+		});
 		return () => {
 			stopHearing();
 			stopFiles();
+			stopLinks();
 			this.pageClosed();
 			channel?.close();
 			this.#channel = null;
@@ -1105,7 +1112,35 @@ export class FlowFile {
 		return true;
 	}
 
-	/** 正在開殼交來的檔（還在解碼、還在問救回修改或丟掉修改）：不在這時換新網頁，不然要再交一次。 */
+	/**
+	 * 打開殼收著的分享連結（點分享連結打開 App）：照分享連結的規則（openLink）。直接換過去，不先問：
+	 * 本機流程有草稿、雲端流程每一步都存了。只有兩種先不換：開著的雲端流程還有沒送到的步（說送到了再點一次）、
+	 * 全上表改過格子還開著（跟切頁一樣先問，丟掉才換）。殼不會、沒有連結回 false。
+	 */
+	async #openHandedLink(): Promise<boolean> {
+		if (!host().shell.can(OPEN_LINK_FEATURE)) return false;
+		this.#handingFile = true;
+		try {
+			const token = await takeOpenedLink(host().shell).catch(() => null);
+			if (!token) return false;
+			this.#reopening = false;
+			const { session, adapters } = this.#editor;
+			if (session.flow) adapters.pendingInput.flush();
+			const unsent = this.cloud?.unsent ?? 0;
+			if (unsent) {
+				session.notice = (unsent === 1 ? m.link_open_after_unsent_one : m.link_open_after_unsent)({ n: unsent });
+				return true;
+			}
+			const leave = session.practiceLeave;
+			if (leave) leave(() => void this.openLink(token));
+			else await this.openLink(token);
+			return true;
+		} finally {
+			this.#handingFile = false;
+		}
+	}
+
+	/** 正在開殼交來的檔、分享連結（還在解碼、還在問救回修改或丟掉修改）：不在這時換新網頁，不然要再交一次。 */
 	get handingFile(): boolean {
 		return this.#handingFile;
 	}
@@ -1160,6 +1195,10 @@ export class FlowFile {
 		// 點流程檔打開 App（#384）：開那個檔，不開上次那支。殼不會就不多等一下（網頁版照舊）
 		else if (host().shell.can(OPEN_FILE_FEATURE) && (await this.#openHandedFile())) {
 			// 開了交來的檔
+		}
+		// 點分享連結打開 App：開那條連結，不開上次那支。殼不會就不多等一下（網頁版照舊）
+		else if (host().shell.can(OPEN_LINK_FEATURE) && (await this.#openHandedLink())) {
+			// 開了交來的連結
 		}
 		else if (last.startsWith(CLOUD_LAST)) await this.#reopenCloud(last.slice(CLOUD_LAST.length));
 		else if (last) await this.#openDraft(last, true);

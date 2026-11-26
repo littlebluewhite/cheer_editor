@@ -55,7 +55,7 @@ src/lib/app-shell.ts      網頁這邊：讀 window.__cheerShell，useShellIfInA
 
 - **bundle ID**：`com.littlebluewhite.cheereditor`（專案檔的 `PRODUCT_BUNDLE_IDENTIFIER`）。#362 定的，已經在 Apple 登記、綁在 App Store Connect 的 App 紀錄上，不能再改。
 - **簽章**：自動簽章，Team ID `N5HMWTF697`（專案檔的 `DEVELOPMENT_TEAM`，#362 的留言；可以進公開的 repo，ADR 0023）。簽章金鑰、Apple 帳號、裝置識別資料不進 repo。
-- **自動填密碼**（#395）：`App/CheerEditor.entitlements` 開 Associated Domains `webcredentials:littlebluewhite.com`（專案檔的 `CODE_SIGN_ENTITLEMENTS`），網站送 `/.well-known/apple-app-site-association`（`server/apple-app-site-association.json`，docs/deploy.md「自動填密碼用的檔」）。網址跟 `SiteAddress.production` 同一個。包在 App 裡會不會真的出現自動填還沒驗（要付費帳號的真機，#401）；沒出現就拿掉這兩樣加上伺服器那條路由、線上檢查那條，Team ID 留著。
+- **自動填密碼**（#395）：`App/CheerEditor.entitlements` 開 Associated Domains `webcredentials:littlebluewhite.com`（專案檔的 `CODE_SIGN_ENTITLEMENTS`），網站送 `/.well-known/apple-app-site-association`（`server/apple-app-site-association.json`，docs/deploy.md「自動填密碼用的檔」）。網址跟 `SiteAddress.production` 同一個。包在 App 裡會不會真的出現自動填還沒驗（要付費帳號的真機，#401）；沒出現就拿掉 `webcredentials` 那兩行，Team ID 留著；同一個檔、同一條路由還有點分享連結打開 App 的 `applinks`（下面「點分享連結打開 App」），不要整個拿掉。
 - **自訂網址 `app://local/` 不要改**：這個來源是網頁存資料（IndexedDB、localStorage）的地方，換了就找不回來。
 - 版本：`MARKETING_VERSION`（1.0）、`CURRENT_PROJECT_VERSION`（建置號；專案檔寫 1 給開發版，出版指令封存時改帶 `main` 的 commit 數，docs/deploy.md「App」）。建置號就是網頁的清單 `minShellBuild` 比的那個（docs/deploy.md「網頁的清單」），殼一開始塞給網頁的 `shellBuild` 也是它。
 
@@ -97,7 +97,7 @@ xcrun simctl launch <UDID> com.littlebluewhite.cheereditor
 
 ### 「問殼」的名字
 
-`features` 裡的字串就是 `can()` 問的名字，由加那一塊的票自己取，寫在那一塊的 `feature`。現在有 `screen`（編輯畫面整頁不回彈，#376）、`drafts`（草稿存在殼裡，#377）、`settings`（小設定存在殼裡，#378）、`cloudRoom`（雲端流程的房間經過殼，#381）、`cloudMusic`（殼代傳雲端流程的音樂，#382）、`offline`（離線存放，#383）、`nowPlaying`（鎖定畫面的播放鍵，#389）、`openFile`（打開交給 App 的流程檔、「開啟流程檔」請殼叫出選檔畫面，#384）、`saveFile`（存檔蓋回原本的檔、問存到哪、「傳給別人」，#385）、`speaker`（殼讀喇叭和系統說的延遲、每個喇叭的延遲校正，#388）、`print`（列印，#391）、`webUpdate`（殼自己更新網頁，#393）；`ready` 是底層的管子，不算。取名用小寫駝峰、講那件事（例：`print`、`nowPlaying`），一取定就不要改：舊殼認得的名字凍在情境裡。
+`features` 裡的字串就是 `can()` 問的名字，由加那一塊的票自己取，寫在那一塊的 `feature`。現在有 `screen`（編輯畫面整頁不回彈，#376）、`drafts`（草稿存在殼裡，#377）、`settings`（小設定存在殼裡，#378）、`cloudRoom`（雲端流程的房間經過殼，#381）、`cloudMusic`（殼代傳雲端流程的音樂，#382）、`offline`（離線存放，#383）、`nowPlaying`（鎖定畫面的播放鍵，#389）、`openFile`（打開交給 App 的流程檔、「開啟流程檔」請殼叫出選檔畫面，#384）、`openLink`（點分享連結打開 App）、`saveFile`（存檔蓋回原本的檔、問存到哪、「傳給別人」，#385）、`speaker`（殼讀喇叭和系統說的延遲、每個喇叭的延遲校正，#388）、`print`（列印，#391）、`webUpdate`（殼自己更新網頁，#393）；`ready` 是底層的管子，不算。取名用小寫駝峰、講那件事（例：`print`、`nowPlaying`），一取定就不要改：舊殼認得的名字凍在情境裡。
 
 ### 加一塊（一件事）
 
@@ -295,6 +295,16 @@ App 裡的草稿不存在網頁的 IndexedDB，存在殼：`Application Support/
 - 管子測試 `PipeTests/OpenFilePipeTests.swift`：真的那包網頁，記著上次那支時交一個檔，開交來的那支；App 開著時交一個檔，打開它；首頁按「開啟流程檔」請殼選檔（選檔畫面換成直接回一個檔），打開它。
 - **沒試的**（測試按不到系統畫面，要手動）：在「檔案」App 裡用手點 `.cheer`；分享選單「更多」裡有沒有 App、交 `.zip`／`.cheer` 打不打得開；「開啟流程檔」的選檔畫面（選、取消）；iCloud Drive 裡還沒下載的檔；真機（#379）。
 - 分享選單能不能把 App 移到第一排：沒在裝置上驗。Apple 的 iPhone 使用手冊「Customize sharing options in an iPhone app」（https://support.apple.com/guide/iphone/iphc572ca489/ios ，2026-11-24 查，只看到搜尋摘要）寫：分享選單滑到「更多」→「編輯」，可以把一項加進「喜好項目」、拖動排順序；摘要說分享選項是照 App 各自設定（在 LINE 裡設的只管 LINE），要真機確認。
+
+## 點分享連結打開 App（萬用連結）
+
+有裝 App 的 iPhone、iPad 點分享連結（`https://littlebluewhite.com/#share=…`）直接進 App；沒裝的、電腦照樣開網頁。誰開 App、誰開網頁由系統決定，網頁不猜裝置。殼只拆出連結的那串字，網頁照分享連結的規則打開（有權限照權限，沒有只能看，`src/lib/flow-file.svelte.ts` 的 `openLink`）。殼：`ShellCore/Sources/ShellCore/Parts/OpenLinkPart.swift`（`openLink`）、`SceneDelegate.swift`。網頁：`src/lib/shell-open-link.ts`。說的話：`bridge-scenarios/current/openLink.json`。
+
+- **認哪些網址**：`App/CheerEditor.entitlements` 的 `applinks:littlebluewhite.com`，加上網站送的 `/.well-known/apple-app-site-association` 的 `applinks`（docs/deploy.md「自動填密碼用的檔」）：只認首頁的 `#share=…`。設密碼的信、使用說明、首頁照樣開網頁。`OpenLinkPart` 再擋一次：不是正式站首頁的 `#share=…` 不收（開發版連本機的伺服器也一樣只認正式站）。
+- **交給網頁**：跟流程檔一樣。`SceneDelegate` 收到網址（App 沒開著是 `willConnectTo` 的 `userActivities`，開著是 `scene(_:continue:)`）交給 `OpenLinkPart.handOver`：殼收著、說 `linkOpened`，網頁拿（`takeOpenedLink`）。拿過就沒了；App 剛打開時網頁一開始就先拿，拿到了就開它，不開上次那支。停在別頁（使用說明、帳號）就先回編輯器。
+- **開著別支時**：直接換過去，不先問（本機流程有草稿、雲端流程每一步都存了）。兩種先不換：開著的雲端流程還有沒送到的步（提示「還有 N 步沒送到雲端：送到了再點一次分享連結」），全上表改過格子還開著（跟切頁一樣先問）。用分享連結看的那支不記成上次那支，關掉 App 再開回首頁。
+- **網頁的「打開／取得 App」橫條**（Smart App Banner）：`src/app.html` 在 iPhone、iPad 的 Safari 放。App 裡不放；分享連結先不放：1.0 的 App 不會接分享連結，按「打開」會開到別支。出了會接的那版 App 再放。
+- **沒試的**：萬用連結要網站上線送新的 `apple-app-site-association`、Apple 的 CDN 抓到，再拿真機點（模擬器、測試都點不到）；LINE 裡點會不會跳 App（LINE 常開在自己的瀏覽器裡，不跳的話試 LINE 改用 Safari 開的網址參數，再不行才加「用 App 打開」的按鈕）；橫條在 Safari 出不出現（`document.write` 加的 meta）。
 
 ## 存流程檔（#385，ADR 0024）
 

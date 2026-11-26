@@ -341,6 +341,7 @@ App 的殼照這份清單從網站抓新版網頁換上（ADR 0025）。網址�
 App 裡要能填 iPhone 存的網站密碼（#395），網站要送 **`/.well-known/apple-app-site-association`**：寫著 App 的 Team ID 和 bundle ID（`N5HMWTF697.com.littlebluewhite.cheereditor`），iPhone 照它認 App 和網站是一家的。App 那邊是 `ios/App/CheerEditor.entitlements` 的 `webcredentials:littlebluewhite.com`（ios/README.md）。
 
 - 檔在 `server/apple-app-site-association.json`，伺服器編譯時包進去（`server/src/lib.rs` 的一條路由），檔案類型 `application/json`。不放 `static/`：沒有副檔名，`ServeDir` 給不出 JSON 的檔案類型；也會跟著進網頁的清單和 App。不放 `docs/`：不進映像檔。
+- 同一個檔也寫 `applinks`：點分享連結打開 App（萬用連結，ios/README.md「點分享連結打開 App」），只認首頁的 `#share=…`（`components` 的 `"/": "/"`、`"#": "share=?*"`）。App 那邊是 entitlements 的 `applinks:littlebluewhite.com`。Apple 的 CDN 會快取這個檔，改了不會馬上生效。
 - Team ID 可以公開（ADR 0023）。換 Team ID 或 bundle ID 就改這個檔，`server/tests/http.rs` 的測試跟著改。
 - `check:live` 比正式站送的跟 repo 裡的這個檔：要 200、不轉址、`application/json`、內容一樣（找不到的路徑會拿到 `200.html`、狀態也是 200，只看狀態碼會被騙）。
 
