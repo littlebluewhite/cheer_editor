@@ -1,6 +1,6 @@
 // 點分享連結打開 App（萬用連結）：殼收著連結的那串字、網頁拿來照分享連結的規則打開（沒權限只能看）；
 // 點連結打開 App 時開那條連結，不開上次那支。說的話：bridge-scenarios/current/openLink.json。
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { appShell } from '#lib/app-shell.js';
 import { scenarioShell } from '#lib/scenario-shell.js';
 import { createFlow, writeFlowFile } from '#lib/core';
@@ -148,13 +148,53 @@ describe('點分享連結打開 App', () => {
 		fakeHost({ shell });
 		const s = await cloudEditor();
 		s.state.flows.push(structuredClone(wangsFlow));
+		const close = vi.spyOn(s.room, 'close');
 		const disconnect = s.editor.file.connect();
 		await flush();
 		hand('share-1');
 		await flush();
 		await flush();
 		expect(s.editor.file.source).toEqual({ kind: 'link', id: 'c9' });
-		expect(s.editor.file.cloud).toBeNull();
+		expect(close).toHaveBeenCalled();
+		disconnect();
+	});
+
+	it('點自己有權限、正開著的那支的連結：照自己的權限開著，只有一個房間', async () => {
+		const { shell, hand } = linkingShell(null);
+		fakeHost({ shell });
+		const s = await cloudEditor({ link: 'share-1' });
+		const close = vi.spyOn(s.room, 'close');
+		const openRoom = vi.spyOn(s.server, 'openRoom');
+		const disconnect = s.editor.file.connect();
+		await flush();
+		hand('share-1');
+		await flush();
+		await flush();
+		expect(s.editor.file.source.kind).not.toBe('link');
+		expect(s.editor.file.cloud).not.toBeNull();
+		expect(openRoom.mock.calls.length - close.mock.calls.length).toBeLessThanOrEqual(1);
+		disconnect();
+	});
+
+	it('全上表改過格子還開著：先問，答應丟掉才換', async () => {
+		const { shell, hand } = linkingShell(null);
+		fakeHost({ shell });
+		const { editor, session } = testEditor(null, { server: linkServer() });
+		const disconnect = editor.file.connect();
+		await flush();
+		editor.file.create(flowOf(createFlow({ name: '練習', field: { strips: 9, layout: 'vertical' } })));
+		let go: (() => void) | null = null;
+		session.practiceLeave = (then) => (go = then);
+		hand('share-1');
+		await flush();
+		await flush();
+		expect(session.flow?.name).toBe('練習');
+		expect(go).not.toBeNull();
+		session.practiceLeave = null;
+		go!();
+		await flush();
+		await flush();
+		expect(session.flow?.name).toBe('測試');
 		disconnect();
 	});
 
