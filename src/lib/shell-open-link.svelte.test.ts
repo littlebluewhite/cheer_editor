@@ -214,6 +214,28 @@ describe('點分享連結打開 App', () => {
 		disconnect();
 	});
 
+	it('點連結打開 App、讀連結時在首頁建了一支：換過去前先存，草稿裡有它', async () => {
+		const { shell } = linkingShell('share-1');
+		fakeHost({ shell });
+		const drafts = fakeDraftStore();
+		const server = linkServer();
+		const slow = slowLinks(server);
+		const { editor, session } = testEditor(null, { draftStore: drafts.store, server });
+		const disconnect = editor.file.connect();
+		await flush();
+		editor.file.create(flowOf(createFlow({ name: '練習', field: { strips: 9, layout: 'vertical' } })));
+		slow.release();
+		await flush();
+		await flush();
+		expect(session.flow?.name).toBe('測試');
+		const names = [...drafts.all.values()].map((d) => {
+			const r = readFlowFile(d.bytes);
+			return r.kind === 'ok' ? r.flow.name : '';
+		});
+		expect(names).toContain('練習');
+		disconnect();
+	});
+
 	it('讀連結時雲端流程又多了沒送到的步：不換，沒送到的步不丟', async () => {
 		const { shell, hand } = linkingShell(null);
 		fakeHost({ shell });

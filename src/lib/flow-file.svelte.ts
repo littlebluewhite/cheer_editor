@@ -60,6 +60,8 @@ const CLOUD_LAST = 'cloud:';
 
 /** 停手多久才存草稿。 */
 const DRAFT_DELAY_MS = 1000;
+/** 全上表改過格子還開著時，換流程前先問（答應丟掉才做 go）。 */
+type PracticeLeave = (go: () => void) => void;
 /** 問別的分頁有沒有在編一支流程，等它回答多久。 */
 const OTHER_TAB_WAIT_MS = 300;
 /** 草稿最多留幾支流程的。 */
@@ -1089,23 +1091,11 @@ export class FlowFile {
 		if (!handed) return false;
 		const { file, target } = handed;
 		this.#reopening = false;
-		// 拿到檔時、換流程前（解碼音樂要等一下）各看一次：沒按鈕讓欄位失去焦點，打了還沒送出的字先送出（之後照「開別支」先問）；
-		// 開著的雲端流程還有沒送到的步：換掉就不見了（回首頁會先問，這裡沒有那個框），先不開，送到了再點一次。
-		// 全上表改過格子還開著（解碼時才改的也算）：跟切頁一樣先問，丟掉才從頭開（按取消就不開）；left：答應丟掉的那張，那張不再問（又開了別張照樣問）
-		type Guard = (go: () => void) => void;
-		const blocked = (left: Guard | null) => {
-			const { session, adapters } = this.#editor;
-			if (session.flow) adapters.pendingInput.flush();
-			const unsent = this.cloud?.unsent ?? 0;
-			if (unsent) session.notice = (unsent === 1 ? m.file_open_after_unsent_one : m.file_open_after_unsent)({ n: unsent, name: file.name });
-			if (unsent > 0) return true;
-			const leave = session.practiceLeave;
-			if (!leave || leave === left) return false;
-			leave(() => void open(leave));
-			return true;
-		};
+		// 拿到檔時、換流程前（解碼音樂要等一下）各看一次（#handedWait）
+		const blocked = (left: PracticeLeave | null) =>
+			this.#handedWait(left, open, (n) => (n === 1 ? m.file_open_after_unsent_one : m.file_open_after_unsent)({ n, name: file.name }));
 		// 「檔案」點的原檔：存檔蓋回它（#385）
-		const open = async (left: Guard | null) => {
+		const open = async (left: PracticeLeave | null) => {
 			const saver = target ? this.#editor.adapters.createSaver(target) : null;
 			await this.#openBytes(new Uint8Array(await file.arrayBuffer()), file.name, saver, undefined, () => blocked(left));
 		};
@@ -1113,6 +1103,26 @@ export class FlowFile {
 		await open(null);
 		// 要先問「還沒存」：問完了才拿下一個交來的檔，不換掉還在問的這一題
 		await this.#asked();
+		return true;
+	}
+
+	/**
+	 * 殼交來的檔、分享連結換上前看一次（拿到時、讀好要換上時）：回 true 就先不換。
+	 * 沒按鈕讓欄位失去焦點，打了還沒送出的字先送出。開著的雲端流程還有沒送到的步：換掉就不見了（回首頁會先問，這裡沒有那個框），
+	 * 先不換，提示 unsentText（送到了再點一次）。全上表改過格子還開著：跟切頁一樣先問，丟掉才從頭再開一次（again，按取消就不開）；
+	 * left：答應丟掉的那張，那張不再問（又開了別張照樣問）。
+	 */
+	#handedWait(left: PracticeLeave | null, again: (left: PracticeLeave) => unknown, unsentText: (n: number) => string): boolean {
+		const { session, adapters } = this.#editor;
+		if (session.flow) adapters.pendingInput.flush();
+		const unsent = this.cloud?.unsent ?? 0;
+		if (unsent) {
+			session.notice = unsentText(unsent);
+			return true;
+		}
+		const leave = session.practiceLeave;
+		if (!leave || leave === left) return false;
+		leave(() => void again(leave));
 		return true;
 	}
 
@@ -1129,29 +1139,17 @@ export class FlowFile {
 			if (!token) return false;
 			this.#reopening = false;
 			const turn = ++this.#linkTurn;
-			const { session, adapters } = this.#editor;
-			// 拿到連結時、讀好流程和音樂要換上時各看一次（讀的時候改的也算，跟開交來的檔一樣）。
-			// left：答應丟掉的那張全上表，不再問；後來又點了別條：這條不開
-			type Guard = (go: () => void) => void;
-			const blocked = (left: Guard | null) => {
+			const { session } = this.#editor;
+			// 拿到連結時、讀好流程和音樂要換上時各看一次（#handedWait，讀的時候改的也算）。後來又點了別條：這條不開
+			const blocked = (left: PracticeLeave | null) => {
 				if (turn !== this.#linkTurn) return true;
-				if (session.flow) adapters.pendingInput.flush();
-				const unsent = this.cloud?.unsent ?? 0;
-				if (unsent) {
-					session.notice = (unsent === 1 ? m.link_open_after_unsent_one : m.link_open_after_unsent)({ n: unsent });
-					return true;
-				}
-				const leave = session.practiceLeave;
-				if (leave && leave !== left) {
-					leave(() => void open(leave));
-					return true;
-				}
-				// 不先問就換：停手還不到 1 秒、還沒進草稿的改動現在存
-				if (this.#draftTimer !== undefined) this.#saveDraftNow();
+				if (this.#handedWait(left, open, (n) => (n === 1 ? m.link_open_after_unsent_one : m.link_open_after_unsent)({ n }))) return true;
+				// 不先問就換：停手還不到 1 秒、還沒進草稿的改動現在存；App 剛打開、還沒開始自動存時（讀連結時在首頁建了一支）也存
+				if (this.#draftTimer !== undefined || !this.#draftChecked) this.#saveDraftNow();
 				return false;
 			};
 			// 開著別支時打不開（連結關了、連不上）：首頁的錯誤看不到，改用提示說
-			const open = async (left: Guard | null) => {
+			const open = async (left: PracticeLeave | null) => {
 				await this.openLink(token, () => !blocked(left));
 				// 後來又點了別條（可能已經開好了）：這條打不開不說
 				if (turn !== this.#linkTurn) this.#openError = '';
