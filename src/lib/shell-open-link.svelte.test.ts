@@ -109,6 +109,22 @@ describe('點分享連結打開 App', () => {
 		disconnect();
 	});
 
+	it('開著別支時連結關掉了：留在原本那支，提示說打不開（不是悄悄沒反應）', async () => {
+		const { shell, hand } = linkingShell(null);
+		fakeHost({ shell });
+		const { editor, session } = testEditor(null, { server: linkServer() });
+		const disconnect = editor.file.connect();
+		await flush();
+		editor.file.create(flowOf(createFlow({ name: '練習', field: { strips: 9, layout: 'vertical' } })));
+		hand('share-old');
+		await flush();
+		await flush();
+		expect(session.flow?.name).toBe('練習');
+		expect(session.notice).not.toBe('');
+		expect(editor.file.openError).toBe('');
+		disconnect();
+	});
+
 	it('開著雲端流程、還有沒送到的步：不換，說送到了再點一次；沒送到的步不丟', async () => {
 		const { shell, hand } = linkingShell(null);
 		fakeHost({ shell });

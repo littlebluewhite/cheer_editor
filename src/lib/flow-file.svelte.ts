@@ -1131,9 +1131,16 @@ export class FlowFile {
 				session.notice = (unsent === 1 ? m.link_open_after_unsent_one : m.link_open_after_unsent)({ n: unsent });
 				return true;
 			}
+			// 開著別支時打不開（連結關了、連不上）：首頁的錯誤看不到，改用提示說
+			const open = async () => {
+				await this.openLink(token);
+				if (!session.flow || !this.#openError) return;
+				session.notice = this.#openError;
+				this.#openError = '';
+			};
 			const leave = session.practiceLeave;
-			if (leave) leave(() => void this.openLink(token));
-			else await this.openLink(token);
+			if (leave) leave(() => void open());
+			else await open();
 			return true;
 		} finally {
 			this.#handingFile = false;
