@@ -26,6 +26,7 @@
 		type Me,
 		type ServerAdapter
 	} from '#lib/server-api.js';
+	import { invalid } from '#lib/components/field-error.js';
 	import { revealAlert } from '#lib/components/reveal.js';
 	import { m } from '#lib/paraglide/messages.js';
 
@@ -56,6 +57,12 @@
 	let passwordResult = $state.raw<ChangePasswordResult | { failed: unknown } | null>(null);
 	let busy = $state(false);
 	const count = $derived(charCount(password));
+	/** 改密碼沒改成是哪一格的錯：現在的密碼不對、新密碼太短或外洩過。寫在那一格下面，再打那一格就收掉（B44）。
+	 *  連不上、試太多次不是哪一格的錯，寫在按鈕上面。 */
+	const passwordAt = $derived(
+		passwordResult === 'wrong' ? 'current' : typeof passwordResult === 'object' && passwordResult && 'kind' in passwordResult ? 'new' : null
+	);
+	const uid = $props.id();
 
 	onMount(() => {
 		server.me().then((who) => {
@@ -211,20 +218,44 @@
 					<h2 id="change-password">{m.account_change_password()}</h2>
 					<label class="field" for="current-password">{m.account_current_password()}</label>
 					<span class="with-show">
-						<input id="current-password" type={showCurrent ? 'text' : 'password'} autocomplete="current-password" required bind:value={current} />
+						<input
+							id="current-password"
+							type={showCurrent ? 'text' : 'password'}
+							autocomplete="current-password"
+							required
+							bind:value={current}
+							{...invalid(passwordAt === 'current', `${uid}-current-error`)}
+							oninput={() => {
+								if (passwordAt === 'current') passwordResult = null;
+							}}
+						/>
 						<button type="button" class="btn ghost" aria-pressed={showCurrent} onclick={() => (showCurrent = !showCurrent)}><Icon name="eye" size={14} />{m.account_show()}</button>
 					</span>
+					{#if passwordAt === 'current'}<p class="error" id="{uid}-current-error" {@attach revealAlert()}>{m.account_wrong_password()}</p>{/if}
 					<label class="field" for="new-password">{m.account_new_password()}</label>
 					<span class="with-show">
-						<input id="new-password" type={showNew ? 'text' : 'password'} autocomplete="new-password" required bind:value={password} />
+						<input
+							id="new-password"
+							type={showNew ? 'text' : 'password'}
+							autocomplete="new-password"
+							required
+							bind:value={password}
+							{...invalid(passwordAt === 'new', `${uid}-new-error`)}
+							oninput={() => {
+								if (passwordAt === 'new') passwordResult = null;
+							}}
+						/>
 						<button type="button" class="btn ghost" aria-pressed={showNew} onclick={() => (showNew = !showNew)}><Icon name="eye" size={14} />{m.account_show()}</button>
 					</span>
+					{#if passwordAt === 'new' && passwordResult && passwordResult !== 'ok'}
+						<p class="error" id="{uid}-new-error" {@attach revealAlert()}>{problemText(passwordResult)}</p>
+					{/if}
 					<p class="count" class:enough={count >= MIN}>{m.account_password_count({ count, min: MIN })}</p>
 					<!-- App 裡多說同一台的瀏覽器也會登出（#392） -->
 					<p class="hint">{inApp ? m.account_password_signs_out_app({ device: appDevice() }) : m.account_password_signs_out()}</p>
 					{#if passwordResult === 'ok'}
 						<p class="ok" role="status">{m.account_password_saved()}</p>
-					{:else if passwordResult}
+					{:else if passwordResult && !passwordAt}
 						<p class="error" {@attach revealAlert()}>{problemText(passwordResult)}</p>
 					{/if}
 					<button type="submit" class="btn" disabled={busy}>{m.account_change_password()}</button>

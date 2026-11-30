@@ -43,7 +43,7 @@ import { flowOf, libSample } from '#lib/test-flows.js';
 import { m } from '#lib/paraglide/messages.js';
 import { Editor, type EditorAdapters } from '#lib/editor.svelte.js';
 import { MAX_CLOUD_AUDIO_BYTES } from '#lib/music-library.svelte.js';
-import type { DraftStore } from '#lib/file/draft.js';
+import { withMusic, type DraftMusic, type DraftStore } from '#lib/file/draft.js';
 import type { FileSaver, SaveOutcome } from '#lib/file/save.js';
 import { createFakeVideoEncoder } from '#lib/video/fake-encoder.js';
 import type { Measure } from '#lib/video/layout.js';
@@ -94,11 +94,13 @@ export function fakeSaver(outcome: SaveOutcome = 'saved') {
 }
 
 /**
- * 假的草稿：存在記憶體，key 是流程的草稿 id（all）。一開始可以先放一份，id 是舊版編輯器那一份的「current」。
- * latest()：最後存的那份草稿的位元組，沒有草稿是 null。
+ * 假的草稿：存在記憶體，key 是流程的草稿 id（all；music 是另外存的音樂）。一開始可以先放一份，id 是舊版編輯器那一份的「current」。
+ * latest()：最後存的那份草稿的位元組（放回另外存的音樂），沒有草稿是 null。
+ * writes：每次存草稿寫了什麼（照順序；music 沒給是音樂沒變、沒重寫）。
  */
 export function fakeDraftStore(initial: Uint8Array | null = null, savedAt: Date | null = new Date()) {
-	const all = new Map<string, { bytes: Uint8Array; savedAt: Date | null }>();
+	const all = new Map<string, { bytes: Uint8Array; music?: DraftMusic; savedAt: Date | null }>();
+	const writes: { id: string; bytes: Uint8Array; music?: DraftMusic }[] = [];
 	if (initial) all.set('current', { bytes: initial, savedAt });
 	const store: DraftStore = {
 		async list() {
@@ -106,18 +108,23 @@ export function fakeDraftStore(initial: Uint8Array | null = null, savedAt: Date 
 		},
 		async load(id) {
 			const d = all.get(id);
-			return d ? { id, ...d } : null;
+			return d ? { id, bytes: d.bytes, music: d.music ?? {}, savedAt: d.savedAt } : null;
 		},
-		async save(id, bytes) {
+		async save(id, bytes, music) {
+			writes.push({ id, bytes, music });
+			const kept = music ?? all.get(id)?.music ?? {};
 			all.delete(id);
-			all.set(id, { bytes, savedAt: new Date() });
+			all.set(id, { bytes, music: kept, savedAt: new Date() });
 		},
 		async clear(id) {
 			all.delete(id);
 		}
 	};
-	const latest = () => [...all.values()].at(-1)?.bytes ?? null;
-	return { store, all, latest };
+	const latest = () => {
+		const d = [...all.values()].at(-1);
+		return d ? withMusic(d.bytes, d.music ?? {}) : null;
+	};
+	return { store, all, writes, latest };
 }
 
 /** 換掉網頁跑在哪裡的其中幾樣（#373），這個測試跑完換回網頁版。 */
