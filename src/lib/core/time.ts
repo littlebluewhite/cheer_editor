@@ -291,7 +291,7 @@ function readMusicStart(segment: Segment, text: string): ReadResult<number> {
 function readChantStart(segment: Segment, text: string): ReadResult<number> {
 	const raw = readNumber(text, {});
 	if (raw.kind === 'blocked') return startBlocked({ code: 'time_start_unreadable_chant' });
-	if (raw.value >= segment.tenths / 10) return startBlocked({ code: 'time_start_outside', at: secondsWhy(String(raw.value)), size: sizeWhy(segment) });
+	if (raw.value >= units(segment) / 10) return startBlocked({ code: 'time_start_outside', at: secondsWhy(String(raw.value)), size: sizeWhy(segment) });
 	const at = readScaled(text, 10)!;
 	if (at >= units(segment)) return startBlocked({ code: 'time_start_near_end' });
 	return { kind: 'ok', value: at };
