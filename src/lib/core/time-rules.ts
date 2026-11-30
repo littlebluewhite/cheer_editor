@@ -81,16 +81,21 @@ export function timeRuleWarnings(flow: Flow): TimeRuleWarning[] {
 	if (music > rules.maxMusicSec + EPS) {
 		warnings.push({
 			title: { code: 'time_rules_music_long' },
-			text: { code: 'time_rules_music_long_text', total: clockText(music), max: clockText(rules.maxMusicSec) },
+			text: { code: 'time_rules_music_long_text', total: clockText(music), max: clockText(rules.maxMusicSec), over: overText(music, rules.maxMusicSec) },
 			rule: 'maxMusicSec'
 		});
 	}
 	if (total > rules.maxTotalSec + EPS) {
 		warnings.push({
 			title: { code: 'time_rules_total_long' },
-			text: { code: 'time_rules_total_long_text', total: clockText(total), max: clockText(rules.maxTotalSec) },
+			text: { code: 'time_rules_total_long_text', total: clockText(total), max: clockText(rules.maxTotalSec), over: overText(total, rules.maxTotalSec) },
 			rule: 'maxTotalSec'
 		});
 	}
 	return warnings;
+}
+
+/** 超過上限多少（U69）：照寫出來的兩個數（取到 0.1 秒）相減，教練自己算會對得起來。 */
+function overText(sec: number, max: number): string {
+	return clockText((Math.round(sec * 10) - Math.round(max * 10)) / 10);
 }

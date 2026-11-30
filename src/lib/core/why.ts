@@ -84,9 +84,9 @@ const ZH = {
 	time_rules_chant_short: '口號段太短',
 	time_rules_chant_short_text: '口號段共 {total}，少於 {min}',
 	time_rules_music_long: '音樂段太長',
-	time_rules_music_long_text: '音樂段共 {total}，超過 {max}',
+	time_rules_music_long_text: '音樂段共 {total}，上限 {max}（多 {over}）',
 	time_rules_total_long: '整支流程太長',
-	time_rules_total_long_text: '整支流程共 {total}，超過 {max}',
+	time_rules_total_long_text: '整支流程共 {total}，上限 {max}（多 {over}）',
 	// field.ts：新建流程時的場地範本
 	field_nine_vertical: '9 條直放（預設）',
 	field_nine_vertical_hint: '全國賽、中等學校、大專',

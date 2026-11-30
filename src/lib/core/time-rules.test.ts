@@ -27,7 +27,7 @@ function routine(beats: number, chantSec: number): Flow {
 
 describe('時間規則警告', () => {
 	it('時間跟播放器一樣寫成「分:秒」（T16）', () => {
-		expect(warnings(routine(260, 32.4))[0].text).toBe('音樂段共 2:10.0，超過 2:00.0');
+		expect(warnings(routine(260, 32.4))[0].text).toBe('音樂段共 2:10.0，上限 2:00.0（多 0:10.0）');
 	});
 
 	it('都在規則內就沒有警告（剛好 120 秒、30 秒不算超過）', () => {
@@ -41,13 +41,13 @@ describe('時間規則警告', () => {
 
 	it('音樂段加起來超過 120 秒', () => {
 		expect(warnings(routine(260, 32.4))).toEqual([
-			{ title: '音樂段太長', text: '音樂段共 2:10.0，超過 2:00.0', rule: 'maxMusicSec' }
+			{ title: '音樂段太長', text: '音樂段共 2:10.0，上限 2:00.0（多 0:10.0）', rule: 'maxMusicSec' }
 		]);
 	});
 
 	it('整支流程超過 180 秒', () => {
 		expect(warnings(routine(240, 70))).toEqual([
-			{ title: '整支流程太長', text: '整支流程共 3:10.0，超過 3:00.0', rule: 'maxTotalSec' }
+			{ title: '整支流程太長', text: '整支流程共 3:10.0，上限 3:00.0（多 0:10.0）', rule: 'maxTotalSec' }
 		]);
 	});
 
@@ -55,8 +55,8 @@ describe('時間規則警告', () => {
 		const flow = flowOf(updateTimeRules(routine(260, 20), { maxMusicSec: 100, maxTotalSec: 100 }));
 		expect(warnings(flow)).toEqual([
 			{ title: '口號段太短', text: '口號段共 0:20.0，少於 0:30.0', rule: 'minChantSec' },
-			{ title: '音樂段太長', text: '音樂段共 2:10.0，超過 1:40.0', rule: 'maxMusicSec' },
-			{ title: '整支流程太長', text: '整支流程共 2:30.0，超過 1:40.0', rule: 'maxTotalSec' }
+			{ title: '音樂段太長', text: '音樂段共 2:10.0，上限 1:40.0（多 0:30.0）', rule: 'maxMusicSec' },
+			{ title: '整支流程太長', text: '整支流程共 2:30.0，上限 1:40.0（多 0:50.0）', rule: 'maxTotalSec' }
 		]);
 	});
 
