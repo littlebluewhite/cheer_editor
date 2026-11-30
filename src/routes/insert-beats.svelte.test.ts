@@ -90,6 +90,42 @@ describe('插入八拍', () => {
 		expect(session.flow).toBe(before);
 	});
 
+	it('個八拍打小數：先乘 8 換成拍再取半拍，0.25 插 2 拍、0.75 插 6 拍、0.1 插 1 拍；提示照拍講（B07）', async () => {
+		const { editor } = setup();
+		for (const [count, beats] of [
+			['0.25', 2],
+			['0.75', 6],
+			['0.1', 1]
+		] as const) {
+			editor.playback.seek(16 * 0.2);
+			await fireEvent.click(screen.getByRole('button', { name: '插入八拍' }));
+			await fireEvent.input(screen.getByLabelText('插入幾個'), { target: { value: count } });
+			await fireEvent.click(screen.getByRole('button', { name: '插入' }));
+			expect(left('x2')).toBe(`${(32 + beats * 2) * 3.2}px`);
+			expect(screen.getByRole('status').textContent).toContain(`插入了 ${beats} 拍`);
+			await fireEvent.keyDown(document.activeElement ?? window, { key: 'z', metaKey: true });
+			expect(left('x2')).toBe(`${32 * 3.2}px`);
+		}
+	});
+
+	it('打 0、清空、不是數字：擋下，說是哪一種；流程不變', async () => {
+		const { session, editor } = setup();
+		const before = session.flow;
+		editor.playback.seek(16 * 0.2);
+		await fireEvent.click(screen.getByRole('button', { name: '插入八拍' }));
+		for (const [count, error] of [
+			['0', '最少插 0.5 拍'],
+			['0.01', '最少插 0.5 拍'],
+			['', '請打數字'],
+			['abc', '「abc」不是數字']
+		]) {
+			await fireEvent.input(screen.getByLabelText('插入幾個'), { target: { value: count } });
+			await fireEvent.click(screen.getByRole('button', { name: '插入' }));
+			expect(screen.getByRole('alert').textContent).toBe(error);
+		}
+		expect(session.flow).toBe(before);
+	});
+
 	it('選「拍」時照拍講（T09）', async () => {
 		const { editor } = setup();
 		editor.playback.seek(16 * 0.2);

@@ -134,6 +134,35 @@ describe('跟第 [_] 張一樣', () => {
 		expect(page.session.flow).toBe(before);
 		expect(screen.getByRole('status').textContent).toBe('只有 3 張站位，打 1–3');
 	});
+
+	it('打 0、清空、負數、小數：按鈕或 Enter 都擋下，說範圍，不改用預設那一張套用到全隊（B04）', async () => {
+		const page = editorPage(threeFormations());
+		render(Page, page.props);
+		const before = page.session.flow!;
+		page.editor.playback.seek(8); // 站位 3：預設是站位 2，位置跟站位 3 不一樣
+		await tick();
+		const bar = within(toolbar());
+		const box = () => bar.getByRole('spinbutton', { name: '跟第幾張站位一樣' });
+		for (const value of ['0', '', '-1', '1.5']) {
+			for (const go of [
+				() => fireEvent.keyDown(box(), { key: 'Enter' }),
+				() => fireEvent.click(bar.getByRole('button', { name: /^全隊跟第.*張一樣$/ }))
+			]) {
+				page.session.notice = '';
+				await fireEvent.input(box(), { target: { value } });
+				await go();
+				expect(page.session.flow, value).toBe(before);
+				expect(screen.getByRole('status').textContent, value).toBe('只有 3 張站位，打 1–3');
+				// 框裡留著打的字，看得出按的是哪一個
+				expect((box() as HTMLInputElement).value).toBe(value);
+			}
+		}
+
+		// 移播放頭：框回到預設（播放頭前面那一張），不留著打錯的字
+		page.editor.playback.seek(4);
+		await tick();
+		expect((box() as HTMLInputElement).value).toBe('1');
+	});
 });
 
 describe('站位卡片 ⌘C／⌘V', () => {
