@@ -136,6 +136,29 @@ describe('插入八拍', () => {
 		}
 	});
 
+	it('段後面沒空間：小窗有「加長這段再插入」，按了段加長、後面的往後延，⌘Z 一次全回來；改了數字就收掉（U42）', async () => {
+		const { session, editor } = setup();
+		const before = session.flow;
+		editor.playback.seek(16 * 0.2);
+		await fireEvent.click(screen.getByRole('button', { name: '插入八拍' }));
+		const count = screen.getByLabelText('插入幾個');
+		await fireEvent.input(count, { target: { value: '2' } });
+		await fireEvent.click(screen.getByRole('button', { name: '插入' }));
+		expect(screen.getByRole('alert')).toBeTruthy();
+		// 改了數字：舊的原因和按鈕都收掉
+		await fireEvent.input(count, { target: { value: '3' } });
+		expect(screen.queryByRole('button', { name: '加長這段再插入' })).toBeNull();
+		await fireEvent.input(count, { target: { value: '2' } });
+		await fireEvent.click(screen.getByRole('button', { name: '插入' }));
+		await fireEvent.click(screen.getByRole('button', { name: '加長這段再插入' }));
+		expect(left('x2')).toBe(`${64 * 3.2}px`);
+		expect(session.flow!.segments[0]).toMatchObject({ halfBeats: 96 });
+		expect(screen.getByRole('status').textContent).toContain('音樂 1 加長了 2 個八拍');
+		expect(screen.queryByLabelText('插入幾個')).toBeNull();
+		await fireEvent.keyDown(document.activeElement ?? window, { key: 'z', metaKey: true });
+		expect(session.flow).toStrictEqual(before);
+	});
+
 	it('打 0、清空、不是數字：擋下，說是哪一種；流程不變', async () => {
 		const { session, editor } = setup();
 		const before = session.flow;

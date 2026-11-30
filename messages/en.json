@@ -983,6 +983,8 @@
 	"timeline_insert_across_item": "\"{action}\" ({from})",
 	"timeline_insert_across": "{actions} spans the insert point and stays where it is",
 	"timeline_insert_nothing_across": "{actions} spans {where} and stays where it is; there are no other formations or skills after it to push back",
+	"timeline_insert_grow": "Lengthen this part and insert",
+	"timeline_insert_grown": "{segment} is now {amount} longer",
 	"timeline_segments": "Segments",
 	"timeline_insert_hint": "Make room at the playhead; the formations and skills after it in this segment move later",
 	"timeline_add_last": "Add a segment at the end",

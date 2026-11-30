@@ -17,6 +17,7 @@
 		atWhy,
 		formationTimes,
 		fromWhy,
+		growForInsert,
 		labelWhy,
 		lengthWhy,
 		newChantTenths,
@@ -28,6 +29,8 @@
 		toPosition,
 		totalSeconds,
 		type Clash,
+		type Command,
+		type Segment,
 		type SegmentKind
 	} from '#lib/core';
 	import { getEditor } from '#lib/editor.svelte.js';
@@ -252,37 +255,69 @@
 		inserting = inserting ? null : { anchor };
 	}
 
-	/** 插入：數字照單位換成段內的格數（音樂段半拍、口號段 0.1 秒，核心換），交給核心。 */
-	function insert() {
+	/** 被擋的原因是後面的東西放不下：小窗多一顆「加長這段再插入」（U42）。改了數字或單位就跟著原因收掉。 */
+	let growable = $state(false);
+
+	/** 改了數字或單位：舊的原因（和「加長這段再插入」）收掉（U89）。 */
+	function insertEdited() {
+		insertAsk.edited();
+		growable = false;
+	}
+
+	/**
+	 * 插入：數字照單位換成段內的格數（音樂段半拍、口號段 0.1 秒，核心換），交給核心。
+	 * grow：先把段加長插入的長度再插入，一起算一步（U42）。
+	 */
+	function insert(grow = false) {
 		const at = insertAt;
 		const span = insertSpan;
 		if (!at || !span) return;
 		const music = span.segment.kind === 'music';
+		growable = false;
 		const read = readInsertLength(span.segment, insertCount, insertUnit);
 		if (read.kind === 'blocked') return void insertAsk.block(read);
 		const length = read.value;
-		const eights = length / HALF_BEATS_PER_EIGHT;
-		// 選個八拍、插的是整數或 .5 個八拍才照八拍講；0.25 個八拍照拍講（2 拍），不寫 0.25 個八拍
-		const amount =
-			music && insertUnit === 'eight' && Number.isInteger(eights * 2)
+		const amountOf = (n: number) => {
+			const eights = n / HALF_BEATS_PER_EIGHT;
+			// 選個八拍、插的是整數或 .5 個八拍才照八拍講；0.25 個八拍照拍講（2 拍），不寫 0.25 個八拍
+			return music && insertUnit === 'eight' && Number.isInteger(eights * 2)
 				? (eights === 1 ? m.time_eights_one : m.time_eights)({ n: eights })
-				: whyText(lengthWhy(span.segment, length));
+				: whyText(lengthWhy(span.segment, n));
+		};
+		const amount = amountOf(length);
 		const before = session.flow;
 		// 跨過插入點的動作留在原地：說出來，不說「後面沒有東西」（U88）
 		const across = actionsAcross(flow, at).map((a) =>
 			m.timeline_insert_across_item({ action: whyText(actionWhy(a)), from: whyText(fromWhy(span.segment, a.start)) })
 		);
 		const actions = across.length ? joinText(across) : '';
-		insertAsk.send({ name: 'insertBeats', args: [at, length, music ? insertUnit : 'beat'] }, {
-			done: () => {
-				inserting = null;
-				const where = whyText({ code: 'time_in_segment', segment: labelWhy(span), at: atWhy(span.segment, at.at) });
-				// 後面沒有東西要往後延：流程沒變（不算一步），不說插入了；插了就接在「已插入八拍」後面，旁邊有「復原」（U94）
-				if (session.flow === before)
-					session.notice = actions ? m.timeline_insert_nothing_across({ actions, where }) : m.timeline_insert_nothing({ where });
-				else session.noteChange(joinNotes([m.timeline_inserted({ where, amount }), ...(actions ? [m.timeline_insert_across({ actions })] : [])]));
+		const patch = grow ? growForInsert(span.segment, length) : null;
+		const unitsOf = (s: Segment) => (s.kind === 'music' ? s.halfBeats : s.tenths);
+		const insertCommand: Command = { name: 'insertBeats', args: [at, length, music ? insertUnit : 'beat'] };
+		const r = insertAsk.send(
+			patch ? [{ name: 'updateSegment', args: [span.segment.id, patch, editor.music.lengths] }, insertCommand] : [insertCommand],
+			{
+				done: () => {
+					inserting = null;
+					const where = whyText({ code: 'time_in_segment', segment: labelWhy(span), at: atWhy(span.segment, at.at) });
+					// 後面沒有東西要往後延：流程沒變（不算一步），不說插入了；插了就接在「已插入八拍」後面，旁邊有「復原」（U94）
+					if (session.flow === before) {
+						session.notice = actions ? m.timeline_insert_nothing_across({ actions, where }) : m.timeline_insert_nothing({ where });
+						return;
+					}
+					const grown = session.flow!.segments.find((s) => s.id === span.segment.id);
+					const grew = grown ? unitsOf(grown) - unitsOf(span.segment) : 0;
+					session.noteChange(
+						joinNotes([
+							m.timeline_inserted({ where, amount }),
+							...(grew > 0 ? [m.timeline_insert_grown({ segment: whyText(labelWhy(span)), amount: amountOf(grew) })] : []),
+							...(actions ? [m.timeline_insert_across({ actions })] : [])
+						])
+					);
+				}
 			}
-		});
+		);
+		growable = r.kind === 'blocked' && !!r.why?.code.startsWith('insert_beats_overflow_');
 	}
 
 	/** 在八拍尺上、或在播放頭那條線上按下去：點或拖移動播放頭。 */
@@ -536,10 +571,10 @@
 				inputmode="decimal"
 				bind:value={insertCount}
 				{...invalid(insertAsk.error, insertErrorId)}
-				oninput={() => insertAsk.edited()}
+				oninput={insertEdited}
 			/>
 			{#if music}
-				<select aria-label={m.timeline_unit()} bind:value={insertUnit} onchange={() => insertAsk.edited()}>
+				<select aria-label={m.timeline_unit()} bind:value={insertUnit} onchange={insertEdited}>
 					<option value="eight">{m.timeline_unit_eights()}</option>
 					<option value="beat">{m.timeline_unit_beats()}</option>
 				</select>
@@ -549,6 +584,9 @@
 			<button type="submit" class="primary">{m.timeline_insert_button()}</button>
 		</div>
 		{#if insertAsk.error}<p class="error" id={insertErrorId} {@attach revealAlert(insertAsk.failures)}>{insertAsk.error}</p>{/if}
+		{#if insertAsk.error && growable}
+			<button type="button" class="grow" onclick={() => insert(true)}>{m.timeline_insert_grow()}</button>
+		{/if}
 	</form>
 {/if}
 
@@ -679,6 +717,9 @@
 	}
 	.insert-row input {
 		width: 48px;
+	}
+	.insert-pop .grow {
+		margin: 6px 2px 0;
 	}
 	.insert-pop .error {
 		margin: 4px 2px 0;

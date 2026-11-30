@@ -983,6 +983,8 @@
 	"timeline_insert_across_item": "「{action}」（{from}）",
 	"timeline_insert_across": "{actions}は挿入位置をまたいでいるので、そのままです",
 	"timeline_insert_nothing_across": "{actions}は{where}をまたいでいるので、そのままです。後ろにずらすフォーメーションや技はほかにありません",
+	"timeline_insert_grow": "このパートを長くして挿入",
+	"timeline_insert_grown": "{segment}を {amount} 長くしました",
 	"timeline_segments": "パート",
 	"timeline_insert_hint": "再生ヘッドの位置に時間を空け、このパートの後ろのフォーメーションと技を一緒に後ろにずらします",
 	"timeline_add_last": "最後にパートを追加",

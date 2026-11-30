@@ -983,6 +983,8 @@
 	"timeline_insert_across_item": "「{action}」（{from}）",
 	"timeline_insert_across": "{actions}跨過插入點，留在原地",
 	"timeline_insert_nothing_across": "{actions}跨過{where}，留在原地；後面沒有別的站位或動作要往後延",
+	"timeline_insert_grow": "加長這段再插入",
+	"timeline_insert_grown": "{segment} 加長了 {amount}",
 	"timeline_segments": "段",
 	"timeline_insert_hint": "在播放頭空出時間，這段後面的站位、動作一起往後延",
 	"timeline_add_last": "在最後加一段",
