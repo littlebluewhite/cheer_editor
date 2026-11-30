@@ -151,7 +151,7 @@ export function deleteAction(flow: Flow, id: string, options: ConfirmOption = {}
 }
 
 /**
- * 設組：給動作裡的隊員（可以一次好幾個）第幾組（1 起，照現在算的組號）；比現有的組多就是新的一組（發新的組 id）；null 是沒分組。
+ * 設組：給動作裡的隊員（可以一次好幾個）第幾組（1 起，照現在算的組號）；比現有的組多就是新的一組（發新的組 id）；null（或 undefined）是沒分組。
  * 一次給好幾個人也是一個指令（復原一步）。組空掉，後面的組號自然往前補，紀錄還是指到原來的組 id。
  * 有紀錄的組換了人，先問保留舊紀錄還是清掉重算；組裡的人都換走了，只問會清掉幾次（見 settle）。
  */
@@ -159,17 +159,17 @@ export function setSquad(
 	flow: Flow,
 	actionId: string,
 	memberIds: string[],
-	squad: number | null = null,
+	squad: number | null | undefined,
 	options: ConfirmOption = {}
 ): CommandResult {
 	const action = flow.actions.find((a) => a.id === actionId);
 	if (!action || !flow.segments.some((s) => s.id === action.segmentId)) return blocked(NOT_FOUND);
 	if (memberIds.some((id) => !action.members.some((m) => m.memberId === id))) return blocked({ code: 'actions_member_not_in_action' });
-	const problem = squad === null ? null : squadProblem(action, squad);
+	const problem = squad == null ? null : squadProblem(action, squad);
 	if (problem) return blocked(problem);
 	const own = squadsOf(action);
-	const issued = squad === null || squad <= own.length ? null : newId('g', allSquadIds(flow));
-	const id = squad === null ? null : (own[squad - 1] ?? issued!);
+	const issued = squad == null || squad <= own.length ? null : newId('g', allSquadIds(flow));
+	const id = squad == null ? null : (own[squad - 1] ?? issued!);
 	const members = action.members.map((m) => {
 		if (!memberIds.includes(m.memberId)) return m;
 		const { squad: _, ...rest } = m;
