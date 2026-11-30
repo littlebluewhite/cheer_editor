@@ -277,7 +277,8 @@ const START_TEXT = /^(\d+)(?:-(\d+)(&?))?$/;
 function readMusicStart(segment: Segment, text: string): ReadResult<number> {
 	const t = halfWidth(text).trim().replace(/\s+&/, '&').replace(START_SEPARATOR, '-');
 	const m = START_TEXT.exec(t);
-	if (!m) return startBlocked({ code: 'time_start_unreadable_music' });
+	// 大到算不準的八拍也算看不懂
+	if (!m || !Number.isSafeInteger(Number(m[1]))) return startBlocked({ code: 'time_start_unreadable_music' });
 	const eight = Number(m[1]);
 	const beat = m[2] === undefined ? 1 : Number(m[2]);
 	if (eight < 1) return startBlocked({ code: 'time_start_eight_from_one' });
@@ -290,7 +291,7 @@ function readMusicStart(segment: Segment, text: string): ReadResult<number> {
 /** 口號段的開始：秒數取到最近的 0.1 秒。打的秒數到段尾就是在段外；在段裡、取完才到段尾是離段尾太近（U82）。 */
 function readChantStart(segment: Segment, text: string): ReadResult<number> {
 	const raw = readNumber(text, {});
-	if (raw.kind === 'blocked') return startBlocked({ code: 'time_start_unreadable_chant' });
+	if (raw.kind === 'blocked' || !Number.isFinite(raw.value)) return startBlocked({ code: 'time_start_unreadable_chant' });
 	if (raw.value >= units(segment) / 10) return startBlocked({ code: 'time_start_outside', at: secondsWhy(String(raw.value)), size: sizeWhy(segment) });
 	const at = readScaled(text, 10)!;
 	if (at >= units(segment)) return startBlocked({ code: 'time_start_near_end' });
@@ -469,5 +470,6 @@ export function readLength(segment: Segment, text: string): ReadResult<number> {
 /** 數字（共用的 readNumber，全形當半形）乘上 scale 取最近的整數；空白、看不懂是 null。負的照算，交給指令擋下、說範圍。 */
 function readScaled(text: string, scale: number): number | null {
 	const read = readNumber(text, { scale, step: 1, round: true });
-	return read.kind === 'ok' ? read.value : null;
+	// 大到變成 Infinity 的也算看不懂
+	return read.kind === 'ok' && Number.isFinite(read.value) ? read.value : null;
 }

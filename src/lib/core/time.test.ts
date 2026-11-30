@@ -211,9 +211,11 @@ describe('段內時間的文字（動作表單）', () => {
 		expect(readStart(music(), '')).toEqual(unreadable);
 		expect(readStart(music(), '5&')).toEqual(unreadable);
 		expect(readStart(music(), '1-2-3')).toEqual(unreadable);
+		expect(readStart(music(), `${'9'.repeat(400)}-1`)).toEqual(unreadable);
 		const chantUnreadable = { kind: 'blocked', message: '開始看不懂，請打秒數', why: { code: 'time_start_unreadable_chant' } };
 		expect(readStart(chant(), 'abc')).toEqual(chantUnreadable);
 		expect(readStart(chant(), '')).toEqual(chantUnreadable);
+		expect(readStart(chant(), '9'.repeat(400))).toEqual(chantUnreadable);
 	});
 
 	it('開始格式對、數字不對：分開說錯在哪（U79）', () => {
@@ -279,6 +281,8 @@ describe('段內時間的文字（動作表單）', () => {
 		expect(readLength(chant(), '')).toEqual(unreadable);
 		expect(readLength(music(), 'abc')).toEqual(unreadable);
 		expect(readLength(music(), '3-5')).toEqual(unreadable);
+		// 大到算不出來（變成 Infinity）的數字也是看不懂
+		expect(readLength(music(), '9'.repeat(400))).toEqual(unreadable);
 	});
 });
 
