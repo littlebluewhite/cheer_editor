@@ -3,7 +3,7 @@
 // （照預設走、在那之前就出發的人，把出發記成自己設的）。
 // 段不變長：後面的東西超過段尾就擋下。兩個書籤被擠成同一個地方也擋下（同一個地方只有一個書籤）。
 
-import { actionWhy } from './action-types';
+import { actionWhy, type Action } from './action-types';
 import { afterInsert } from './anchored-range';
 import { bookmarksOf, sameBookmarks } from './bookmarks';
 import type { Flow } from './flow';
@@ -25,6 +25,11 @@ export function readInsertLength(segment: Segment, text: string, unit: 'eight' |
 	if (read.kind === 'blocked' && read.why?.code === 'read_number_too_small')
 		return { kind: 'blocked', ...said({ code: 'insert_beats_min', length: lengthWhy(segment, 1) }) };
 	return read;
+}
+
+/** 跨過插入點的動作（在 at 以前開始、在 at 以後結束）：插入時留在原地，長度不變（U88）。 */
+export function actionsAcross(flow: Flow, at: TimePosition): Action[] {
+	return flow.actions.filter((a) => a.segmentId === at.segmentId && a.start < at.at && a.start + a.length > at.at);
 }
 
 /**

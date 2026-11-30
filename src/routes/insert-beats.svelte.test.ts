@@ -45,6 +45,34 @@ describe('插入八拍', () => {
 		expect(left('x2')).toBe(`${32 * 3.2}px`);
 	});
 
+	it('插入後的提示旁邊有「復原」，按了就退回去（U94）', async () => {
+		const { editor } = setup();
+		editor.playback.seek(16 * 0.2);
+		await fireEvent.click(screen.getByRole('button', { name: '插入八拍' }));
+		await fireEvent.click(screen.getByRole('button', { name: '插入' }));
+		expect(screen.getByRole('status').textContent).toContain('插入了 1 個八拍');
+		await fireEvent.click(screen.getByRole('button', { name: '復原：插入八拍' }));
+		expect(left('x2')).toBe(`${32 * 3.2}px`);
+	});
+
+	it('插在動作中間：提示寫出跨過的動作留在原地（U88）', async () => {
+		const { editor } = setup();
+		editor.playback.seek(6 * 0.2);
+		await fireEvent.click(screen.getByRole('button', { name: '插入八拍' }));
+		await fireEvent.click(screen.getByRole('button', { name: '插入' }));
+		expect(left('x2')).toBe(`${48 * 3.2}px`);
+		expect(screen.getByRole('status').textContent).toContain('「技巧·Lib」（1-1 起）跨過插入點，留在原地');
+	});
+
+	it('插在動作中間、後面沒有東西：不說「後面沒有東西」，說跨過的動作留在原地（U88）', async () => {
+		const { editor, props } = editorPage(libSample());
+		render(Page, props);
+		editor.playback.seek(6 * 0.2);
+		await fireEvent.click(screen.getByRole('button', { name: '插入八拍' }));
+		await fireEvent.click(screen.getByRole('button', { name: '插入' }));
+		expect(screen.getByRole('status').textContent).toBe('「技巧·Lib」（1-1 起）跨過音樂 1 1-4，留在原地；後面沒有別的站位或動作要往後延');
+	});
+
 	it('⌘Z 復原的提示寫「插入八拍」', async () => {
 		const { editor } = setup();
 		editor.playback.seek(16 * 0.2);

@@ -12,8 +12,11 @@
 	import { tick, untrack } from 'svelte';
 	import {
 		HALF_BEATS_PER_EIGHT,
+		actionWhy,
+		actionsAcross,
 		atWhy,
 		formationTimes,
+		fromWhy,
 		labelWhy,
 		lengthWhy,
 		newChantTenths,
@@ -28,9 +31,9 @@
 		type SegmentKind
 	} from '#lib/core';
 	import { getEditor } from '#lib/editor.svelte.js';
-	import { whyText } from '#lib/reason-text.js';
+	import { joinText, whyText } from '#lib/reason-text.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { getEditorSession } from '#lib/editor-session.svelte.js';
+	import { getEditorSession, joinNotes } from '#lib/editor-session.svelte.js';
 	import { KEYS, others } from '#lib/shortcuts.js';
 	import { below, menuKeys, popover } from '#lib/popover.svelte.js';
 	import FormationRow, { THUMB_W } from './FormationRow.svelte';
@@ -265,13 +268,19 @@
 				? (eights === 1 ? m.time_eights_one : m.time_eights)({ n: eights })
 				: whyText(lengthWhy(span.segment, length));
 		const before = session.flow;
+		// 跨過插入點的動作留在原地：說出來，不說「後面沒有東西」（U88）
+		const across = actionsAcross(flow, at).map((a) =>
+			m.timeline_insert_across_item({ action: whyText(actionWhy(a)), from: whyText(fromWhy(span.segment, a.start)) })
+		);
+		const actions = across.length ? joinText(across) : '';
 		insertAsk.send({ name: 'insertBeats', args: [at, length, music ? insertUnit : 'beat'] }, {
 			done: () => {
 				inserting = null;
 				const where = whyText({ code: 'time_in_segment', segment: labelWhy(span), at: atWhy(span.segment, at.at) });
-				// 後面沒有東西要往後延：流程沒變（不算一步），不說插入了
-				session.notice =
-					session.flow === before ? m.timeline_insert_nothing({ where }) : m.timeline_inserted({ where, amount });
+				// 後面沒有東西要往後延：流程沒變（不算一步），不說插入了；插了就接在「已插入八拍」後面，旁邊有「復原」（U94）
+				if (session.flow === before)
+					session.notice = actions ? m.timeline_insert_nothing_across({ actions, where }) : m.timeline_insert_nothing({ where });
+				else session.noteChange(joinNotes([m.timeline_inserted({ where, amount }), ...(actions ? [m.timeline_insert_across({ actions })] : [])]));
 			}
 		});
 	}
