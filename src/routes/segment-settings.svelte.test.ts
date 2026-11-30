@@ -120,6 +120,27 @@ describe('段設定的長度', () => {
 	});
 });
 
+describe('段縮短時的重複範圍（U87）', () => {
+	it('B 在新的段尾後面：B 夾到段尾，重複照開，提示說移了', async () => {
+		const { editor, session } = await open(libSample(), 30);
+		editor.playback.useRange({ a: { segmentId: 's1', at: 16 }, b: { segmentId: 's1', at: 54 } });
+		const dialog = await settings('音樂 1');
+		await fireEvent.change(field(dialog, '八拍數'), { target: { value: '3' } });
+		expect(editor.playback.rangeAt).toEqual({ a: { segmentId: 's1', at: 16 }, b: { segmentId: 's1', at: 48 } });
+		expect(editor.playback.repeat).toBe(true);
+		expect(session.notice).toBe('已改音樂 1 的八拍數；重複範圍的 B 移到新的段尾');
+	});
+
+	it('A 也在段外：範圍放不下就拿掉，提示說拿掉了', async () => {
+		const { editor, session } = await open(libSample(), 30);
+		editor.playback.useRange({ a: { segmentId: 's1', at: 40 }, b: { segmentId: 's1', at: 54 } });
+		const dialog = await settings('音樂 1');
+		await fireEvent.change(field(dialog, '八拍數'), { target: { value: '2' } });
+		expect(editor.playback.rangeAt).toBeNull();
+		expect(session.notice).toBe('已改音樂 1 的八拍數；重複範圍放不下，拿掉了');
+	});
+});
+
 describe('段設定的波形', () => {
 	it('波形畫整個音樂檔：點在第一拍前面，第一拍往前移', async () => {
 		let flow = flowOf(loadSegmentAudio(oneMusic(), 's1', '歌.mp3'));

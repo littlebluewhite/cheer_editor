@@ -1657,6 +1657,8 @@
 	"session_quoted": "“{name}”",
 	"session_quoted_list": "{first}, {rest}",
 	"session_lost_bookmarks_one": "Bookmark {names} was removed too",
+	"session_repeat_clamped": "The repeat range's B moved to the new end of the segment",
+	"session_repeat_dropped": "The repeat range no longer fits, so it was removed",
 	"session_lost_bookmarks": "Bookmarks {names} were removed too",
 	"session_remote_changed_segments": "{by} changed the segments: {what}",
 	"file_dropped_bookmarks_one": "Bookmark {names} wasn't inside the routine, so it was removed",

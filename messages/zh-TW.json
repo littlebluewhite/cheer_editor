@@ -1657,6 +1657,8 @@
 	"session_quoted": "「{name}」",
 	"session_quoted_list": "{first}{rest}",
 	"session_lost_bookmarks_one": "書籤{names}也拿掉了",
+	"session_repeat_clamped": "重複範圍的 B 移到新的段尾",
+	"session_repeat_dropped": "重複範圍放不下，拿掉了",
 	"session_lost_bookmarks": "書籤{names}也拿掉了",
 	"session_remote_changed_segments": "{by}改了段：{what}",
 	"file_dropped_bookmarks_one": "書籤{names}的位置不在流程裡，拿掉了",

@@ -1657,6 +1657,8 @@
 	"session_quoted": "「{name}」",
 	"session_quoted_list": "{first}{rest}",
 	"session_lost_bookmarks_one": "ブックマーク{names}も削除しました",
+	"session_repeat_clamped": "リピート範囲の B をパートの新しい終わりに移しました",
+	"session_repeat_dropped": "リピート範囲が収まらなくなったので外しました",
 	"session_lost_bookmarks": "ブックマーク{names}も削除しました",
 	"session_remote_changed_segments": "{by}さんがパートを変更しました：{what}",
 	"file_dropped_bookmarks_one": "ブックマーク{names}の位置がルーティーンの外だったので、削除しました",
