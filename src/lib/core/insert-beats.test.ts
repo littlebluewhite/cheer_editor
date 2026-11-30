@@ -8,6 +8,7 @@ import {
 	insertFormation,
 	memberWalk,
 	positionsAt,
+	readInsertLength,
 	setPositions,
 	setWalks,
 	toSeconds,
@@ -191,5 +192,40 @@ describe('插入八拍', () => {
 			message: '找不到這一段',
 			why: { code: 'insert_beats_no_segment' }
 		});
+	});
+});
+
+describe('插入八拍：讀插入幾個', () => {
+	const flow = sample();
+	const music = flow.segments[0];
+	const chant = flow.segments[1];
+
+	it('個八拍先乘 8 換成拍，再取最近的半拍：0.25 是 2 拍、0.75 是 6 拍、0.1 約 1 拍（B07）', () => {
+		// 回的是格數：音樂段半拍數
+		expect(readInsertLength(music, '0.25', 'eight')).toEqual({ kind: 'ok', value: 4 });
+		expect(readInsertLength(music, '0.75', 'eight')).toEqual({ kind: 'ok', value: 12 });
+		expect(readInsertLength(music, '0.1', 'eight')).toEqual({ kind: 'ok', value: 2 });
+		expect(readInsertLength(music, '１.５', 'eight')).toEqual({ kind: 'ok', value: 24 });
+	});
+
+	it('拍取最近的半拍；口號段秒數取最近的 0.1 秒（跟以前一樣）', () => {
+		expect(readInsertLength(music, '2', 'beat')).toEqual({ kind: 'ok', value: 4 });
+		expect(readInsertLength(music, '1.3', 'beat')).toEqual({ kind: 'ok', value: 3 });
+		expect(readInsertLength(chant, '1.26', 'beat')).toEqual({ kind: 'ok', value: 13 });
+	});
+
+	it('0、負的、取完是 0 的：擋下，說最少插多少（不說「要大於 0」）', () => {
+		for (const text of ['0', '-1', '0.01'])
+			expect(readInsertLength(music, text, 'eight')).toEqual({
+				kind: 'blocked',
+				message: '最少插 0.5 拍',
+				why: { code: 'insert_beats_min', length: { code: 'time_length_beats', n: 0.5 } }
+			});
+		expect(readInsertLength(chant, '0.04', 'beat')).toMatchObject({ message: '最少插 0.1 秒' });
+	});
+
+	it('空白、不是數字：擋下，說是哪一種', () => {
+		expect(readInsertLength(music, '', 'eight')).toMatchObject({ kind: 'blocked', message: '請打數字' });
+		expect(readInsertLength(music, 'abc', 'eight')).toMatchObject({ kind: 'blocked', message: '「abc」不是數字' });
 	});
 });

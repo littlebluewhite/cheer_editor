@@ -310,6 +310,15 @@ const ZH = {
 	insert_beats_room_eights_rest: '最多插 {eights}又 {rest}',
 	insert_beats_room_under_eight: '最多插 {length}（不到 1 個八拍，單位改成拍）',
 	insert_beats_room_none: '這段後面已經沒有空了',
+	insert_beats_min: '最少插 {length}',
+
+	// read-number.ts
+	read_number_empty: '請打數字',
+	read_number_not_number: '「{text}」不是數字',
+	read_number_too_small: '最少 {min}',
+	read_number_too_large: '最多 {max}',
+	read_number_step: '要是 {step} 的倍數',
+	read_number_whole: '要是整數',
 
 	// members.ts（first、rest：一串原因一個接一個；more：後面接著的那句，沒有是空的）
 	members_no_name: '請填隊員名字',

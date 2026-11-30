@@ -3,7 +3,7 @@
 	// 按一項：選到的人照那一項算新位置，走 moveGroup（跟拖人同一條路）：這一拍沒有站位就插一張、往後帶、算一步復原，
 	// 提示和播放頭也跟拖人一樣（session.moved）。播放中就先暫停在整拍（跟開始拖人一樣）。
 	// 沒選人時工具列只剩套用全隊的項目（全隊跟第 [_] 張一樣）；在場上空白處按右鍵，選單上也是它。
-	import { currentFormation, formationAt, groupPositions } from '#lib/core';
+	import { currentFormation, formationAt, groupPositions, readNumber } from '#lib/core';
 	import { getEditor } from '#lib/editor.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getEditorSession } from '#lib/editor-session.svelte.js';
@@ -36,13 +36,18 @@
 		const on = !!formationAt(session.flow!, playback.sec);
 		return { number, on, key: `${number}${on ? '' : '+'}|${session.selectedMemberIds.join()}` };
 	});
-	/** 「第幾張站位」框打的數字（打的時候在哪）；沒打過或換過地方，就是播放頭前面那一張（以前的「跟上一張一樣」）。 */
-	let typed = $state<{ n: number; key: string } | null>(null);
-	const nth = $derived(typed?.key === where.key ? typed.n : Math.max(1, where.on ? where.number - 1 : where.number));
+	/**
+	 * 「第幾張站位」框打的字（打的時候在哪）；沒打過或換過地方，就是播放頭前面那一張（以前的「跟上一張一樣」）。
+	 * 存打的字不存數字：0、空白也是打了，按下去照規則擋下說範圍，不當成沒打改用預設那一張（B04）。
+	 */
+	let typed = $state<{ text: string; key: string } | null>(null);
+	const nth = $derived(
+		typed?.key === where.key ? typed.text : String(Math.max(1, where.on ? where.number - 1 : where.number))
+	);
 	/** 沒選人時名字前面加「全隊」。 */
 	const team = (label: string) => (count ? label : m.selection_team({ label }));
-	/** 按鈕的名字：[_] 換成框裡的數字。 */
-	const nameOf = (a: SelectionAction) => team(a.label.replace('[_]', String(nth)));
+	/** 按鈕的名字：[_] 換成框裡的字。 */
+	const nameOf = (a: SelectionAction) => team(a.label.replace('[_]', nth));
 	/** 一組裡的幾項接成「甲或乙或丙」。 */
 	const either = (labels: string[]) => labels.reduceRight((rest, first) => m.selection_or({ first, rest }));
 
@@ -80,9 +85,11 @@
 		const flow = session.flow!;
 		const sec = playback.sec;
 		const ids = count ? session.selectedMemberIds : flow.members.map((m) => m.id);
-		const n = nth;
 		const total = flow.formations.length;
-		if (a.nth && !flow.formations[n - 1]) return void (session.notice = (total === 1 ? m.selection_only_formations_one : m.selection_only_formations)({ total }));
+		// 框裡的字照「1 到張數的整數」讀；0、空白、負數、小數、超過張數都說範圍
+		const read = readNumber(nth, { step: 1, min: 1, max: total });
+		if (a.nth && read.kind === 'blocked') return void (session.notice = (total === 1 ? m.selection_only_formations_one : m.selection_only_formations)({ total }));
+		const n = read.kind === 'ok' ? read.value : 0;
 		session.ask.send({ name: 'moveGroup', args: [sec, a.place(flow, groupPositions(flow, sec, ids), zoom, n)] }, {
 			done: (r) => session.moved(r)
 		});
@@ -108,10 +115,7 @@
 				max={session.flow!.formations.length}
 				aria-label={m.selection_nth()}
 				value={nth}
-				oninput={(e) => {
-					const n = e.currentTarget.valueAsNumber;
-					typed = n ? { n, key: where.key } : null;
-				}}
+				oninput={(e) => (typed = { text: e.currentTarget.value, key: where.key })}
 				onkeydown={(e) => e.key === 'Enter' && run(a)}
 			/>
 			<button type="button" {role} title={a.title} aria-label={nameOf(a)} onclick={() => run(a)}>{after.trim()}</button>
