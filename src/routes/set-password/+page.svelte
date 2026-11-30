@@ -7,7 +7,7 @@
 	import { charCount } from '#lib/core';
 	import AccountCard from '#lib/components/AccountCard.svelte';
 	import Icon from '#lib/components/Icon.svelte';
-	import { httpServer, type LinkInfo, type PasswordProblem, type ServerAdapter } from '#lib/server-api.js';
+	import { cloudFailText, httpServer, type LinkInfo, type PasswordProblem, type ServerAdapter } from '#lib/server-api.js';
 	import { invalid } from '#lib/components/field-error.js';
 	import { revealAlert } from '#lib/components/reveal.js';
 	import { host } from '#lib/host.js';
@@ -31,6 +31,8 @@
 	let password = $state('');
 	let show = $state(false);
 	let problem = $state.raw<PasswordProblem | 'unreachable' | null>(null);
+	/** 做不成時的紅字（problem 是 'unreachable'）：連不上、伺服器出錯分開說（#435）。 */
+	let failure = $state('');
 	let busy = $state(false);
 	const count = $derived(charCount(password));
 	/** 密碼那一格的錯誤（太短、外洩過）：寫在密碼下面，再打密碼就收掉（B44）；連不上伺服器不是那一格的錯。 */
@@ -42,7 +44,10 @@
 		token = location.hash.slice(1);
 		server.passwordLink(token).then(
 			(l) => (link = l),
-			() => (problem = 'unreachable')
+			(e) => {
+				problem = 'unreachable';
+				failure = cloudFailText(e, m.server_unreachable());
+			}
 		);
 	});
 
@@ -57,8 +62,9 @@
 			}
 			if (result === 'gone') link = null;
 			else problem = result;
-		} catch {
+		} catch (e) {
 			problem = 'unreachable';
+			failure = cloudFailText(e, m.server_unreachable());
 		} finally {
 			busy = false;
 		}
@@ -104,12 +110,12 @@
 				</p>
 			{/if}
 			<p class="count" class:enough={count >= MIN}>{m.account_password_count({ count, min: MIN })}</p>
-			{#if problem === 'unreachable'}<p class="error" {@attach revealAlert()}>{m.server_unreachable()}</p>{/if}
+			{#if problem === 'unreachable'}<p class="error" {@attach revealAlert()}>{failure}</p>{/if}
 			<p class="hint">{m.account_password_any()}</p>
 			<button type="submit" class="btn primary wide" disabled={busy}>{m.account_save_password()}</button>
 		</form>
 	{:else if problem === 'unreachable'}
-		<p class="error" {@attach revealAlert()}>{m.server_unreachable()}</p>
+		<p class="error" {@attach revealAlert()}>{failure}</p>
 	{/if}
 </AccountCard>
 
