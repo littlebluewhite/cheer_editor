@@ -1416,7 +1416,7 @@
 				<div class="panel" id="panel-action" role="tabpanel" aria-labelledby="tab-action" hidden={!session.editable || editor.inspectorTab !== 'action'}>
 					<MemberPicker />
 					<WalkForm />
-					<ActionForm {cellAt} />
+					<ActionForm {cellAt} onopensegment={(id) => (openSegmentId = id)} />
 				</div>
 				<div class="panel" id="panel-members" role="tabpanel" aria-labelledby="tab-members" hidden={!session.editable || editor.inspectorTab !== 'members'}>
 					<MemberPanel />

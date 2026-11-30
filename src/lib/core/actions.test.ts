@@ -92,8 +92,8 @@ describe('新增動作', () => {
 		const flow = sample();
 		expect(addAction(flow, lib({ start: 20, length: 13 }))).toEqual({
 			kind: 'blocked',
-			message: '動作不能跨段，要跨就拆成兩個',
-			why: { code: 'actions_across' }
+			message: '動作不能跨段（音樂 1 只到 2-8），最多 6 拍；要更長就加長這一段，要跨段就拆成兩個',
+			why: { code: 'actions_across', segment: { code: 'time_segment_music', n: 1 }, end: '2-8', length: { code: 'time_length_beats', n: 6 } }
 		});
 		expect(addAction(flow, lib({ start: 20, length: 12 })).kind).toBe('ok');
 		expect(addAction(flow, lib({ segmentId: 's2', start: 95, length: 6 })).kind).toBe('blocked');
@@ -116,14 +116,19 @@ describe('新增動作', () => {
 	it('最後一段超出段尾：後面沒有段可以拆，寫最多還剩多長', () => {
 		expect(addAction(sample(), lib({ segmentId: 's2', start: 70, length: 40 }))).toEqual({
 			kind: 'blocked',
-			message: '超過這段的結尾，最多 3.0 秒',
-			why: { code: 'actions_over_end', length: { code: 'time_seconds', n: '3.0' } }
+			message: '超過這段的結尾（口號 1 只到 10.0 秒），最多 3.0 秒；要更長就加長這一段',
+			why: {
+				code: 'actions_over_end',
+				segment: { code: 'time_segment_chant', n: 1 },
+				end: { code: 'time_seconds', n: '10.0' },
+				length: { code: 'time_seconds', n: '3.0' }
+			}
 		});
 		const last = flowOf(moveSegment(sample(), 's1', 1));
 		expect(addAction(last, lib({ start: 24, length: 16 }))).toEqual({
 			kind: 'blocked',
-			message: '超過這段的結尾，最多 4 拍',
-			why: { code: 'actions_over_end', length: { code: 'time_length_beats', n: 4 } }
+			message: '超過這段的結尾（音樂 1 只到 2-8），最多 4 拍；要更長就加長這一段',
+			why: { code: 'actions_over_end', segment: { code: 'time_segment_music', n: 1 }, end: '2-8', length: { code: 'time_length_beats', n: 4 } }
 		});
 	});
 
