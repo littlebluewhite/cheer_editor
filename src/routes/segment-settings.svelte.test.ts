@@ -2,7 +2,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
-import { addSegment, createFlow, loadSegmentAudio, recordAttempt, updateSegment, type Flow } from '#lib/core';
+import { addAction, addSegment, createFlow, loadSegmentAudio, recordAttempt, updateSegment, type Flow } from '#lib/core';
 import type { DecodedAudio } from '#lib/audio/decode.js';
 import { createFakeEngine } from '#lib/audio/fake-engine.js';
 import { flowOf, libSample } from '#lib/test-flows.js';
@@ -314,5 +314,29 @@ describe('段設定的錯誤寫在那一格旁邊（U03）', () => {
 		await fireEvent.change(load, { target: { files: [new File([new Uint8Array([1])], 'not-music.mp3')] } });
 		const alert = await vi.waitFor(() => dialog.getByRole('alert'));
 		expect(before(load, alert) && before(alert, field(dialog, 'BPM'))).toBe(true);
+		// 說下一步：換哪幾種檔（U70）
+		expect(alert.textContent).toBe('這個音樂檔讀不出來：可能壞了或不是音樂，請換一個 mp3、m4a 或 wav 檔');
+	});
+});
+
+describe('切不開段：說下一步怎麼做（U70）', () => {
+	it('播放頭在別段：叫人把播放頭移到這一段要切開的八拍', async () => {
+		const { editor } = await open(flowOf(addSegment(libSample(), 'music')), 30);
+		// 音樂 1 是 4 個八拍（12.8 秒）：播放頭放在音樂 2
+		editor.playback.seek(14);
+		const dialog = await settings('音樂 1');
+		await fireEvent.click(dialog.getByRole('button', { name: '從播放頭這個八拍切成兩段' }));
+		expect(dialog.getByRole('alert').textContent).toBe('播放頭不在這一段：先關掉段設定，把播放頭移到這一段裡要切開的那個八拍');
+	});
+
+	it('有動作跨過切點：叫人先移開或改短那個動作，或換一個八拍切', async () => {
+		const across = flowOf(
+			addAction(libSample(), { segmentId: 's1', category: 'tumbling', name: '', start: 28, length: 8, note: '', members: [{ memberId: 'm2', role: null }] })
+		);
+		const { editor } = await open(across, 30);
+		editor.playback.seek(36 * 0.2);
+		const dialog = await settings('音樂 1');
+		await fireEvent.click(dialog.getByRole('button', { name: '從播放頭這個八拍切成兩段' }));
+		expect(dialog.getByRole('alert').textContent).toBe('動作「騰翻」（2-7 起）跨過 3-1，切不開：先把那個動作移開或改短，或換一個八拍切');
 	});
 });

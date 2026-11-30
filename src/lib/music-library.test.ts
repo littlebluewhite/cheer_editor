@@ -48,7 +48,7 @@ describe('音樂檔庫：給一段選音樂檔', () => {
 		await editor.music.pick('s1', mp3('歌.ogg'), ask);
 		expect(ask.error).toBe('只能載入 mp3、m4a、wav');
 		await editor.music.pick('s1', mp3(), ask);
-		expect(ask.error).toBe('這個音樂檔讀不出來');
+		expect(ask.error).toBe('這個音樂檔讀不出來：可能壞了或不是音樂，請換一個 mp3、m4a 或 wav 檔');
 		expect(session.canUndo).toBe(false);
 		expect(editor.music.get('a1')).toBeUndefined();
 	});

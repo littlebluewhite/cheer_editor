@@ -276,7 +276,7 @@ describe('從播放頭切段（#167）', () => {
 		flow = flowOf(addAction(flow, { ...base, segmentId: 's1', start: 56, length: 16, category: 'stunt', name: '拋接' }));
 		expect(splitSegment(flow, 's1', 17)).toEqual({
 			kind: 'blocked',
-			message: '動作「技巧·拋接」（4-5 起）跨過 5-1，切不開',
+			message: '動作「技巧·拋接」（4-5 起）跨過 5-1，切不開：先把那個動作移開或改短，或換一個八拍切',
 			why: { code: 'segment_order_across', action: { code: 'action_label', category: { code: 'category_stunt' }, name: '拋接' }, start: '4-5', cut: '5-1' }
 		});
 	});
@@ -289,7 +289,7 @@ describe('從播放頭切段（#167）', () => {
 		});
 		expect(splitSegment(long(), 's1', 40)).toEqual({
 			kind: 'blocked',
-			message: '播放頭不在這一段',
+			message: '播放頭不在這一段：先關掉段設定，把播放頭移到這一段裡要切開的那個八拍',
 			why: { code: 'segment_order_playhead_outside' }
 		});
 		expect(splitSegment(long(), 's2', 34)).toEqual({
