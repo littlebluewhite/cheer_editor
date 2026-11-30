@@ -197,15 +197,58 @@ describe('段內時間的文字（動作表單）', () => {
 		expect(readStart(chant(), '-1')).toEqual({ kind: 'ok', value: -10 });
 	});
 
+	it('音樂段的開始：「.」、空白、各種破折號都當「-」，& 前面的空白不算，只打八拍就是那個八拍的第 1 拍（U15）', () => {
+		const five = { kind: 'ok', value: 64 };
+		for (const text of ['5.1', '5 1', '5', '5–1', '5—1', '5−1', '5 - 1', ' 5  1 ']) expect(readStart(music(), text)).toEqual(five);
+		expect(readStart(music(), '5-1 &')).toEqual({ kind: 'ok', value: 65 });
+		expect(readStart(music(), '5.1&')).toEqual({ kind: 'ok', value: 65 });
+		expect(readStart(music(), '5 1 &')).toEqual({ kind: 'ok', value: 65 });
+	});
+
 	it('開始看不懂：擋下來，音樂段給例子，口號段說打秒數', () => {
 		const unreadable = { kind: 'blocked', message: '開始看不懂，例：3-5&', why: { code: 'time_start_unreadable_music' } };
-		expect(readStart(music(), '1-9')).toEqual(unreadable);
 		expect(readStart(music(), 'abc')).toEqual(unreadable);
 		expect(readStart(music(), '')).toEqual(unreadable);
-		expect(readStart(music(), '0-1')).toEqual(unreadable);
+		expect(readStart(music(), '5&')).toEqual(unreadable);
+		expect(readStart(music(), '1-2-3')).toEqual(unreadable);
 		const chantUnreadable = { kind: 'blocked', message: '開始看不懂，請打秒數', why: { code: 'time_start_unreadable_chant' } };
 		expect(readStart(chant(), 'abc')).toEqual(chantUnreadable);
 		expect(readStart(chant(), '')).toEqual(chantUnreadable);
+	});
+
+	it('開始格式對、數字不對：分開說錯在哪（U79）', () => {
+		const beat = { kind: 'blocked', message: '開始的拍要在 1–8', why: { code: 'time_start_beat_range' } };
+		expect(readStart(music(), '1-9')).toEqual(beat);
+		expect(readStart(music(), '2-0')).toEqual(beat);
+		const eight = { kind: 'blocked', message: '開始的八拍從 1 開始', why: { code: 'time_start_eight_from_one' } };
+		expect(readStart(music(), '0-1')).toEqual(eight);
+		// 八拍和拍都不對：先說八拍
+		expect(readStart(music(), '0-0')).toEqual(eight);
+	});
+
+	it('開始在段外：寫出打的值和這段多長（U79、U82）', () => {
+		// music()：8 個八拍
+		expect(readStart(music(), '99-1')).toEqual({
+			kind: 'blocked',
+			message: '開始打 99-1，在段外：這段只有 8 個八拍',
+			why: { code: 'time_start_outside', at: '99-1', size: { code: 'time_eights', n: 8 } }
+		});
+		expect(readStart(music(), '9.1')).toMatchObject({ message: '開始打 9-1，在段外：這段只有 8 個八拍' });
+		expect(readStart(music(), '8-8&')).toEqual({ kind: 'ok', value: 127 });
+		// chant()：32.4 秒
+		expect(readStart(chant(), '40')).toEqual({
+			kind: 'blocked',
+			message: '開始打 40 秒，在段外：這段只有 32.4 秒',
+			why: { code: 'time_start_outside', at: { code: 'time_seconds', n: '40' }, size: { code: 'time_seconds', n: '32.4' } }
+		});
+		expect(readStart(chant(), '32.4')).toMatchObject({ message: '開始打 32.4 秒，在段外：這段只有 32.4 秒' });
+	});
+
+	it('口號段的開始在段裡、但取到 0.1 秒就到段尾：說離段尾太近（U82）', () => {
+		const near = { kind: 'blocked', message: '開始離段尾不到 0.1 秒', why: { code: 'time_start_near_end' } };
+		expect(readStart(chant(), '32.35')).toEqual(near);
+		expect(readStart(chant(), '32.39')).toEqual(near);
+		expect(readStart(chant(), '32.34')).toEqual({ kind: 'ok', value: 323 });
 	});
 
 	it('全形數字、全形符號當成半形', () => {
