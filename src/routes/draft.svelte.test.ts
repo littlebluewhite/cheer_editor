@@ -229,7 +229,7 @@ describe('有音樂的流程：音樂另外存，關分頁時只寫流程（B02�
 		expect(read(drafts.latest()!)).toEqual({ segments: 4, song });
 	});
 
-	it('舊格式的草稿（音樂整包放在一起）打得開；改了以後音樂搬出來另外存一次，之後離開只寫流程', async () => {
+	it('舊格式的草稿（音樂整包放在一起）打得開；打開就把音樂搬出來另外存，之後改了馬上離開只寫流程', async () => {
 		const drafts = fakeDraftStore(writeFlowFile(audioFlow(), { a1: song }));
 		const page = editorPage(null, { draftStore: drafts.store });
 		render(Page, page.props);
@@ -238,17 +238,42 @@ describe('有音樂的流程：音樂另外存，關分頁時只寫流程（B02�
 		await flush();
 		expect(page.session.flow!.segments).toHaveLength(1);
 		expect(page.editor.music.missingSegmentIds).toEqual([]);
-		addChant(page);
-		window.dispatchEvent(new Event('pagehide'));
-		await flush();
 		const moved = drafts.writes.at(-1)!;
 		expect(Object.keys(unzipSync(moved.bytes))).toEqual(['flow.json']);
 		expect(moved.music).toEqual({ 'audio/a1.mp3': song });
+		const opened = drafts.writes.length;
 		addChant(page);
 		window.dispatchEvent(new Event('pagehide'));
 		await flush();
-		expect(hasMusic(drafts.writes.at(-1)!)).toBe(false);
-		expect(read(drafts.latest()!)).toEqual({ segments: 3, song });
+		expect(drafts.writes.slice(opened).some(hasMusic)).toBe(false);
+		expect(read(drafts.latest()!)).toEqual({ segments: 2, song });
+	});
+
+	it.each([
+		['開了有音樂的檔', async () => {}],
+		[
+			'改了一步、存檔以後',
+			async (page: ReturnType<typeof editorPage>) => {
+				addChant(page);
+				await page.editor.file.save();
+				await flush();
+			}
+		]
+	])('%s只改一步就馬上重新整理：音樂在改的當下就另外存了，離開時不用再寫音樂', async (_, before) => {
+		const drafts = fakeDraftStore();
+		const page = editorPage(null, { draftStore: drafts.store });
+		render(Page, page.props);
+		await flush();
+		await openFile(writeFlowFile(audioFlow(), { a1: song }));
+		await before(page);
+		const segments = page.session.flow!.segments.length;
+		addChant(page);
+		await flush();
+		const edited = drafts.writes.length;
+		window.dispatchEvent(new Event('pagehide'));
+		await flush();
+		expect(drafts.writes.slice(edited).some(hasMusic)).toBe(false);
+		expect(read(drafts.latest()!)).toEqual({ segments: segments + 1, song });
 	});
 
 	it('換了音樂：新的音樂另外存，舊的不留', async () => {

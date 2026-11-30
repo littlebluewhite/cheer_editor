@@ -1213,15 +1213,29 @@ export class FlowFile {
 	}
 
 	/**
-	 * 編輯時自動存草稿：停手 1 秒才存（整個 zip 含音樂，不要每一下都存）。剛建好、還沒改的流程也存，重新整理救得回來。
+	 * 編輯時自動存草稿：停手 1 秒才存（不要每一下都存）。剛建好、還沒改的流程也存，重新整理救得回來。
 	 * 在檔案裡、沒有未存的修改（存好了、改回原樣）：草稿換回那個檔，首頁的最近的流程打開是沒改過的。
 	 * 流程換了（session 叫）、存好了、讀過草稿了都從頭算 1 秒。
+	 * 草稿裡還沒有另外存這些音樂（剛開檔、剛存檔後第一次改、舊格式的草稿、換了音樂）：現在就連音樂一起存，
+	 * 之後馬上關頁時只要寫流程（B02）。等換流程做完（#start 裡 session 先叫，音樂、在不在檔案裡還是上一支的）才看。
 	 */
 	#saveDraftLater() {
 		clearTimeout(this.#draftTimer);
 		this.#draftTimer = undefined;
 		if (!this.#draftChecked || !this.#editor.session.flow) return;
 		this.#draftTimer = setTimeout(() => this.#saveDraftNow(), DRAFT_DELAY_MS);
+		queueMicrotask(() => {
+			if (this.#draftTimer !== undefined && this.#musicNotStored()) this.#saveDraftNow();
+		});
+	}
+
+	/** 這支流程要放在草稿裡，草稿裡另外存的音樂又跟現在的不一樣（要連音樂一起寫）。 */
+	#musicNotStored(): boolean {
+		const { session, music } = this.#editor;
+		const f = session.flow;
+		if (!f || this.#source.kind !== 'local' || !this.ownsDraft) return false;
+		const stored = this.#storedMusic;
+		return !(stored?.id === this.#draftId && stored.key === musicKey(draftMusic(f, music.bytes(f))));
 	}
 
 	/**
@@ -1279,12 +1293,12 @@ export class FlowFile {
 		// 呼叫當下就記：音樂還在寫時又要存（關分頁），不再寫一次音樂（同一個資料庫照順序寫）
 		const key = musicKey(music);
 		const same = this.#storedMusic?.id === id && this.#storedMusic.key === key;
-		const stored = (this.#storedMusic = { id, key });
+		this.#storedMusic = { id, key };
 		try {
 			await (same ? store.save(id, bytes) : store.save(id, bytes, music));
 		} catch {
 			// 沒存進去：不知道草稿裡有什麼音樂了，下次連音樂一起寫
-			if (this.#storedMusic === stored) this.#storedMusic = null;
+			this.#forgetMusic(id);
 			return;
 		}
 		try {
