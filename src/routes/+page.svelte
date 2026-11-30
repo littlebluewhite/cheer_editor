@@ -1853,11 +1853,13 @@
 	{/if}
 {/if}
 {#if editor.file.lost}
-	{@const { rows, deleted } = editor.file.lost}
+	{@const { rows, deleted, byYou } = editor.file.lost}
 	{@const message =
 		deleted === undefined
 			? (rows.length === 1 ? m.editor_lost_revoked_one : m.editor_lost_revoked)({ n: rows.length })
-			: (rows.length === 1 ? m.editor_lost_deleted_one : m.editor_lost_deleted)({ name: deleted, n: rows.length })}
+			: byYou
+				? (rows.length === 1 ? m.editor_lost_deleted_by_you_one : m.editor_lost_deleted_by_you)({ name: deleted, n: rows.length })
+				: (rows.length === 1 ? m.editor_lost_deleted_one : m.editor_lost_deleted)({ name: deleted, n: rows.length })}
 	<!-- 被收回時還有沒傳的（#260）：擋住畫面，按「知道了」才丟掉、回首頁。首頁連上網路才發現被收回的（#261）也是這個框 -->
 	<Modal label={message} class="dialog lost-box" onclose={() => {}}>
 		{#snippet children()}

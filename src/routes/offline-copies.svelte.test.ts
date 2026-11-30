@@ -292,8 +292,8 @@ describe('登出、被收回、被刪掉', () => {
 		render(Page, editorPage(null, { server: s.server, offline: s.offline.store }).props);
 		await settle();
 		expect(s.offline.copyIds()).toEqual([]);
-		// 被刪掉的說被刪掉，不說被收回
-		expect(screen.getByRole('alert').textContent).toContain('「流程1」被擁有者刪掉了。你已經不能打開「王教練的流程」。這台留著的那份也刪掉了。');
+		// 被刪掉的說被刪掉，不說被收回；是自己的（在另一個分頁、另一台裝置刪的）說你刪掉了（#436 U145）
+		expect(screen.getByRole('alert').textContent).toContain('你（另一個分頁）刪掉了「流程1」。你已經不能打開「王教練的流程」。這台留著的那份也刪掉了。');
 	});
 
 	it('被收回的那支這台還有沒傳的：先擋住列出來，按「知道了」才刪', async () => {
@@ -344,6 +344,17 @@ describe('登出、被收回、被刪掉', () => {
 		expect(screen.getByRole('list', { name: '我的流程' }).textContent).toContain('流程1');
 		expect(screen.getByRole('alert').textContent!.trim()).toBe('「王教練的流程」被擁有者刪掉了。');
 		expect(screen.queryByText('這支流程打不開了')).toBeNull();
+	});
+});
+
+describe('自己在另一個分頁、另一台裝置刪的（#436 U145）', () => {
+	it('首頁沒重新整理，點自己在別處刪掉的那支：黃的說你（另一個分頁）刪掉了，不說被擁有者', async () => {
+		const s = home([cloudFlow('c1', '流程1'), cloudFlow('c2', '王教練的流程', 'recorder')]);
+		await settle();
+		s.deleteFlow('c1');
+		await openFromHome('流程1');
+		expect(s.page.session.flow).toBeNull();
+		expect(screen.getByRole('alert').textContent!.trim()).toBe('你（另一個分頁）刪掉了「流程1」。');
 	});
 });
 

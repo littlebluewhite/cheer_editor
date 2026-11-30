@@ -285,6 +285,17 @@ describe('刪流程（#252）', () => {
 		expect(screen.getByRole('list', { name: '我的流程' }).textContent).not.toContain('測試');
 	});
 
+	it('擁有者自己在另一個分頁（另一台裝置）刪掉：開著的這邊說你（另一個分頁）刪掉了，不說被擁有者（#436 U145）', async () => {
+		const s = await signedIn(wang.email, [wangsFlow({ [lin.email]: 'editor' })]);
+		await openIt();
+		s.deleteFlow('c1');
+		await flush();
+		await flush();
+		expect(s.page.session.flow).toBeNull();
+		expect(screen.getByRole('alert').textContent).toContain('你（另一個分頁）刪掉了「測試」。');
+		expect(screen.getByRole('alert').textContent).not.toContain('被擁有者');
+	});
+
 	it('開著的人：回首頁，最上面黃的說被擁有者刪掉了', async () => {
 		const s = await signedIn(lin.email, [wangsFlow({ [lin.email]: 'editor' })]);
 		await openIt();

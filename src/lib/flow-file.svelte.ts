@@ -46,8 +46,8 @@ import { m } from '#lib/paraglide/messages.js';
 
 /** 被收回回首頁時，黃條說的。 */
 const revokedText = (name: string) => m.file_revoked({ name });
-/** 流程被擁有者刪了回首頁時，黃條說的（#252）。 */
-const deletedText = (name: string) => m.file_deleted({ name });
+/** 流程被擁有者刪了回首頁時，黃條說的（#252）。byYou：我就是擁有者（在另一個分頁、另一台裝置刪的），寫「你（另一個分頁）」（#436 U145）。 */
+const deletedText = (name: string, byYou = false) => (byYou ? m.file_deleted_by_you : m.file_deleted)({ name });
 
 /** 伺服器拿到的雲端流程存成離線副本的樣子（時間之後填）。 */
 function copyOf(found: CloudFlow, name: string): Omit<OfflineCopy, 'savedAt' | 'openedAt'> {
@@ -503,11 +503,13 @@ export class FlowFile {
 			if (rows.length) this.#lost = { rows, then: revoked };
 			else revoked();
 		};
-		const deleted = goneHome(deletedText);
+		// 我是擁有者：是我自己在另一個分頁、另一台裝置刪的（#436 U145）
+		const byYou = () => cloud.role === 'owner';
+		const deleted = goneHome((name) => deletedText(name, byYou()));
 		// 被刪掉時還有沒傳的：一樣先擋住列出來（框寫被刪掉了）
 		cloud.ondeleted = () => {
 			const rows = cloud.unsentRows;
-			if (rows.length) this.#lost = { rows, then: deleted, deleted: this.#editor.session.flow?.name ?? '' };
+			if (rows.length) this.#lost = { rows, then: deleted, deleted: this.#editor.session.flow?.name ?? '', byYou: byYou() };
 			else deleted();
 		};
 		// 從離線副本打開的：連上了就換成最新的
@@ -622,12 +624,12 @@ export class FlowFile {
 
 	/**
 	 * 被收回、流程被刪了時還沒傳的（#260）：擋住畫面的框列出來；按「知道了」（lostKnown）才丟掉、回首頁。沒有是 null。
-	 * deleted：流程被擁有者刪了（那支的名字，框寫被刪掉了）；被收回是 undefined。
+	 * deleted：流程被擁有者刪了（那支的名字，框寫被刪掉了）；被收回是 undefined。byYou：擁有者就是我（在另一個分頁刪的，#436）。
 	 */
-	#lost = $state.raw<{ rows: DroppedRecord[]; then: () => void; deleted?: string } | null>(null);
-	get lost(): { rows: DroppedRecord[]; deleted?: string } | null {
+	#lost = $state.raw<{ rows: DroppedRecord[]; then: () => void; deleted?: string; byYou?: boolean } | null>(null);
+	get lost(): { rows: DroppedRecord[]; deleted?: string; byYou?: boolean } | null {
 		const lost = this.#lost;
-		return lost && { rows: lost.rows, deleted: lost.deleted };
+		return lost && { rows: lost.rows, deleted: lost.deleted, byYou: lost.byYou };
 	}
 	/** 被收回的框按「知道了」：沒傳的丟掉，回首頁。 */
 	lostKnown() {
@@ -654,8 +656,8 @@ export class FlowFile {
 			if (lost) this.#lost = lost;
 		};
 		const deleted = new Set(deletedIds);
-		const tell = (name: string, flowId: string) => {
-			names.push(deleted.has(flowId) ? deletedText(name) : revokedText(name));
+		const tell = (name: string, flowId: string, byYou: boolean) => {
+			names.push(deleted.has(flowId) ? deletedText(name, byYou) : revokedText(name));
 			this.#revoked = joinSentences([...names, m.file_copy_dropped()]);
 		};
 		for (const c of gone) {
@@ -666,14 +668,14 @@ export class FlowFile {
 					then: () => {
 						void store.saveUnsent({ ...u, records: [], amends: [], dropped: [] });
 						void store.dropCopy(c.flowId);
-						tell(c.name, c.flowId);
+						tell(c.name, c.flowId, c.role === 'owner');
 						next();
 					},
-					...(deleted.has(c.flowId) && { deleted: c.name })
+					...(deleted.has(c.flowId) && { deleted: c.name, byYou: c.role === 'owner' })
 				});
 			} else {
 				await store.dropCopy(c.flowId);
-				tell(c.name, c.flowId);
+				tell(c.name, c.flowId, c.role === 'owner');
 			}
 		}
 		next();
@@ -685,6 +687,8 @@ export class FlowFile {
 	 */
 	async #deletedOnOpen(id: string) {
 		const store = this.#editor.adapters.offline;
+		// 在「我的流程」裡：是我自己在另一個分頁、另一台裝置刪的（#436 U145）
+		const byYou = !!this.#editor.home.myFlows?.mine.some((c) => c.id === id);
 		const name = this.#editor.home.forget(id);
 		const copies = await store.copies();
 		if (copies.some((c) => c.flowId === id)) {
@@ -692,7 +696,7 @@ export class FlowFile {
 				copies.map((c) => c.flowId).filter((f) => f !== id),
 				[id]
 			);
-		} else if (name) this.#revoked = deletedText(name);
+		} else if (name) this.#revoked = deletedText(name, byYou);
 		else this.#openError = m.file_cloud_gone();
 	}
 
