@@ -33,7 +33,7 @@ import { flowFileName, type FileSaver, type PickedFile, type SaveOutcome } from 
 import type { Editor } from '#lib/editor.svelte.js';
 import { MAX_CLOUD_AUDIO_BYTES, type MusicLibrary } from '#lib/music-library.svelte.js';
 import { copiesToDrop, isEmptyUnsent, mergeUnsent, unsentCount, type OfflineCopy } from '#lib/offline-store.js';
-import type { CloudFlow } from '#lib/server-api.js';
+import { cloudFailText, signedOutError, type CloudFlow } from '#lib/server-api.js';
 import { LOCAL, whatCanDo, type Abilities, type FlowSource } from '#lib/flow-source.js';
 import type { DroppedRecord } from '#lib/practice-rights.js';
 import type { TabChannel } from '#lib/tab-channel.js';
@@ -406,8 +406,10 @@ export class FlowFile {
 		let made;
 		try {
 			made = await this.#editor.adapters.server.createFlow({ name: flow.name, field: flow.field });
-		} catch {
-			this.#openError = m.file_cloud_create_unreachable();
+		} catch (e) {
+			// 伺服器說我沒登入了（帳號被停用、在別的地方登出）：回到沒登入的首頁說原因（#435）
+			if (signedOutError(e)) return void this.#editor.home.signedOut();
+			this.#openError = cloudFailText(e, m.file_cloud_create_unreachable());
 			return;
 		}
 		await this.openCloud(made.id);
@@ -426,10 +428,10 @@ export class FlowFile {
 		let copy: OfflineCopy | null = first;
 		try {
 			if (!copy) found = await server.cloudFlow(id);
-		} catch {
+		} catch (e) {
 			copy = (await store.copies()).find((c) => c.flowId === id) ?? null;
 			if (!copy) {
-				if (!refresh && still()) this.#openError = m.file_cloud_open_unreachable();
+				if (!refresh && still()) this.#openError = cloudFailText(e, m.file_cloud_open_unreachable());
 				return;
 			}
 		}
@@ -586,8 +588,8 @@ export class FlowFile {
 		let found;
 		try {
 			found = await server.linkedFlow(token);
-		} catch {
-			this.#openError = m.file_link_unreachable();
+		} catch (e) {
+			this.#openError = cloudFailText(e, m.file_link_unreachable());
 			return;
 		}
 		if (!found) {
@@ -742,8 +744,8 @@ export class FlowFile {
 					return void server.deleteFlow(id).catch(() => {});
 				}
 			}
-		} catch {
-			session.notice = m.file_upload_unreachable();
+		} catch (e) {
+			session.notice = cloudFailText(e, m.file_upload_unreachable());
 			if (id) void server.deleteFlow(id).catch(() => {});
 			return;
 		} finally {
@@ -788,10 +790,11 @@ export class FlowFile {
 		let found;
 		try {
 			found = await adapters.server.cloudFlow(id);
-		} catch {
-			found = null;
+		} catch (e) {
+			return void (session.notice = cloudFailText(e, m.file_download_unreachable()));
 		}
-		if (!found) return void (session.notice = m.file_download_unreachable());
+		// 被刪了（410）、不再分享給我（404）：不是連不上（#435）
+		if (!found) return void (session.notice = m.file_download_gone());
 		const records = found.records.map((r) => ({ actionId: r.actionId, attempt: r.attempt as Attempt }));
 		const flow = putRecords(found.flow as Flow, records);
 		const audio = { ...music.bytes(flow) };
@@ -801,8 +804,8 @@ export class FlowFile {
 				const bytes = await adapters.server.audioBytes(id, a.id);
 				if (bytes) audio[a.id] = bytes;
 			}
-		} catch {
-			return void (session.notice = m.file_download_unreachable());
+		} catch (e) {
+			return void (session.notice = cloudFailText(e, m.file_download_unreachable()));
 		}
 		try {
 			const outcome = await adapters.download(writeFlowFile(flow, audio), fileName);
