@@ -1627,6 +1627,7 @@
 	"cloud_already_recorded": "{by} がこの全通しの{which}をもう記録しました",
 	"cloud_this_squad": "このスタンツグループ",
 	"cloud_someone_else": "ほかの人",
+	"cloud_you_other_tab": "あなた（別のタブ）",
 	"shortcut_both": "{mac}／{other}",
 	"timeline_insert_short": "挿入",
 	"members_panel_gender_short_f": "女",
