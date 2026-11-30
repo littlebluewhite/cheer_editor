@@ -886,10 +886,11 @@ describe('流程檔：窄螢幕上方列的「回首頁」', () => {
 		expect(drafts.latest()).toBeNull();
 	});
 
-	it('剛建好、沒改過的流程：不問，回到首頁，留在草稿裡，列在最近的流程（寫現在的時間）', async () => {
+	it('剛建好、沒改過的流程：不問，回到首頁，留在草稿裡，列在最近的流程（寫建好的時間：沒改過，回首頁不再寫，B27）', async () => {
 		const { editor, session } = await connected();
-		editor.file.create(newFlow('全國賽'));
 		vi.setSystemTime(new Date(2026, 10, 5, 14, 3));
+		editor.file.create(newFlow('全國賽'));
+		vi.setSystemTime(new Date(2026, 10, 5, 14, 9));
 		await editor.file.leaveToHome();
 		expect(editor.file.asking).toBe(false);
 		expect(session.flow).toBeNull();

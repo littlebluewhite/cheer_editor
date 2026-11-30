@@ -134,8 +134,13 @@ export class EditorSession {
 	readonly #playback: SessionPlayback;
 	readonly #updated: (reason: UpdateReason) => void;
 	#flow = $state.raw<Flow | null>(null);
-	/** 上次存檔或開檔時的流程。指令都回傳新的流程，所以 flow 不是它就是有還沒存的修改。 */
+	/** 上次存檔、開檔或建立時的流程（救回的草稿是 null：不知道存過的樣子）。 */
 	#saved = $state.raw<Flow | null>(null);
+	/**
+	 * 有還沒存的修改：流程內容跟 saved 不一樣（#406）。改了又改回原樣不算；欄位裡打到一半的字、還沒回答的確認不改流程，也不算。
+	 * 流程不會原地改，所以兩個都沒換就不再比一次（$derived）。
+	 */
+	#unsaved = $derived(this.#flow !== null && this.#flow !== this.#saved && !(this.#saved && sameFlow(this.#flow, this.#saved)));
 	/**
 	 * 復原紀錄（#308 階段 2）：本機流程是 LocalUndo（ADR 0007）；雲端流程由 CloudSteps 給它的（ADR 0014），換流程時換回本機的。
 	 * session 只跟它記一步、復原、重做、讀按鈕上的字、清掉。不存進草稿或檔案。
@@ -299,7 +304,7 @@ export class EditorSession {
 	}
 
 	get unsaved(): boolean {
-		return this.#flow !== null && this.#flow !== this.#saved;
+		return this.#unsaved;
 	}
 
 	get canUndo(): boolean {
