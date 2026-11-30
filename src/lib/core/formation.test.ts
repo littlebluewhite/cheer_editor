@@ -26,6 +26,7 @@ import {
 	setTeamWalks,
 	setWalks,
 	updateSegment,
+	walkChanges,
 	walkSpanAt,
 	walkSpeedWhy,
 	type CommandResult,
@@ -1107,5 +1108,18 @@ describe('挪站位', () => {
 		expect(moveFormationHint(flow, 'f2')).toBe('可以挪到 音樂 1 1-1 之後、口號 1 4.4 秒 之前');
 		expect(moveFormationHint(flow, 'f3')).toBe('可以挪到 音樂 1 7-3 之後');
 		expect(moveFormationHint(flow, 'f1')).toBe('開頭那張不能挪');
+	});
+});
+
+describe('walkChanges：改段前後誰的走位變長、被壓短（U50）', () => {
+	// walking()：小A 預設 16.8 秒出發、20 秒到 f2（3.2 秒）
+	it('走位時間變長、變短的人分開列；沒變的不列', () => {
+		const flow = walking();
+		const name = flow.members.find((m) => m.id === A)!.name;
+		const longer = okFlow(setWalks(flow, 'f2', { [A]: { depart: at('s1', 20), arrive: at('s1', 50) } }));
+		const shorter = okFlow(setWalks(flow, 'f2', { [A]: { depart: at('s1', 90), arrive: at('s1', 100) } }));
+		expect(walkChanges(flow, longer)).toEqual({ longer: [name], shorter: [] });
+		expect(walkChanges(flow, shorter)).toEqual({ longer: [], shorter: [name] });
+		expect(walkChanges(flow, flow)).toEqual({ longer: [], shorter: [] });
 	});
 });

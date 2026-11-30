@@ -173,6 +173,7 @@ export {
 	setPositions,
 	setTeamWalks,
 	setWalks,
+	walkChanges,
 	walkSpanAt,
 	walkSpeedWhy
 } from './formation';

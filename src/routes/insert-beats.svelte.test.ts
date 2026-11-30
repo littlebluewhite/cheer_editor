@@ -1,7 +1,7 @@
 // 插入八拍（#168）：時間軸「段」那一格的「插入八拍」，在播放頭空出時間，後面的色條往後；⌘Z 回來。
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
-import { addAction } from '#lib/core';
+import { addAction, addSegment, insertFormation, setPositions } from '#lib/core';
 import { editorPage } from '#lib/test-fakes.js';
 import { flowOf, libSample } from '#lib/test-flows.js';
 import Page from './+page.svelte';
@@ -71,6 +71,28 @@ describe('插入八拍', () => {
 		await fireEvent.click(screen.getByRole('button', { name: '插入八拍' }));
 		await fireEvent.click(screen.getByRole('button', { name: '插入' }));
 		expect(screen.getByRole('status').textContent).toBe('「技巧·Lib」（1-1 起）跨過音樂 1 1-4，留在原地；後面沒有別的站位或動作要往後延');
+	});
+
+	it('插在走位中間：提示寫出誰的走位變長（U50）', async () => {
+		// 3-1 一張站位，小A 換位置：預設從 2-1 走到 3-1；在 2-5 插入 1 個八拍，走位變成 2-1 走到 4-1
+		const withB = flowOf(insertFormation(libSample(), 32 * 0.2));
+		const { editor, props } = editorPage(flowOf(setPositions(withB, withB.formations[1].id, { m2: [1, 1] })));
+		render(Page, props);
+		editor.playback.seek(24 * 0.2);
+		await fireEvent.click(screen.getByRole('button', { name: '插入八拍' }));
+		await fireEvent.click(screen.getByRole('button', { name: '插入' }));
+		expect(screen.getByRole('status').textContent).toContain('走位變長：小A');
+	});
+
+	it('插一段到走位中間：提示寫出誰的走位變長（U50）', async () => {
+		// 音樂 1 後面是口號 1，口號 1 的 5 秒有一張站位、小A 換位置：從開頭整段走（口號段裡）；在音樂 1 後面插一個音樂段，走位變長
+		const two = flowOf(addSegment(libSample(), 'chant'));
+		const withB = flowOf(insertFormation(two, 64 * 0.2 + 5));
+		const { props } = editorPage(flowOf(setPositions(withB, withB.formations[1].id, { m2: [1, 1] })));
+		render(Page, props);
+		await fireEvent.click(screen.getAllByRole('button', { name: '在這段後面加一段' })[0]);
+		await fireEvent.click(screen.getByRole('menuitem', { name: '＋音樂段' }));
+		expect(screen.getByRole('status').textContent).toContain('走位變長：小A');
 	});
 
 	it('⌘Z 復原的提示寫「插入八拍」', async () => {

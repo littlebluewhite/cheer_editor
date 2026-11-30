@@ -30,8 +30,10 @@
 		totalSeconds,
 		type Clash,
 		type Command,
+		type Flow,
 		type Segment,
-		type SegmentKind
+		type SegmentKind,
+		walkChanges
 	} from '#lib/core';
 	import { getEditor } from '#lib/editor.svelte.js';
 	import { joinText, whyText } from '#lib/reason-text.js';
@@ -220,14 +222,26 @@
 		if (by === 'escape') anchor?.focus();
 	}
 
+	/** 改段前後誰的走位變長、被壓短（U50）：寫成提示的幾句，沒有就是空的。 */
+	function walkNotes(before: Flow, after: Flow): string[] {
+		const { longer, shorter } = walkChanges(before, after);
+		return [
+			...(longer.length ? [m.timeline_walks_longer({ names: joinText(longer) })] : []),
+			...(shorter.length ? [m.timeline_walks_shorter({ names: joinText(shorter) })] : [])
+		];
+	}
+
 	/** 加一段（加在選單的那一段後面，或加在最後），加好就打開它的段設定。 */
 	function add(kind: SegmentKind) {
 		const after = menu?.after ?? null;
 		// 選單項目要不見了：焦點先回「＋」，段設定關掉時焦點才回得來（不掉回頁面最上面）。
 		menu?.anchor.focus();
 		menu = null;
+		const before = flow;
 		session.ask.send({ name: 'addSegment', args: [kind, after, newChantTenths(flow)] }, {
 			done: (r) => {
+				const walks = walkNotes(before, r.flow);
+				if (walks.length) session.noteChange(joinNotes(walks));
 				if (fill !== 'fit') fill = 'auto';
 				onopensegment(r.id);
 			}
@@ -311,7 +325,8 @@
 						joinNotes([
 							m.timeline_inserted({ where, amount }),
 							...(grew > 0 ? [m.timeline_insert_grown({ segment: whyText(labelWhy(span)), amount: amountOf(grew) })] : []),
-							...(actions ? [m.timeline_insert_across({ actions })] : [])
+							...(actions ? [m.timeline_insert_across({ actions })] : []),
+							...walkNotes(before!, session.flow!)
 						])
 					);
 				}
