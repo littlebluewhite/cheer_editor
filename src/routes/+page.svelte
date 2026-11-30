@@ -158,7 +158,7 @@
 	});
 	/** 登入的是誰：還沒問到是 undefined（右上角先不放「登入」，免得閃一下），沒登入是 null。 */
 	const account = $derived(home.account);
-	/** 登入後首頁「雲端」的「我的流程」「分享給我的」：還沒拿到是 null；連不上伺服器 cloudError。 */
+	/** 登入後首頁「雲端」的「我的流程」「分享給我的」：還沒拿到是 null；拿不到 cloudError 說為什麼（#435）。 */
 	const myFlows = $derived(home.myFlows);
 	const cloudError = $derived(home.cloudError);
 	/** 這台還沒傳的成功率紀錄（#260）、離線副本（#261）、斷網時上次看到的雲端流程。 */
@@ -178,10 +178,16 @@
 
 	/** 有沒有網路（瀏覽器說的，編輯器 module 握著）：沒網路時新建不能存在雲端。 */
 	const online = $derived(editor.online);
-	/** 新建表單「存在」選哪個（登入時才有這格）：預設雲端；沒網路時自動選這台。 */
+	/** 新建表單「存在」選哪個（登入時才有這格）：預設雲端；沒網路時自動選這台，網路回來再選回雲端（#435，自己選的這台不動）。 */
 	let saveTo = $state<'cloud' | 'here'>('cloud');
+	/** 現在選這台是沒網路時自動改的。 */
+	let autoHere = false;
 	$effect.pre(() => {
-		if (!online) saveTo = 'here';
+		const offline = !online;
+		untrack(() => {
+			if (offline && saveTo === 'cloud') [saveTo, autoHere] = ['here', true];
+			else if (!offline && autoHere) [saveTo, autoHere] = ['cloud', false];
+		});
 	});
 	/** 新建表單建好了：登入、選存在雲端就請伺服器建一支打開它，不然跟以前一樣是本機流程。 */
 	function created(f: Flow) {
@@ -395,6 +401,8 @@
 	let moreBtn = $state<HTMLButtonElement>();
 	/** 播放列上的書籤（電腦）：按 / 打開找書籤。 */
 	let bookmarkBar = $state<ReturnType<typeof Bookmarks>>();
+	/** 電腦的場地：選了好幾個人時方向鍵移這整組。 */
+	let fieldView = $state<ReturnType<typeof Field>>();
 
 	/** 點外面、按 Esc 就關；按 Esc 的話焦點回到「⋯」。 */
 	function closeMore(by: 'outside' | 'escape') {
@@ -680,16 +688,14 @@
 				flushSync();
 				if (lost && !lost.isConnected) next?.focus();
 			}
-		} else if (
-			(e.key === 'ArrowLeft' || e.key === 'ArrowRight') &&
-			!e.defaultPrevented &&
-			!e.ctrlKey &&
-			!e.metaKey &&
-			!e.altKey
-		) {
-			// 方向鍵移播放頭：一拍（Shift 一個八拍）。分界、選單、分頁自己用方向鍵時（已經 preventDefault）不算。
-			e.preventDefault();
-			playback.step(e.key === 'ArrowRight' ? 1 : -1, e.shiftKey);
+		} else if (e.key.startsWith('Arrow') && !e.defaultPrevented && !e.ctrlKey && !e.metaKey && !e.altKey) {
+			// 方向鍵：場上選了好幾個人時移這整組（B03-C）；不然 ← → 移播放頭一拍（Shift 一個八拍）。
+			// 分界、選單、分頁、用 Tab 停到的人自己用方向鍵時（已經 preventDefault）不算。
+			if (fieldView?.nudgeSelection(e.key, e.shiftKey)) e.preventDefault();
+			else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+				e.preventDefault();
+				playback.step(e.key === 'ArrowRight' ? 1 : -1, e.shiftKey);
+			}
 		} else if (e.key === 'Escape') {
 			session.clearSelection();
 		} else if (/^[0-9]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -1252,6 +1258,7 @@
 					</div>
 				{/if}
 				<Field
+					bind:this={fieldView}
 					field={flow.field}
 					members={flow.members}
 					markers={memberMarkers(flow)}
@@ -1649,7 +1656,7 @@
 						<h3 id="mine-title">{m.home_mine()}</h3>
 						<ul class="cloud-list" aria-labelledby="mine-title">
 							{#if cloudError}
-								<li class="empty">{m.home_cloud_error()}</li>
+								<li class="empty">{cloudError}</li>
 							{:else if myFlows}
 								{#each myFlows.mine as c (c.id)}
 									<li>
@@ -1706,6 +1713,13 @@
 					>{m.home_moved({ host: new URL(NEW_SITE_URL).host })}</span
 				>
 				<a class="btn" href={NEW_SITE_URL}>{m.home_to_new_site()}</a>
+			</p>
+		{/if}
+		{#if home.signedOutWhy}
+			<!-- 伺服器說我沒登入了（#435：帳號被停用、在別的地方登出）：最上面一整條黃的說原因，右邊 × -->
+			<p class="moved" {@attach revealAlert()}>
+				<span>{home.signedOutWhy}</span>
+				<button type="button" class="ghost icon" aria-label={m.home_dismiss()} onclick={() => home.dismissSignedOut()}><Icon name="close" /></button>
 			</p>
 		{/if}
 		<div class="home">

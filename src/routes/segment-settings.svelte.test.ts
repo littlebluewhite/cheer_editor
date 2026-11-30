@@ -304,3 +304,48 @@ describe('段設定的拿掉音樂、重算八拍數、測速範圍（#230）', 
 		expect(session.flow!.segments[0]).toMatchObject({ bpm: 150 });
 	});
 });
+
+/** a 在 b 前面（文件順序）。 */
+const before = (a: Node, b: Node) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+describe('段設定的錯誤寫在那一格旁邊（U03）', () => {
+	it('BPM 被擋：原因寫在 BPM 那一排下面（敲擊測速前面），BPM 標紅；再打 BPM 就收掉', async () => {
+		await open(oneMusic(), 30);
+		const dialog = await settings('音樂 1');
+		const bpm = field(dialog, 'BPM');
+		await fireEvent.change(bpm, { target: { value: '999' } });
+		const alert = dialog.getByRole('alert');
+		expect(alert.textContent).toContain('「BPM」退回原本的值');
+		expect(bpm.getAttribute('aria-invalid')).toBe('true');
+		expect(bpm.getAttribute('aria-errormessage')).toBe(alert.id);
+		expect(field(dialog, '第一拍（秒）').getAttribute('aria-invalid')).toBeNull();
+		expect(before(bpm, alert) && before(alert, dialog.getByRole('button', { name: '敲擊測速' }))).toBe(true);
+		await fireEvent.input(bpm, { target: { value: '15' } });
+		expect(dialog.queryByRole('alert')).toBeNull();
+		expect(bpm.getAttribute('aria-invalid')).toBeNull();
+	});
+
+	it('最後一個八拍被擋：原因寫在長度那一排下面（切段前面），那一格標紅', async () => {
+		await open(oneMusic(), 30);
+		const dialog = await settings('音樂 1');
+		const last = field(dialog, '最後一個八拍有幾拍');
+		await fireEvent.change(last, { target: { value: '99' } });
+		const alert = dialog.getByRole('alert');
+		expect(last.getAttribute('aria-invalid')).toBe('true');
+		expect(before(last, alert) && before(alert, dialog.getByRole('button', { name: '從播放頭這個八拍切成兩段' }))).toBe(true);
+	});
+
+	it('載入的檔讀不出來：原因寫在「載入音樂檔」下面（BPM 前面）', async () => {
+		const page = editorPage(oneMusic(), {
+			decode: async () => {
+				throw new Error('not music');
+			}
+		});
+		render(Page, page.props);
+		const dialog = await settings('音樂 1');
+		const load = dialog.getByLabelText('載入音樂檔');
+		await fireEvent.change(load, { target: { files: [new File([new Uint8Array([1])], 'not-music.mp3')] } });
+		const alert = await vi.waitFor(() => dialog.getByRole('alert'));
+		expect(before(load, alert) && before(alert, field(dialog, 'BPM'))).toBe(true);
+	});
+});

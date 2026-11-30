@@ -10,6 +10,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import Icon from './Icon.svelte';
 	import Modal from './Modal.svelte';
+	import { invalid } from './field-error';
 	import { revealAlert } from './reveal';
 	import { tick, untrack } from 'svelte';
 	import {
@@ -106,25 +107,44 @@
 	const splitNote = $derived(splitFlow && session.flow === splitFlow ? m.segment_settings_split_note({ label: session.undoLabel }) : '');
 
 	function split() {
+		errorAt = 'split';
 		ask.send({ name: 'splitSegment', args: [segmentId, playback.sec] }, { done: () => (splitFlow = session.flow) });
 	}
 
 	/** 取消時換一個值，讓欄位照流程重畫，回到原本的值。 */
 	let fieldsKey = $state(0);
 
-	/** 新的改法取代還沒確認的舊清單。 */
-	function update(patch: SegmentPatch) {
+	/** 按鈕、選單送的（不是哪一格數字）被擋時，原因寫在哪一區下面（U03）。null：對話框最下面。 */
+	type Spot = 'audio' | 'tempo' | 'length' | 'split' | 'order';
+	let errorAt = $state<Spot | null>(null);
+
+	/** 新的改法取代還沒確認的舊清單；at：被擋的原因寫在哪一區。 */
+	function update(patch: SegmentPatch, at: Spot) {
+		errorAt = at;
 		ask.send({ name: 'updateSegment', args: [segmentId, patch, editor.music.lengths] }, {
 			cancel: () => (fieldsKey += 1)
 		});
 	}
 
+	/** 數字欄位的名字（被擋時寫「「名字」退回原本的值」）。 */
+	const LABELS: Record<SegmentNumberField, string> = {
+		bpm: 'BPM',
+		firstBeatSec: m.segment_settings_first_beat(),
+		eights: m.segment_settings_eights(),
+		lastBeats: m.segment_settings_last_beats(),
+		seconds: m.segment_settings_seconds()
+	};
+	const uid = $props.id();
+	const errorId = (key: SegmentNumberField) => `${uid}-${key}-error`;
+	/** 那一格被擋：標紅、指到它下面的原因（U03）。 */
+	const invalidAt = (key: SegmentNumberField) => invalid(ask.fieldErrors[LABELS[key]], errorId(key));
+
 	/**
 	 * 一格數字欄位（key 是改段的哪個欄位）：送出時打的字先由核心讀（全形當半形；空白、不是數字各有原因），讀得懂才改段，範圍交給改段擋。
-	 * 看不懂或被擋就把那一格還原成實際的值（actual 照那時候的流程算），原因記在那一格；再打字就收掉。收下了欄位改顯示正規的數字。
+	 * 看不懂或被擋就把那一格還原成實際的值（actual 照那時候的流程算），原因記在那一格下面；再打字就收掉。收下了欄位改顯示正規的數字。
 	 */
-	function numberField(field: string, key: SegmentNumberField, actual: () => number | undefined) {
-		return commitField(ask, field, {
+	function numberField(key: SegmentNumberField, actual: () => number | undefined) {
+		return commitField(ask, LABELS[key], {
 			send: (text) => {
 				const value = readNumber(text, {});
 				return value.kind === 'blocked'
@@ -143,6 +163,7 @@
 	/** 跟旁邊那段換位置；動作、站位跟著段走（見 segment-order.ts）。
 	 *  按的那顆變灰（移到頭、尾）時，焦點換到另一顆，不掉出段設定。 */
 	async function move(dir: -1 | 1, button: HTMLButtonElement) {
+		errorAt = 'order';
 		ask.send({ name: 'moveSegment', args: [segmentId, dir] });
 		await tick();
 		if (!button.disabled) return;
@@ -152,6 +173,7 @@
 
 	/** 刪這一段：段裡有動作、站位時核心先問；刪好了關掉段設定。 */
 	function remove() {
+		errorAt = 'order';
 		ask.send({ name: 'deleteSegment', args: [segmentId] }, { done: onclose });
 	}
 
@@ -164,11 +186,12 @@
 		const file = input.files?.[0];
 		// 清掉欄位：復原後再選同一個檔，瀏覽器才會再通知（值沒變就不送 change）。
 		input.value = '';
+		errorAt = 'audio';
 		if (file) void editor.music.pick(segmentId, file, ask);
 	}
 
 	function clickWave(e: MouseEvent) {
-		update({ firstBeatSec: waveXToSec(e, wave) });
+		update({ firstBeatSec: waveXToSec(e, wave) }, 'tempo');
 	}
 
 	/** 敲擊測速：每點一下記下時間（秒）；停超過 TAP_RESET_SEC 再點就重新算。 */
@@ -188,7 +211,7 @@
 		const bpm = tapped;
 		if (bpm === null || tapOutOfRange) return;
 		taps = [];
-		update({ bpm });
+		update({ bpm }, 'tempo');
 	}
 
 	/** 打開段設定時的 BPM：改了以後（而且有音樂檔）BPM 旁邊才出現「照音樂長度重算八拍數」（改 BPM 不自動改八拍數）。 */
@@ -197,13 +220,27 @@
 	const openedAudioId = untrack(() => music?.audioId);
 	const firstLoaded = $derived(openedAudioId === null && !!music?.audioId && !!audio);
 
-	function fitToAudio() {
+	function fitToAudio(at: Spot) {
+		errorAt = at;
 		const lengths = editor.music.lengths;
 		ask.send({ name: 'fitSegmentToAudio', args: [segmentId, lengths] }, {
 			cancel: () => (fieldsKey += 1)
 		});
 	}
 </script>
+
+<!-- 這一排的數字欄位被擋的原因：寫在那一排下面（U03） -->
+{#snippet fieldErrors(keys: SegmentNumberField[])}
+	{#each keys as key (key)}
+		{@const error = ask.fieldErrors[LABELS[key]]}
+		{#if error}<p class="error" id={errorId(key)} {@attach revealAlert(ask.failures)}>{error}</p>{/if}
+	{/each}
+{/snippet}
+
+<!-- 按鈕、選單被擋的原因：寫在那一區下面 -->
+{#snippet errorAtSpot(at: Spot | null)}
+	{#if ask.error && errorAt === at}<p class="error" {@attach revealAlert(ask.failures)}>{ask.error}</p>{/if}
+{/snippet}
 
 <!-- 試聽不改流程：檢視模式（readonly，欄位整塊停用）時放到標題列，照樣能聽 -->
 {#snippet listen()}
@@ -249,14 +286,14 @@
 					</span>
 					<!-- 段留著、變成沒有音樂檔的音樂段，播放只剩節拍器；算一步，可以復原。 -->
 					{#if music.audioId !== null}
-						<button type="button" onclick={() => update({ audioId: null })}>{m.segment_settings_remove_audio()}</button>
+						<button type="button" onclick={() => update({ audioId: null }, 'audio')}>{m.segment_settings_remove_audio()}</button>
 					{/if}
 				</div>
 				{#if otherAudio.length}
 					<div class="row">
 						<label class="inline">
 							{m.segment_settings_use_loaded()}
-							<select onchange={(e) => update({ audioId: e.currentTarget.value })}>
+							<select onchange={(e) => update({ audioId: e.currentTarget.value }, 'audio')}>
 								<option value="" selected>{m.segment_settings_pick_one()}</option>
 								{#each otherAudio as a (a.id)}
 									<option value={a.id}>{a.name}</option>
@@ -266,6 +303,7 @@
 						<span class="hint">{m.segment_settings_same_file_hint()}</span>
 					</div>
 				{/if}
+				{@render errorAtSpot('audio')}
 			</section>
 
 			<section>
@@ -273,7 +311,7 @@
 				<div class="row">
 					<label class="inline">
 						BPM
-						<input type="text" inputmode="decimal" value={music.bpm} {@attach numberField('BPM', 'bpm', () => music?.bpm)} />
+						<input type="text" inputmode="decimal" value={music.bpm} {...invalidAt('bpm')} {@attach numberField('bpm', () => music?.bpm)} />
 					</label>
 					<span class="hint">{MIN_BPM}–{MAX_BPM}</span>
 					<label class="inline">
@@ -283,16 +321,19 @@
 							inputmode="decimal"
 							value={music.firstBeatSec}
 							disabled={audioLoading}
-							{@attach numberField(m.segment_settings_first_beat(), 'firstBeatSec', () => music?.firstBeatSec)}
+							{...invalidAt('firstBeatSec')}
+							{@attach numberField('firstBeatSec', () => music?.firstBeatSec)}
 						/>
 					</label>
 					{#if !readonly}{@render listen()}{/if}
 					{#if audio || audioLoading}
 						<!-- 改了 BPM（或剛載入音樂）才看得到；沒出現時也佔著位置（藏起來），出現時第一拍、下一排不被推走（N48）。音樂還在載入也先佔著位置 -->
 						{@const hide = (music.bpm === openedBpm && !firstLoaded) || audioLoading}
-						<button type="button" class:unchanged={hide} aria-hidden={hide || undefined} disabled={audioLoading} onclick={fitToAudio}>{m.segment_settings_refit()}</button>
+						<button type="button" class:unchanged={hide} aria-hidden={hide || undefined} disabled={audioLoading} onclick={() => fitToAudio('tempo')}>{m.segment_settings_refit()}</button>
 					{/if}
 				</div>
+				{@render fieldErrors(['bpm', 'firstBeatSec'])}
+				{@render errorAtSpot('tempo')}
 				{#if firstLoaded}
 					<p class="hint">{m.segment_settings_refit_hint({ bpm: music.bpm })}</p>
 				{/if}
@@ -336,7 +377,7 @@
 				<div class="row">
 					<label class="inline">
 						{m.segment_settings_eights()}
-						<input type="text" inputmode="numeric" value={length.eights} {@attach numberField(m.segment_settings_eights(), 'eights', () => length?.eights)} />
+						<input type="text" inputmode="numeric" value={length.eights} {...invalidAt('eights')} {@attach numberField('eights', () => length?.eights)} />
 					</label>
 					<label class="inline">
 						{m.segment_settings_last_beats()}
@@ -344,12 +385,15 @@
 							type="text"
 							inputmode="numeric"
 							value={length.lastBeats}
-							{@attach numberField(m.segment_settings_last_beats(), 'lastBeats', () => length?.lastBeats)}
+							{...invalidAt('lastBeats')}
+							{@attach numberField('lastBeats', () => length?.lastBeats)}
 						/>
 					</label>
 					<span class="hint">{m.segment_settings_max_eights({ max: MAX_EIGHTS })}</span>
-					<button type="button" disabled={audioLoading} onclick={fitToAudio}>{m.segment_settings_fit()}</button>
+					<button type="button" disabled={audioLoading} onclick={() => fitToAudio('length')}>{m.segment_settings_fit()}</button>
 				</div>
+				{@render fieldErrors(['eights', 'lastBeats'])}
+				{@render errorAtSpot('length')}
 				{#if overrun > 0}
 					{@const then = fitBlocked ? m.segment_settings_fit_blocked({ reason: fitBlocked }) : m.segment_settings_fit_hint()}
 					<p class="hint-warn" role="note">
@@ -362,6 +406,7 @@
 					<button type="button" onclick={split}>{m.segment_settings_split()}</button>
 					<span class="hint">{m.segment_settings_split_hint()}</span>
 				</div>
+				{@render errorAtSpot('split')}
 				{#if splitNote}<p class="hint" role="status">{splitNote}</p>{/if}
 				{#each overlaps as o, i (i)}
 					<p class="hint-warn" role="note">
@@ -378,11 +423,13 @@
 							type="text"
 							inputmode="decimal"
 							value={span?.durationSec}
-							{@attach numberField(m.segment_settings_seconds(), 'seconds', () => span?.durationSec)}
+							{...invalidAt('seconds')}
+							{@attach numberField('seconds', () => span?.durationSec)}
 						/>
 					</label>
 					<span class="hint">{m.segment_settings_chant_hint({ max: MAX_CHANT_SEC })}</span>
 				</div>
+				{@render fieldErrors(['seconds'])}
 			</section>
 		{/if}
 		{/key}
@@ -392,11 +439,11 @@
 			<button type="button" disabled={index >= flow.segments.length - 1} onclick={(e) => move(1, e.currentTarget)}>{m.segment_settings_move_later()}</button>
 			<button type="button" class="danger" onclick={remove}><Icon name="trash" size={14} />{m.segment_settings_delete()}</button>
 		</section>
+		{@render errorAtSpot('order')}
 
 		{#if ask.question}<ConfirmList {ask} />{/if}
 
-		{#each Object.values(ask.fieldErrors) as error (error)}<p class="error" {@attach revealAlert(ask.failures)}>{error}</p>{/each}
-		{#if ask.error}<p class="error" {@attach revealAlert(ask.failures)}>{ask.error}</p>{/if}
+		{@render errorAtSpot(null)}
 	{/snippet}
 </Modal>
 

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 import { useShellIfInApp } from '#lib/app-shell.js';
 import { scenarioShell } from '#lib/scenario-shell.js';
 import { createFlow, readFlowFile, writeFlowFile } from '#lib/core';
+import { withMusic } from '#lib/file/draft.js';
 import { cloudEditor, fakeDraftStore, fakeHost, fakeOfflineStore, fakeSettings, fakeShell, flush, testEditor } from '#lib/test-fakes.js';
 import { flowOf, libSample } from '#lib/test-flows.js';
 import type { Flow } from '#lib/core';
@@ -291,7 +292,9 @@ describe('回上次那支：音樂還在載入', () => {
 		expect(editor.music.loading).toBe(true);
 		await editor.file.leaveToHome();
 		await flush();
-		const r = readFlowFile(drafts.all.get('n1')!.bytes);
+		// 音樂另外存（B02）：放回去再看
+		const d = drafts.all.get('n1')!;
+		const r = readFlowFile(withMusic(d.bytes, d.music ?? {}));
 		expect(r.kind === 'ok' && [...(r.audio.a1 ?? [])]).toEqual([1, 2, 3]);
 	});
 });

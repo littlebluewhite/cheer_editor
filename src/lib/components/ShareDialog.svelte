@@ -8,10 +8,11 @@
 	import { getEditor } from '#lib/editor.svelte.js';
 	import { ROLE_NAMES } from '#lib/role-names.js';
 	import { shareUrl } from '#lib/share-link.js';
-	import type { Person, Role, ShareProblem } from '#lib/server-api.js';
+	import { cloudFailText, type Person, type Role, type ShareProblem } from '#lib/server-api.js';
 	import ConfirmList from './ConfirmList.svelte';
 	import Icon from './Icon.svelte';
 	import Modal from './Modal.svelte';
+	import { invalid } from './field-error';
 	import { revealAlert } from './reveal';
 	import { m } from '#lib/paraglide/messages.js';
 
@@ -22,9 +23,11 @@
 	}
 
 	let { flowId, flowName, onclose }: Props = $props();
+	const uid = $props.id();
 	const editor = getEditor();
 	const server = editor.adapters.server;
-	const UNREACHABLE = m.share_unreachable();
+	/** 做不成時的紅字：連不上、伺服器出錯、被拒絕分開說（#435）。 */
+	const failed = (e: unknown) => cloudFailText(e, m.share_unreachable());
 	/** 能分享出去的權限（擁有者不在這裡選：選單另外有「設為擁有者（移交）」）。 */
 	const GRANTS = ['editor', 'recorder', 'viewer'] as const;
 
@@ -32,8 +35,11 @@
 	let people = $state.raw<Person[] | null>(null);
 	let email = $state('');
 	let role = $state<Exclude<Role, 'owner'>>('editor');
-	/** 加不進去、連不上的原因（紅字）。 */
+	/** 連不上、複製不了、移交不了的原因（紅字）。 */
 	let error = $state('');
+	/** 這個 email 加不進去的原因（沒帳號、自己、已經在名單、被停用）：寫在 email 下面，email 一改就收掉（U152）。 */
+	let emailError = $state('');
+	const emailErrorId = `${uid}-email-error`;
 	/** 做好了什麼（綠字，例：收回了王教練的權限。）。 */
 	let done = $state('');
 	/** 分享連結：開著是連結的那串字，關著 null；還沒拿到是 undefined。 */
@@ -46,11 +52,11 @@
 	onMount(() => {
 		server.people(flowId).then(
 			(list) => (people = list ?? []),
-			() => (error = UNREACHABLE)
+			(e) => (error = failed(e))
 		);
 		server.shareLink(flowId).then(
 			(token) => (link = token),
-			() => (error = UNREACHABLE)
+			(e) => (error = failed(e))
 		);
 	});
 
@@ -60,8 +66,8 @@
 		done = '';
 		try {
 			link = await server.switchShareLink(flowId, on);
-		} catch {
-			error = UNREACHABLE;
+		} catch (e) {
+			error = failed(e);
 		}
 	}
 
@@ -92,16 +98,16 @@
 	async function add(e: SubmitEvent) {
 		e.preventDefault();
 		if (!email.trim()) return;
-		error = '';
+		error = emailError = '';
 		done = '';
 		try {
 			const r = await server.share(flowId, email.trim(), role);
 			if (Array.isArray(r)) {
 				people = r;
 				email = '';
-			} else error = problemText(r);
-		} catch {
-			error = UNREACHABLE;
+			} else emailError = problemText(r);
+		} catch (e) {
+			error = failed(e);
 		}
 	}
 
@@ -122,26 +128,26 @@
 			} else {
 				people = await server.setRole(flowId, p.userId, value as Role);
 			}
-		} catch {
-			error = UNREACHABLE;
+		} catch (e) {
+			error = failed(e);
 		}
 	}
 
 	async function leave() {
 		try {
 			await editor.file.leaveCloud();
-		} catch {
+		} catch (e) {
 			asking = null;
-			error = UNREACHABLE;
+			error = failed(e);
 		}
 	}
 
 	async function deleteFlow() {
 		try {
 			await editor.file.deleteCloud();
-		} catch {
+		} catch (e) {
 			asking = null;
-			error = UNREACHABLE;
+			error = failed(e);
 		}
 	}
 
@@ -154,8 +160,8 @@
 				people = r;
 				done = m.share_handed_over({ name: to.name });
 			} else error = problemText(r);
-		} catch {
-			error = UNREACHABLE;
+		} catch (e) {
+			error = failed(e);
 		}
 	}
 
@@ -189,13 +195,21 @@
 		</header>
 		{#if amOwner}
 			<form class="add" onsubmit={add}>
-				<input type="email" aria-label="Email" placeholder={m.share_email_placeholder()} bind:value={email} />
+				<input
+					type="email"
+					aria-label="Email"
+					placeholder={m.share_email_placeholder()}
+					bind:value={email}
+					{...invalid(emailError, emailErrorId)}
+					oninput={() => (emailError = '')}
+				/>
 				<select aria-label={m.share_permission()} bind:value={role}>
 					{#each GRANTS as r (r)}<option value={r}>{ROLE_NAMES[r]}</option>{/each}
 				</select>
 				<button type="submit" class="primary">{m.share_add()}</button>
 			</form>
 		{/if}
+		{#if emailError}<p class="error" id={emailErrorId} {@attach revealAlert(emailError)}>{emailError}</p>{/if}
 		{#if error}<p class="error" {@attach revealAlert()}>{error}</p>{/if}
 		{#if done}<p class="done" role="status">{done}</p>{/if}
 		<h3 id="share-people">{m.share_people()}</h3>

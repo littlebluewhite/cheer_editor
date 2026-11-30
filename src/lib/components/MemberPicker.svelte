@@ -13,6 +13,7 @@
 		memberGroup,
 		memberName,
 		previousActions,
+		type Flow,
 		type MemberGroup
 	} from '#lib/core';
 
@@ -34,9 +35,14 @@
 
 	/** 「沿用上一個動作的人」這次要拿第幾個候選；播放頭一動就從最晚結束的重來。 */
 	let cycle = { sec: NaN, index: 0 };
-	/** 按了鈕以後的說明，和那時選的人：選的人一改（session 每次選都換一個新的陣列），說明就不對了，收掉。 */
-	let said = $state.raw<{ text: string; selection: string[] } | null>(null);
-	const message = $derived(said?.selection === selected ? said.text : '');
+	/**
+	 * 按了鈕以後的說明，和那時選的人、流程、播放頭：說明講的是那時候的事（例：「這一拍每個人都在動作裡」），
+	 * 選的人一改（session 每次選都換一個新的陣列）、流程改了（動作刪了）、播放頭移走，說明就不對了，收掉（B39）。
+	 */
+	let said = $state.raw<{ text: string; selection: string[]; flow: Flow | null; sec: number } | null>(null);
+	const message = $derived(
+		said && said.selection === selected && said.flow === session.flow && said.sec === playback.sec ? said.text : ''
+	);
 
 	/** 選一組人，寫說明；選不到人時不動選取，只寫原因。 */
 	function pick(ids: string[], text: string, empty: string) {
@@ -45,7 +51,7 @@
 	}
 
 	function say(text: string) {
-		said = text ? { text, selection: session.selectedMemberIds } : null;
+		said = text ? { text, selection: session.selectedMemberIds, flow: session.flow, sec: playback.sec } : null;
 	}
 
 	const names = $derived(selected.map((id) => memberName(flow, id)).filter(Boolean));

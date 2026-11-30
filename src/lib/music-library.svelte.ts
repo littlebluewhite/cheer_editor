@@ -18,6 +18,7 @@ import type { DecodedAudio, LoadedAudio } from '#lib/audio/decode.js';
 import { newStepId, type Ask } from '#lib/ask.svelte.js';
 import type { EditorSession } from '#lib/editor-session.svelte.js';
 import { m } from '#lib/paraglide/messages.js';
+import { cloudFailText } from '#lib/server-api.js';
 
 /** 雲端流程一個音樂檔最大幾個位元組（60 MB）。伺服器 server/src/music.rs 的 MAX_AUDIO_BYTES 跟它一樣。 */
 export const MAX_CLOUD_AUDIO_BYTES = 60 * 1024 * 1024;
@@ -137,16 +138,17 @@ export class MusicLibrary {
 		if (upload) {
 			const r = runCommand(this.#flow, load, stepId);
 			if (r.kind === 'ok') {
-				let sent: 'ok' | 'tooBig' | 'unreachable';
+				let sent: 'ok' | 'tooBig' | { failed: unknown };
 				try {
 					sent = await upload(r.audioId, file);
-				} catch {
-					sent = 'unreachable';
+				} catch (e) {
+					sent = { failed: e };
 				}
 				if (!this.#picks.has(pick)) return;
 				if (sent !== 'ok') {
 					this.#picks.delete(pick);
-					return void ask.block(sent === 'tooBig' ? m.file_audio_too_big() : m.file_audio_upload_failed());
+					// 連不上、伺服器出錯（例：存不了音樂檔的 503）分開說（#435）
+					return void ask.block(sent === 'tooBig' ? m.file_audio_too_big() : cloudFailText(sent.failed, m.file_audio_upload_failed()));
 				}
 			}
 		}
