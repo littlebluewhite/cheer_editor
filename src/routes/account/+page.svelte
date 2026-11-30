@@ -18,6 +18,7 @@
 	import { unsentFlows, type OfflineStore, type UnsentRecords } from '#lib/offline-store.js';
 	import { sendUnsent } from '#lib/send-unsent.js';
 	import {
+		cloudFailText,
 		httpServer,
 		tooManyTriesText,
 		type ChangePasswordResult,
@@ -46,12 +47,13 @@
 	/** 登入的是誰：還在問是 undefined。 */
 	let me = $state.raw<Me | null | undefined>(undefined);
 	let name = $state('');
-	let nameResult = $state<'ok' | 'unreachable' | null>(null);
+	/** 改名字的結果：改好了，或做不成（連不上、伺服器出錯分開說，#435）。 */
+	let nameResult = $state.raw<'ok' | { failed: unknown } | null>(null);
 	let current = $state('');
 	let password = $state('');
 	let showCurrent = $state(false);
 	let showNew = $state(false);
-	let passwordResult = $state.raw<ChangePasswordResult | 'unreachable' | null>(null);
+	let passwordResult = $state.raw<ChangePasswordResult | { failed: unknown } | null>(null);
 	let busy = $state(false);
 	const count = $derived(charCount(password));
 
@@ -72,8 +74,8 @@
 			me = changed;
 			name = changed.name;
 			nameResult = 'ok';
-		} catch {
-			nameResult = 'unreachable';
+		} catch (e) {
+			nameResult = { failed: e };
 		} finally {
 			busy = false;
 		}
@@ -85,16 +87,16 @@
 		try {
 			passwordResult = await server.changePassword(current, password);
 			if (passwordResult === 'ok') current = password = '';
-		} catch {
-			passwordResult = 'unreachable';
+		} catch (e) {
+			passwordResult = { failed: e };
 		} finally {
 			busy = false;
 		}
 	}
 
 	/** 改密碼沒改成的原因。 */
-	function problemText(r: Exclude<ChangePasswordResult, 'ok'> | 'unreachable'): string {
-		if (r === 'unreachable') return m.server_unreachable();
+	function problemText(r: Exclude<ChangePasswordResult, 'ok'> | { failed: unknown }): string {
+		if (typeof r === 'object' && 'failed' in r) return cloudFailText(r.failed, m.server_unreachable());
 		if (r === 'wrong') return m.account_wrong_password();
 		if ('retryAfter' in r) return tooManyTriesText(r);
 		if (r.kind === 'breached') return m.account_password_breached();
@@ -135,8 +137,8 @@
 			const summary = await server.deleteSummary();
 			if (!summary) return go(resolve('/login'));
 			deleting = summary;
-		} catch {
-			deleteError = m.account_delete_offline();
+		} catch (e) {
+			deleteError = cloudFailText(e, m.account_delete_offline());
 		}
 	}
 	/** 確認框按「要求刪除帳號」：這台還有沒傳的紀錄先傳上去；都傳了就送出，還有傳不上去的就跳小框。傳的時候按了取消：不送。 */
@@ -171,8 +173,8 @@
 			if (discard) await offline.clearUnsent();
 			await offline.clearCopies();
 			go(resolve('/'));
-		} catch {
-			deleteError = m.account_delete_offline();
+		} catch (e) {
+			deleteError = cloudFailText(e, m.account_delete_offline());
 		} finally {
 			busy = false;
 		}
@@ -193,7 +195,7 @@
 					</label>
 					<p class="hint">{m.account_name_hint()}</p>
 					{#if nameResult === 'ok'}<p class="ok" role="status">{m.account_name_saved()}</p>{/if}
-					{#if nameResult === 'unreachable'}<p class="error" {@attach revealAlert()}>{m.server_unreachable()}</p>{/if}
+					{#if nameResult && nameResult !== 'ok'}<p class="error" {@attach revealAlert()}>{cloudFailText(nameResult.failed, m.server_unreachable())}</p>{/if}
 					<button type="submit" class="btn" disabled={busy || !name.trim()}>{m.account_change_name()}</button>
 				</form>
 			</section>

@@ -107,11 +107,59 @@ export function tooManyTriesText({ retryAfter }: TooManyTries): string {
 	return n === 1 ? m.login_too_many_minutes_one({ n }) : m.login_too_many_minutes({ n });
 }
 
-/** 伺服器出錯、連不上（斷網、伺服器沒回應）。 */
-export class ServerUnreachable extends Error {
-	constructor() {
-		super('連不上伺服器');
+/**
+ * 雲端出錯的三種（#435）：network 連不上（fetch 失敗、離線）；server 伺服器回錯（其他 4xx、5xx）；
+ * refused 被拒絕（401 沒登入了：帳號被停用、在別的地方登出、過期；403 沒有權限；410 不在了）。只有 network 才寫「連不上伺服器」。
+ */
+export type CloudFailure = 'network' | 'server' | 'refused';
+
+/** 雲端出錯（#435）：哪一種、伺服器回的狀態碼（連不上是 null）、伺服器說的話（JSON 的 message；沒有是 null）。 */
+export class CloudError extends Error {
+	constructor(
+		readonly kind: CloudFailure,
+		readonly status: number | null = null,
+		readonly detail: string | null = null
+	) {
+		super(kind === 'network' ? '連不上伺服器' : `伺服器回 ${status}`);
 	}
+}
+
+/** 連不上伺服器（斷網、fetch 失敗）：CloudError 的 network。 */
+export class ServerUnreachable extends CloudError {
+	constructor() {
+		super('network');
+	}
+}
+
+/** 伺服器回的不是要的（res 不是 2xx）：401、403、410 是被拒絕，其他是伺服器回錯；帶它說的話（JSON 的 message）。 */
+export async function failureOf(res: Response): Promise<CloudError> {
+	const kind = res.status === 401 || res.status === 403 || res.status === 410 ? 'refused' : 'server';
+	let detail: string | null = null;
+	try {
+		const body = (await res.json()) as { message?: unknown };
+		if (typeof body?.message === 'string' && body.message) detail = body.message;
+	} catch {
+		// 沒有內容、不是 JSON（我們的伺服器出錯時只回狀態碼）
+	}
+	return new CloudError(kind, res.status, detail);
+}
+
+/** 伺服器說我沒登入了（401）：帳號被停用、在別的地方登出、登入過期。登入狀態要清掉（#435）。 */
+export const signedOutError = (e: unknown): boolean => e instanceof CloudError && e.kind === 'refused' && e.status === 401;
+
+/**
+ * 雲端出錯時給使用者看的一句（#435）：連不上（還有不是 CloudError 的）寫 unreachable（各處自己的「連不上伺服器，…」）；
+ * 伺服器回錯寫狀態碼（400、422 說填的資料不對，其他 4xx 不怪使用者）、伺服器說的話；被拒絕照 401、403、410 說。
+ */
+export function cloudFailText(e: unknown, unreachable: string): string {
+	if (!(e instanceof CloudError) || e.kind === 'network') return unreachable;
+	const status = e.status ?? 0;
+	let text: string;
+	if (e.kind === 'refused') text = status === 401 ? m.cloud_signed_out() : status === 410 ? m.cloud_gone() : m.cloud_forbidden({ status });
+	// 「填的資料不對」只有 400、422 才是；其他 4xx（404 沒有這支或沒權限、409 已經傳過）不怪使用者填的
+	else if (status >= 500) text = m.cloud_server_error({ status });
+	else text = status === 400 || status === 422 ? m.cloud_bad_request({ status }) : m.cloud_request_failed({ status });
+	return e.detail ? m.cloud_server_said({ text, detail: e.detail }) : text;
 }
 
 export interface ServerAdapter {
@@ -121,7 +169,7 @@ export interface ServerAdapter {
 	loginExpired(): Promise<boolean>;
 	/** 登入：'wrong' 是 email 或密碼不對（沒這個人、被停用也一樣）；猜錯太多次是要等幾秒。 */
 	login(email: string, password: string): Promise<'ok' | 'wrong' | TooManyTries>;
-	/** 登出這台裝置。沒登出成（伺服器出錯、連不上）丟 ServerUnreachable。 */
+	/** 登出這台裝置。沒登出成丟 CloudError（連不上是 ServerUnreachable）。 */
 	logout(): Promise<void>;
 	/** 打開設密碼連結：是誰的、哪一種；不能用了是 null。不會用掉連結。 */
 	passwordLink(token: string): Promise<LinkInfo | null>;
@@ -192,7 +240,7 @@ export interface ServerAdapter {
 	openRoom(flowId: string): FlowRoom;
 	/**
 	 * 把一個音樂檔傳上雲端（#249）：伺服器查權限、發預簽網址，瀏覽器直接傳到 R2，傳完伺服器查大小。
-	 * audioId 是流程裡這個音樂檔的 id。伺服器說太大（超過 60 MB）是 'tooBig'；其他做不成丟 ServerUnreachable。
+	 * audioId 是流程裡這個音樂檔的 id。伺服器說太大（超過 60 MB）是 'tooBig'；其他做不成丟 CloudError（#435）。
 	 */
 	uploadAudio(flowId: string, audioId: string, file: File): Promise<'ok' | 'tooBig'>;
 	/** 從雲端拿一個音樂檔（拿下載的預簽網址，再從 R2 拿）；雲端上沒有是 null。 */
@@ -209,7 +257,7 @@ export interface ServerAdapter {
 	/**
 	 * 要求刪除帳號（#370）：帳號馬上停用（每台裝置登出），寄我和管理員各一封信。
 	 * 現在的伺服器先存好再寄，信寄不出去也照樣停用；'mailQuota'（什麼都沒改）只有退回舊版的伺服器才會回（額度用完回 503）。
-	 * 其他做不成丟 ServerUnreachable。
+	 * 其他做不成丟 CloudError（#435）。
 	 */
 	requestDelete(): Promise<'ok' | 'mailQuota'>;
 }
@@ -243,7 +291,8 @@ async function r2Fetch(url: string, file?: File): Promise<Response> {
 }
 
 /**
- * 真的：fetch 同一個網址的 /api/…。伺服器出錯、連不上丟 ServerUnreachable（me 例外：當作沒登入）。舊網址版不連（noServer）。
+ * 真的：fetch 同一個網址的 /api/…。做不成丟 CloudError（#435）：連不上是 ServerUnreachable，伺服器回錯、被拒絕帶狀態碼
+ * （me 例外：當作沒登入）。舊網址版不連（noServer）。
  * 房間有沒有網路問 network（連上網路馬上再連、斷網自己關、斷線原因是斷網還是伺服器沒回應）。
  */
 export function httpServer(base = '', network: NetworkAdapter = browserNetwork()): ServerAdapter {
@@ -260,7 +309,7 @@ export function httpServer(base = '', network: NetworkAdapter = browserNetwork()
 			throw new ServerUnreachable();
 		}
 		// 503 是寄信服務今天的額度用完了（內容寫著 mailQuota），交給管理的事自己看。
-		if (res.status >= 500 && res.status !== 503) throw new ServerUnreachable();
+		if (res.status >= 500 && res.status !== 503) throw await failureOf(res);
 		return res;
 	}
 	async function admin(path: string, body: unknown = {}): Promise<AdminResult> {
@@ -273,18 +322,23 @@ export function httpServer(base = '', network: NetworkAdapter = browserNetwork()
 				// 不是我們的伺服器回的 503（例：前面的 proxy）
 			}
 		}
-		throw new ServerUnreachable();
+		throw await failureOf(res);
 	}
 	/** 拿下載的預簽網址（path），再從 R2 拿那個檔；沒有是 null。 */
 	async function presignedBytes(path: string): Promise<Uint8Array | null> {
 		const res = await get(path);
 		if (res.status === 404) return null;
-		if (!res.ok) throw new ServerUnreachable();
+		if (!res.ok) throw await failureOf(res);
 		const { url } = (await res.json()) as Presigned;
+		// 從 R2 拿（別的網址）：R2 bucket 的 CORS 要准這個網站（docs/deploy.md）；App 裡經過殼。R2 回錯算伺服器回錯（#435）。
+		let file: Response;
 		try {
-			// 從 R2 拿（別的網址）：R2 bucket 的 CORS 要准這個網站（docs/deploy.md）；App 裡經過殼。
-			const file = await r2Fetch(url);
-			if (!file.ok) throw new ServerUnreachable();
+			file = await r2Fetch(url);
+		} catch {
+			throw new ServerUnreachable();
+		}
+		if (!file.ok) throw new CloudError('server', file.status);
+		try {
 			return new Uint8Array(await file.arrayBuffer());
 		} catch {
 			throw new ServerUnreachable();
@@ -297,7 +351,7 @@ export function httpServer(base = '', network: NetworkAdapter = browserNetwork()
 		} catch {
 			throw new ServerUnreachable();
 		}
-		if (res.status >= 500) throw new ServerUnreachable();
+		if (res.status >= 500) throw await failureOf(res);
 		return res;
 	}
 	return {
@@ -322,25 +376,25 @@ export function httpServer(base = '', network: NetworkAdapter = browserNetwork()
 			if (res.ok) return 'ok';
 			if (res.status === 401) return 'wrong';
 			if (res.status === 429) return (await res.json()) as TooManyTries;
-			throw new ServerUnreachable();
+			throw await failureOf(res);
 		},
 		async logout() {
 			// 沒登入也回 204；不是 2xx（例：擋 CSRF 的 403）就是沒登出，伺服器上還登入著。
 			const res = await post('logout', {});
-			if (!res.ok) throw new ServerUnreachable();
+			if (!res.ok) throw await failureOf(res);
 		},
 		async passwordLink(token) {
 			const res = await post('password-link', { token });
 			if (res.ok) return (await res.json()) as LinkInfo;
 			if (res.status === 410) return null;
-			throw new ServerUnreachable();
+			throw await failureOf(res);
 		},
 		async setPassword(token, password) {
 			const res = await post('set-password', { token, password });
 			if (res.ok) return 'ok';
 			if (res.status === 410) return 'gone';
 			if (res.status === 422) return (await res.json()) as PasswordProblem;
-			throw new ServerUnreachable();
+			throw await failureOf(res);
 		},
 		async listUsers() {
 			let res: Response;
@@ -351,7 +405,7 @@ export function httpServer(base = '', network: NetworkAdapter = browserNetwork()
 			}
 			if (res.ok) return (await res.json()) as UserRow[];
 			if (res.status === 401 || res.status === 403) return null;
-			throw new ServerUnreachable();
+			throw await failureOf(res);
 		},
 		addUser: (email, name) => admin('', { email, name }),
 		resendInvite: (id) => admin(`/${id}/resend-invite`),
@@ -363,17 +417,17 @@ export function httpServer(base = '', network: NetworkAdapter = browserNetwork()
 		async adminHandOver(id, email) {
 			const res = await post(`admin/users/${id}/transfer`, { email });
 			if (res.ok || res.status === 409) return (await res.json()) as HandedOver | AdminProblem;
-			throw new ServerUnreachable();
+			throw await failureOf(res);
 		},
 		async myFlows() {
 			const res = await get('flows');
 			if (res.ok) return (await res.json()) as MyFlows;
-			throw new ServerUnreachable();
+			throw await failureOf(res);
 		},
 		async createFlow(input) {
 			const res = await post('flows', input);
 			if (res.ok) return (await res.json()) as CloudFlowSummary;
-			throw new ServerUnreachable();
+			throw await failureOf(res);
 		},
 		async uploadFlow(doc) {
 			// 伺服器只收 16 MB 以下：先擋，不然它回 413 會被當成連不上
@@ -381,48 +435,48 @@ export function httpServer(base = '', network: NetworkAdapter = browserNetwork()
 			const res = await post('flows/upload', doc);
 			if (res.status === 413) return { message: m.share_flow_too_big() };
 			if (res.ok || res.status === 422) return (await res.json()) as CloudFlowSummary | FlowBlocked;
-			throw new ServerUnreachable();
+			throw await failureOf(res);
 		},
 		async cloudFlow(id) {
 			const res = await get(`flows/${encodeURIComponent(id)}`);
 			if (res.ok) return (await res.json()) as CloudFlow;
 			// 410：被擁有者刪了
 			if (res.status === 404 || res.status === 410) return null;
-			throw new ServerUnreachable();
+			throw await failureOf(res);
 		},
 		async people(flowId) {
 			const res = await get(`flows/${encodeURIComponent(flowId)}/people`);
 			if (res.ok) return (await res.json()) as Person[];
 			if (res.status === 404) return null;
-			throw new ServerUnreachable();
+			throw await failureOf(res);
 		},
 		async share(flowId, email, role) {
 			const res = await post(`flows/${encodeURIComponent(flowId)}/people`, { email, role });
 			if (res.ok || res.status === 409) return (await res.json()) as Person[] | ShareProblem;
-			throw new ServerUnreachable();
+			throw await failureOf(res);
 		},
 		async setRole(flowId, userId, role) {
 			const res = await post(`flows/${encodeURIComponent(flowId)}/people/${userId}/role`, { role });
 			if (res.ok) return (await res.json()) as Person[];
-			throw new ServerUnreachable();
+			throw await failureOf(res);
 		},
 		async revoke(flowId, userId) {
 			const res = await post(`flows/${encodeURIComponent(flowId)}/people/${userId}/remove`, {});
 			if (res.ok) return (await res.json()) as Person[];
-			throw new ServerUnreachable();
+			throw await failureOf(res);
 		},
 		async leave(flowId) {
 			const res = await post(`flows/${encodeURIComponent(flowId)}/leave`, {});
-			if (!res.ok) throw new ServerUnreachable();
+			if (!res.ok) throw await failureOf(res);
 		},
 		async handOver(flowId, userId) {
 			const res = await post(`flows/${encodeURIComponent(flowId)}/people/${userId}/owner`, {});
 			if (res.ok || res.status === 409) return (await res.json()) as Person[] | ShareProblem;
-			throw new ServerUnreachable();
+			throw await failureOf(res);
 		},
 		async deleteFlow(flowId) {
 			const res = await post(`flows/${encodeURIComponent(flowId)}/delete`, {});
-			if (!res.ok) throw new ServerUnreachable();
+			if (!res.ok) throw await failureOf(res);
 		},
 		openRoom(flowId) {
 			const url = new URL(`${base}/api/flows/${encodeURIComponent(flowId)}/room`, host().siteUrl());
@@ -524,46 +578,47 @@ export function httpServer(base = '', network: NetworkAdapter = browserNetwork()
 			const ask: StartUpload = { audioId, fileName: file.name, size: file.size };
 			const start = await post(flow, ask);
 			if (start.status === 413) return 'tooBig';
-			if (!start.ok) throw new ServerUnreachable();
+			if (!start.ok) throw await failureOf(start);
 			const { url } = (await start.json()) as Presigned;
+			let put: Response;
 			try {
-				const put = await r2Fetch(url, file);
-				if (!put.ok) throw new ServerUnreachable();
+				put = await r2Fetch(url, file);
 			} catch {
 				throw new ServerUnreachable();
 			}
+			if (!put.ok) throw new CloudError('server', put.status);
 			const done = await post(`${flow}/${encodeURIComponent(audioId)}/done`, {});
 			if (done.status === 413) return 'tooBig';
-			if (!done.ok) throw new ServerUnreachable();
+			if (!done.ok) throw await failureOf(done);
 			return 'ok';
 		},
 		audioBytes: (flowId, audioId) => presignedBytes(`flows/${encodeURIComponent(flowId)}/audio/${encodeURIComponent(audioId)}`),
 		async shareLink(flowId) {
 			const res = await get(`flows/${encodeURIComponent(flowId)}/link`);
 			if (res.ok) return ((await res.json()) as ShareLink).token;
-			throw new ServerUnreachable();
+			throw await failureOf(res);
 		},
 		async switchShareLink(flowId, on) {
 			const res = await post(`flows/${encodeURIComponent(flowId)}/link`, { on });
 			if (res.ok) return ((await res.json()) as ShareLink).token;
-			throw new ServerUnreachable();
+			throw await failureOf(res);
 		},
 		async linkedFlow(token) {
 			const res = await get(`links/${encodeURIComponent(token)}`);
 			if (res.ok) return (await res.json()) as LinkedFlow;
 			if (res.status === 404) return null;
-			throw new ServerUnreachable();
+			throw await failureOf(res);
 		},
 		linkAudioBytes: (token, audioId) => presignedBytes(`links/${encodeURIComponent(token)}/audio/${encodeURIComponent(audioId)}`),
 		async forgotPassword(email) {
 			const res = await post('forgot-password', { email });
-			if (!res.ok) throw new ServerUnreachable();
+			if (!res.ok) throw await failureOf(res);
 		},
 		async changeName(name) {
 			const res = await post('account/name', { name });
 			if (res.ok) return (await res.json()) as Me;
 			if (res.status === 401) return null;
-			throw new ServerUnreachable();
+			throw await failureOf(res);
 		},
 		async changePassword(current, password) {
 			const res = await post('account/password', { current, password });
@@ -571,19 +626,19 @@ export function httpServer(base = '', network: NetworkAdapter = browserNetwork()
 			if (res.status === 403) return 'wrong';
 			if (res.status === 429) return (await res.json()) as TooManyTries;
 			if (res.status === 422) return (await res.json()) as PasswordProblem;
-			throw new ServerUnreachable();
+			throw await failureOf(res);
 		},
 		async deleteSummary() {
 			const res = await get('account/delete');
 			if (res.ok) return (await res.json()) as DeleteSummary;
 			if (res.status === 401) return null;
-			throw new ServerUnreachable();
+			throw await failureOf(res);
 		},
 		async requestDelete() {
 			const res = await post('account/delete', {});
 			if (res.ok) return 'ok';
 			if (res.status === 503) return 'mailQuota';
-			throw new ServerUnreachable();
+			throw await failureOf(res);
 		}
 	};
 }

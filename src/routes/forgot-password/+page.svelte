@@ -4,7 +4,7 @@
 	// 從登入頁的「忘記密碼？」來時帶著 ?email=…。
 	import { onMount } from 'svelte';
 	import AccountCard from '#lib/components/AccountCard.svelte';
-	import { httpServer, type ServerAdapter } from '#lib/server-api.js';
+	import { cloudFailText, httpServer, type ServerAdapter } from '#lib/server-api.js';
 	import { revealAlert } from '#lib/components/reveal.js';
 	import { m } from '#lib/paraglide/messages.js';
 
@@ -17,7 +17,8 @@
 	let email = $state('');
 	/** 寄出去的 email（按了「寄信」之後）。 */
 	let sentTo = $state<string | null>(null);
-	let unreachable = $state(false);
+	/** 沒寄成的紅字：連不上、伺服器出錯分開說（#435）；沒有是空字串。 */
+	let failure = $state('');
 	let busy = $state(false);
 
 	onMount(() => {
@@ -27,12 +28,12 @@
 	async function submit(e: SubmitEvent) {
 		e.preventDefault();
 		busy = true;
-		unreachable = false;
+		failure = '';
 		try {
 			await server.forgotPassword(email.trim());
 			sentTo = email.trim();
-		} catch {
-			unreachable = true;
+		} catch (e) {
+			failure = cloudFailText(e, m.server_unreachable());
 		} finally {
 			busy = false;
 		}
@@ -53,7 +54,7 @@
 			<p class="ok" role="status">{m.forgot_password_sent({ email: sentTo })}</p>
 			<p class="hint">{m.forgot_password_spam_hint()}</p>
 		{/if}
-		{#if unreachable}<p class="error" {@attach revealAlert()}>{m.server_unreachable()}</p>{/if}
+		{#if failure}<p class="error" {@attach revealAlert()}>{failure}</p>{/if}
 		<button type="submit" class="btn primary wide" disabled={busy}>{m.forgot_password_send()}</button>
 	</form>
 </AccountCard>
