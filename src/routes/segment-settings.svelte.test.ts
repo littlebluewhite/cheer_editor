@@ -2,7 +2,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
-import { addAction, addSegment, createFlow, loadSegmentAudio, recordAttempt, updateSegment, type Flow } from '#lib/core';
+import { addAction, addSegment, createFlow, insertFormation, loadSegmentAudio, recordAttempt, updateSegment, type Flow } from '#lib/core';
 import type { DecodedAudio } from '#lib/audio/decode.js';
 import { createFakeEngine } from '#lib/audio/fake-engine.js';
 import { flowOf, libSample } from '#lib/test-flows.js';
@@ -117,6 +117,33 @@ describe('段設定的長度', () => {
 		const dialog = await settings('音樂 1');
 		await fireEvent.click(dialog.getByRole('button', { name: '照音樂長度算' }));
 		expect(dialog.getByRole('alertdialog').querySelector('p')!.textContent).toBe('音樂 1 縮短成 1 個八拍又 2 拍（4.0 秒）後，放不進段裡的刪掉');
+	});
+});
+
+describe('刪段的確認框（U136）', () => {
+	/** 音樂 2（12.8 秒起，8 個八拍）裡 40 個「技巧」（小美，一拍一個）、2 張站位。 */
+	function crowded(): Flow {
+		let flow = flowOf(addSegment(libSample(), 'music'));
+		for (let i = 0; i < 40; i++) {
+			flow = flowOf(
+				addAction(flow, { segmentId: 's2', category: 'stunt', name: '', start: i * 2, length: 2, note: '', members: [{ memberId: 'm1', role: null }] })
+			);
+		}
+		for (const sec of [12.8 + 3.2, 12.8 + 6.4]) flow = flowOf(insertFormation(flow, sec));
+		return flow;
+	}
+
+	it('寫出總數；同名的動作超過 10 條先收成一行', async () => {
+		await open(crowded(), 30);
+		const dialog = await settings('音樂 2');
+		await fireEvent.click(dialog.getByRole('button', { name: '刪除這一段' }));
+		const confirm = within(dialog.getByRole('alertdialog'));
+		expect(confirm.getByText(/^刪掉音樂 2/).textContent).toBe('刪掉音樂 2，下面這些也會一起刪掉（40 個動作、2 張站位）');
+		expect(confirm.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+			'動作「技巧」共 40 個，1-1 到 5-8',
+			'站位 2（2-1）',
+			'站位 3（3-1）'
+		]);
 	});
 });
 

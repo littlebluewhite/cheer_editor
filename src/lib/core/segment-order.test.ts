@@ -50,8 +50,8 @@ describe('刪段', () => {
 	it('段裡有動作、站位時先問，列出會一起刪掉的', () => {
 		expect(deleteSegment(sample(), 's2')).toEqual({
 			kind: 'confirm',
-			message: '刪掉口號 1，下面這些也會一起刪掉',
-			why: { code: 'segment_order_delete', segment: { code: 'time_segment_chant', n: 1 } },
+			message: '刪掉口號 1，下面這些也會一起刪掉（1 個動作、1 張站位）',
+			why: { code: 'segment_order_delete', segment: { code: 'time_segment_chant', n: 1 }, total: { code: 'members_list', first: { code: 'segment_order_count_actions_one', n: 1 }, rest: { code: 'segment_order_count_formations_one', n: 1 } } },
 			// 口號段的時間寫「秒」（T11）
 			items: ['動作「舞蹈·喊」（0.0 秒起）', '站位 3（2.0 秒）'],
 			whyItems: [
@@ -70,7 +70,7 @@ describe('刪段', () => {
 		const once = flowOf(recordAttempt(ratedSample(), 'x2', rep));
 		expect(deleteSegment(once, 's1')).toMatchObject({
 			kind: 'confirm',
-			message: '刪掉音樂 1，下面這些也會一起刪掉，會一起清掉 1 次紀錄（清掉的紀錄按「復原」會回來）',
+			message: '刪掉音樂 1，下面這些也會一起刪掉（2 個動作），會一起清掉 1 次紀錄（清掉的紀錄按「復原」會回來）',
 			why: {
 				code: 'segment_order_delete_records_one',
 				segment: { code: 'time_segment_music', n: 1 },
@@ -81,7 +81,7 @@ describe('刪段', () => {
 		const twice = flowOf(recordAttempt(once, 'x2', { ...rep, who: 'm2' }));
 		expect(deleteSegment(twice, 's1')).toMatchObject({
 			kind: 'confirm',
-			message: '刪掉音樂 1，下面這些也會一起刪掉，會一起清掉 2 次紀錄（清掉的紀錄按「復原」會回來）',
+			message: '刪掉音樂 1，下面這些也會一起刪掉（2 個動作），會一起清掉 2 次紀錄（清掉的紀錄按「復原」會回來）',
 			why: {
 				code: 'segment_order_delete_records',
 				segment: { code: 'time_segment_music', n: 1 },
@@ -109,8 +109,8 @@ describe('刪段', () => {
 		// 開頭那張不會刪掉（跟著新的第一段），不列進清單
 		expect(r).toEqual({
 			kind: 'confirm',
-			message: '刪掉音樂 1，下面這些也會一起刪掉',
-			why: { code: 'segment_order_delete', segment: { code: 'time_segment_music', n: 1 } },
+			message: '刪掉音樂 1，下面這些也會一起刪掉（1 個動作、1 張站位）',
+			why: { code: 'segment_order_delete', segment: { code: 'time_segment_music', n: 1 }, total: { code: 'members_list', first: { code: 'segment_order_count_actions_one', n: 1 }, rest: { code: 'segment_order_count_formations_one', n: 1 } } },
 			items: ['動作「技巧·Lib」（1-1 起）', '站位 2（2-1）'],
 			whyItems: [
 				{
@@ -297,5 +297,28 @@ describe('從播放頭切段（#167）', () => {
 			message: '口號段不能切',
 			why: { code: 'segment_order_chant' }
 		});
+	});
+});
+
+describe('刪段的清單：同名的動作超過 10 條收成一行（U136）', () => {
+	/** 口號 1（5 秒）裡 n 個「舞蹈」（一個 0.1 秒，從 0.1 秒起一個接一個）。 */
+	function dances(n: number): Flow {
+		let flow = sample();
+		for (let i = 1; i <= n; i++) {
+			flow = flowOf(addAction(flow, { segmentId: 's2', category: 'dance', name: '', start: 4 + i, length: 1, note: '', members: [{ memberId: 'm1', role: null }] }));
+		}
+		return flow;
+	}
+	const items = (flow: Flow) => {
+		const r = deleteSegment(flow, 's2');
+		return r.kind === 'confirm' ? r.items.filter((i) => i.includes('舞蹈」')) : [];
+	};
+
+	it('10 條照列', () => {
+		expect(items(dances(10))).toHaveLength(10);
+	});
+
+	it('11 條收成一行，寫幾個、從哪到哪', () => {
+		expect(items(dances(11))).toEqual(['動作「舞蹈」共 11 個，0.5 秒 到 1.5 秒']);
 	});
 });

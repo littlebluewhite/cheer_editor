@@ -80,7 +80,8 @@
 	<p id="{id}-q">{view.message}</p>
 	{#if view.items.length}
 		<ul>
-			{#each view.items as item (item)}<li>{item}</li>{/each}
+			<!-- 同名同時間的兩個動作會是一樣的字：照位置當 key -->
+			{#each view.items as item, i (i)}<li>{item}</li>{/each}
 		</ul>
 	{/if}
 	<div class="buttons">
