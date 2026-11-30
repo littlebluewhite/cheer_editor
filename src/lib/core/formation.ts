@@ -90,7 +90,8 @@ export function moveMembers(
 	moves: Record<string, Position>,
 	carry?: boolean | null
 ): CommandResult<MoveResult> {
-	return moveAt(flow, sec, () => moves, carry ?? true);
+	carry ??= true;
+	return moveAt(flow, sec, () => moves, carry);
 }
 
 /**

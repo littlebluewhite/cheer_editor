@@ -7,7 +7,7 @@ import { said, zh, type Said, type Why, type WhyParam } from './why';
  * 指令收到的「改什麼」只留有給值的欄位：值是 undefined 的當成沒給（不改），
  * 跟雲端的一步走 JSON 時那個欄位不見了一樣。要拿掉一個值用 null。
  */
-export function given<T extends object>(changes: T): T {
+export function definedFields<T extends object>(changes: T): T {
 	return Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== undefined)) as T;
 }
 

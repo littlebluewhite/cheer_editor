@@ -20,6 +20,7 @@ import type { Why } from './why';
  * unit 是教練選的單位，只用來寫「最多插多少」。
  */
 export function insertBeats(flow: Flow, at: TimePosition, length: number, unit?: 'eight' | 'beat' | null): CommandResult {
+	unit ??= 'beat';
 	const segment = flow.segments.find((s) => s.id === at.segmentId);
 	if (!segment) return blocked({ code: 'insert_beats_no_segment' });
 	if (!Number.isInteger(length) || length < 1) return blocked({ code: 'insert_beats_length' });
@@ -68,7 +69,7 @@ export function insertBeats(flow: Flow, at: TimePosition, length: number, unit?:
 
 	const limit = rooms.reduce<(typeof rooms)[number] | null>((t, r) => (!t || r.room < t.room ? r : t), null);
 	if (limit && limit.room < length) {
-		return blocked({ ...limit.who, room: roomWhy(segment, limit.room, unit ?? 'beat') });
+		return blocked({ ...limit.who, room: roomWhy(segment, limit.room, unit) });
 	}
 	const done = { ...flow, formations, actions, ...(flow.bookmarks && { bookmarks }) };
 	const had = new Set(sameBookmarks(flow).map(([x, y]) => `${x.id}:${y.id}`));

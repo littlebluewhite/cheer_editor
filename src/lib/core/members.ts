@@ -5,7 +5,7 @@ import { dropOrphanCues } from './cues';
 import { CELL_M, fieldGeometry, type FieldConfig } from './field';
 import type { Flow } from './flow';
 import { withWalks, type Position } from './formation';
-import { RECORDS_UNDOABLE_WHY, answered, blocked, given, needsChoice, needsConfirm, ok, type CommandResult, type ConfirmOption } from './result';
+import { RECORDS_UNDOABLE_WHY, answered, blocked, definedFields, needsChoice, needsConfirm, ok, type CommandResult, type ConfirmOption } from './result';
 import { newIds } from './ids';
 import { FIXED_ROLES, roleWhy } from './roles';
 import { CHANGED_SQUADS_QUESTION, settle } from './settle';
@@ -290,7 +290,7 @@ export function updateMember(
 ): CommandResult {
 	const member = flow.members.find((m) => m.id === id);
 	if (!member) return blocked({ code: 'members_not_found' });
-	const updated = { ...member, ...given(changes), name: (changes.name ?? member.name).trim() };
+	const updated = { ...member, ...definedFields(changes), name: (changes.name ?? member.name).trim() };
 	// 名字有改才檢查：開檔進來名字太長的人還是可以改性別和全局角色。
 	const problem = updated.name === member.name ? null : memberNameProblem(updated.name, member.name);
 	if (problem) return blocked(problem);

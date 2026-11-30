@@ -347,7 +347,7 @@
 
 	/** 加環節（種類、名字）：音樂段標上選的拍，口號段加在最後。下一個環節的種類預設接在它後面。 */
 	function addNewPhase() {
-		const beats = segment?.kind === 'music' ? { at: sel.from, len: selLen } : undefined;
+		const beats = segment?.kind === 'music' ? { at: sel.from, len: selLen } : null;
 		const kind = kinds.length > 1 ? phaseKind : kinds[0];
 		send(
 			{ name: 'addPhase', args: [action.id, { kind, name: phaseName, beats }] },

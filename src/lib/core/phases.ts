@@ -17,11 +17,11 @@ import { settle } from './settle';
 import { allPhaseIds, beatsProblem, phaseKindProblem } from './success-rate';
 import type { Why } from './why';
 
-/** 加環節要給的東西：種類、名字；音樂段要給標的拍（從動作開始算第幾個半拍、幾個半拍長），口號段不能給。 */
+/** 加環節要給的東西：種類、名字；音樂段要給標的拍（從動作開始算第幾個半拍、幾個半拍長），口號段不能給（null、undefined 都是沒給）。 */
 export interface NewPhaseInput {
 	kind: PhaseKind;
 	name: string;
-	beats?: { at: number; len: number };
+	beats?: { at: number; len: number } | null;
 }
 
 /** 改環節要改的東西；沒給的不動。color 給 null 是回到種類的顏色。 */

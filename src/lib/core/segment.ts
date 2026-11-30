@@ -337,13 +337,14 @@ export function loadSegmentAudio(
 	fileName: string,
 	heldIds?: readonly string[] | null
 ): CommandResult<{ audioId: string }> {
+	heldIds ??= [];
 	const segment = flow.segments.find((s) => s.id === segmentId);
 	if (!segment) return blocked({ code: 'segment_no_segment' });
 	if (segment.kind !== 'music') return blocked({ code: 'segment_chant_no_audio' });
 	const ext = audioExtension(fileName);
 	// 句子裡直接寫 mp3、m4a、wav（各語言的標點不同），跟 AUDIO_EXTENSIONS 一樣（有測試）。
 	if (!ext) return blocked({ code: 'segment_audio_types' });
-	const id = newId('a', [...flow.audio.map((a) => a.id), ...(heldIds ?? [])]);
+	const id = newId('a', [...flow.audio.map((a) => a.id), ...heldIds]);
 	const audio = [...flow.audio, { id, file: `audio/${id}.${ext}`, name: fileName }];
 	const r = updateSegment({ ...flow, audio }, segmentId, { audioId: id });
 	return r.kind === 'ok' ? { ...r, audioId: id } : r;
@@ -427,6 +428,7 @@ export function addSegment(
 	afterId?: string | null,
 	tenths?: number | null
 ): CommandResult<{ id: string }> {
+	tenths ??= DEFAULT_CHANT_TENTHS;
 	const after = afterId == null ? flow.segments.length - 1 : flow.segments.findIndex((s) => s.id === afterId);
 	if (afterId != null && after === -1) return blocked({ code: 'segment_no_segment' });
 	const index = after + 1;
@@ -434,7 +436,7 @@ export function addSegment(
 	const segment: Segment =
 		kind === 'music'
 			? { id, kind, audioId: null, bpm: DEFAULT_BPM, firstBeatSec: 0, halfBeats: 8 * 8 * 2 }
-			: { id, kind, tenths: tenths ?? DEFAULT_CHANT_TENTHS };
+			: { id, kind, tenths };
 	// 開頭站位在第一段的時間 0：加第一段時把它指過去。
 	const formations =
 		flow.segments.length === 0

@@ -88,10 +88,6 @@ const walk = {
 const down = { kind: 'count' as const, at: 0, len: 2, word: 'down' };
 const run = [{ actionId: 'x1', who: 'g1', marks: { p1: '✓', p2: '✓', p3: '✓' } as const }];
 
-/**
- * ratedSample（音樂 1 是 150 BPM）再加：x1 第 1 組記一次（t1）、x1 的拍點 down、任務角色 r1「飛人」；
- * 口號段 s2（10 秒）和裡面的 x3：Toss（小B、小芳）；音樂 1 載入 a1；站位 f2 在 2 秒。
- */
 /** base 的 x1 挑了辨識色。 */
 function colored(): Flow {
 	return flowOf(updateAction(base(), 'x1', { color: '#e11d48' }));
@@ -102,6 +98,10 @@ function withBookmark(): Flow {
 	return flowOf(addBookmark(base(), '翻騰', { segmentId: 's1', at: 0 }, null));
 }
 
+/**
+ * ratedSample（音樂 1 是 150 BPM）再加：x1 第 1 組記一次（t1）、x1 的拍點 down、任務角色 r1「飛人」；
+ * 口號段 s2（10 秒）和裡面的 x3：Toss（小B、小芳）；音樂 1 載入 a1；站位 f2 在 2 秒。
+ */
 function base(): Flow {
 	let flow = flowOf(recordAttempt(ratedSample(), 'x1', drill));
 	flow = flowOf(placeCue(flow, 'x1', down));
@@ -451,6 +451,9 @@ const cases: Case[] = [
 	),
 	at('addBookmark B 寫 undefined', base, { name: 'addBookmark', args: ['翻騰', { segmentId: 's1', at: 8 }, undefined] }, (f) =>
 		addBookmark(f, '翻騰', { segmentId: 's1', at: 8 }, null)
+	),
+	at('addPhase 口號段標的拍寫 null', base, { name: 'addPhase', args: ['x3', { kind: 'toss', name: '拋', beats: null }] }, (f) =>
+		addPhase(f, 'x3', { kind: 'toss', name: '拋' })
 	),
 	at('clearCues 種類寫 undefined', base, { name: 'clearCues', args: ['x1', undefined, 0, 4] }, (f) =>
 		clearCues(f, 'x1', null, 0, 4)

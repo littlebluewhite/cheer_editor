@@ -1,7 +1,7 @@
 // 時間規則警告：只提醒，不擋。數字和開關存在每支流程裡。
 
 import type { Flow } from './flow';
-import { blocked, given, ok, type CommandResult } from './result';
+import { blocked, definedFields, ok, type CommandResult } from './result';
 import { clockText, EPS, segmentSpans } from './time';
 import type { Why } from './why';
 
@@ -31,7 +31,7 @@ export const TIME_RULE_PROBLEMS = {
  * 只檢查這次改到的數字：舊檔存著 0 或互相矛盾的值照留，改開關、改不相干的那一格不會被它擋。
  */
 export function updateTimeRules(flow: Flow, changes: Partial<TimeRules>): CommandResult {
-	const patch = given(changes);
+	const patch = definedFields(changes);
 	const timeRules = { ...flow.timeRules, ...patch };
 	const { minChantSec, maxMusicSec, maxTotalSec } = timeRules;
 	const changed = (...keys: (keyof TimeRules)[]) => keys.some((k) => k in patch);

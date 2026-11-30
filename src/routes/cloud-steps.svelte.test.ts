@@ -29,6 +29,21 @@ async function openCloud(fingerprint?: string) {
 	return { ...fake, page };
 }
 
+/** 登入、首頁「我的流程」只有這一支 c1，點它打開。 */
+async function openOnly(flow: Flow) {
+	const fake = fakeServer({
+		users: [lin],
+		signedIn: lin.email,
+		flows: [{ id: 'c1', owner: lin.email, flow, updatedAt: new Date(2026, 10, 7).toISOString() }]
+	});
+	const page = editorPage(null, { server: fake.server });
+	render(Page, page.props);
+	await flush();
+	await fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${flow.name}`) }));
+	await flush();
+	return { ...fake, page };
+}
+
 /** 流程設定改流程名字。 */
 async function rename(name: string) {
 	await fromMenu('流程設定');
@@ -123,21 +138,6 @@ describe('雲端流程一步一步存', () => {
 });
 
 describe('雲端流程按「＋」把段加在最後（B01）', () => {
-	/** 登入、首頁「我的流程」只有這一支 c1，點它打開。 */
-	async function openOnly(flow: Flow) {
-		const fake = fakeServer({
-			users: [lin],
-			signedIn: lin.email,
-			flows: [{ id: 'c1', owner: lin.email, flow, updatedAt: new Date(2026, 10, 7).toISOString() }]
-		});
-		const page = editorPage(null, { server: fake.server });
-		render(Page, page.props);
-		await flush();
-		await fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${flow.name}`) }));
-		await flush();
-		return { ...fake, page };
-	}
-
 	/** 時間軸「段」旁的「＋」選一種段。 */
 	async function addAtEnd(kind: '＋音樂段' | '＋口號段') {
 		await fireEvent.click(screen.getByRole('button', { name: '在最後加一段' }));
@@ -168,24 +168,14 @@ describe('雲端流程按「＋」把段加在最後（B01）', () => {
 
 describe('雲端流程拿掉動作的辨識色', () => {
 	it('選「大類的顏色」：伺服器上的動作也拿掉辨識色（「沒有」送 null，不是 undefined）', async () => {
-		const flow = flowOf(updateAction(libSample(), 'x1', { color: '#1565c0' }));
-		const fake = fakeServer({
-			users: [lin],
-			signedIn: lin.email,
-			flows: [{ id: 'c1', owner: lin.email, flow, updatedAt: new Date(2026, 10, 7).toISOString() }]
-		});
-		const page = editorPage(null, { server: fake.server });
-		render(Page, page.props);
-		await flush();
-		await fireEvent.click(screen.getByRole('button', { name: /^測試/ }));
-		await flush();
+		const { page, state } = await openOnly(flowOf(updateAction(libSample(), 'x1', { color: '#1565c0' })));
 		page.session.selectAction('x1');
 		await flush();
 		await fireEvent.click(screen.getByRole('radio', { name: '大類的顏色' }));
 		await flush();
 
 		expect(page.session.flow!.actions[0].color).toBeUndefined();
-		expect(fake.state.flows[0].flow.actions[0].color).toBeUndefined();
+		expect(state.flows[0].flow.actions[0].color).toBeUndefined();
 		expect(title()).toContain('✓ 已存');
 	});
 });
