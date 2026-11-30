@@ -54,11 +54,14 @@ export interface Action {
 	squadOrder?: string[];
 }
 
-/** 加動作的輸入：新動作一定沒有環節，所以不收成功率設定；人身上只收別的動作的組（從別的動作複製人）。 */
-export type NewActionInput = Omit<Action, 'id' | 'successRate' | 'squadOrder'>;
+/**
+ * 加動作的輸入：新動作一定沒有環節，所以不收成功率設定；人身上只收別的動作的組（從別的動作複製人）。
+ * 辨識色 null 是沒有（用大類的顏色）。
+ */
+export type NewActionInput = Omit<Action, 'id' | 'successRate' | 'squadOrder' | 'color'> & { color?: string | null };
 
-/** 改動作的欄位（成功率設定由環節的指令改；人身上的組可以帶，例：從別的動作複製人）。 */
-export type ActionChanges = Partial<Omit<Action, 'id' | 'successRate' | 'squadOrder'>>;
+/** 改動作的欄位（成功率設定由環節的指令改；人身上的組可以帶，例：從別的動作複製人）。辨識色給 null 是拿掉。 */
+export type ActionChanges = Partial<NewActionInput>;
 
 /** 流程裡換掉這個動作（照 id 找）。 */
 export function replaceAction(flow: Flow, action: Action): Flow {

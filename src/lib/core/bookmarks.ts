@@ -88,7 +88,7 @@ export function addBookmark(
 	flow: Flow,
 	name: string,
 	a: TimePosition,
-	b: TimePosition | null
+	b: TimePosition | null = null
 ): CommandResult<{ bookmarkId: string }> {
 	if (!onGrid(flow, a)) return blocked({ code: 'bookmarks_start_outside' });
 	if (b && !onGrid(flow, b)) return blocked({ code: 'bookmarks_end_outside' });

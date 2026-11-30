@@ -212,7 +212,7 @@ export function updateSegment(
 	segmentId: string,
 	patch: SegmentPatch,
 	options: ConfirmOption = {},
-	lengths: AudioLengths = {}
+	lengths?: AudioLengths | null
 ): CommandResult {
 	const index = flow.segments.findIndex((s) => s.id === segmentId);
 	if (index === -1) return blocked({ code: 'segment_no_segment' });
@@ -224,7 +224,7 @@ export function updateSegment(
 		if (!(bpm >= MIN_BPM && bpm <= MAX_BPM)) return blocked(OUT_OF_RANGE.bpm);
 		const audioId = patch.audioId === undefined ? old.audioId : patch.audioId;
 		// 先看音樂結束：大到算不出來的第一拍也說要在音樂結束之前。
-		const late = patch.firstBeatSec === undefined || audioId === null ? null : pastEnd(patch.firstBeatSec, lengths[audioId]);
+		const late = patch.firstBeatSec === undefined || audioId === null ? null : pastEnd(patch.firstBeatSec, lengths?.[audioId]);
 		if (late) return blocked(late);
 		// 第一拍最細 0.01 秒，也比較好讀。
 		const firstBeatSec = Math.round((patch.firstBeatSec ?? (continued && continued.firstBeatSec + (continued.halfBeats * 30) / continued.bpm) ?? old.firstBeatSec) * 100) / 100;
@@ -335,7 +335,7 @@ export function loadSegmentAudio(
 	flow: Flow,
 	segmentId: string,
 	fileName: string,
-	heldIds: readonly string[] = []
+	heldIds?: readonly string[] | null
 ): CommandResult<{ audioId: string }> {
 	const segment = flow.segments.find((s) => s.id === segmentId);
 	if (!segment) return blocked({ code: 'segment_no_segment' });
@@ -343,7 +343,7 @@ export function loadSegmentAudio(
 	const ext = audioExtension(fileName);
 	// 句子裡直接寫 mp3、m4a、wav（各語言的標點不同），跟 AUDIO_EXTENSIONS 一樣（有測試）。
 	if (!ext) return blocked({ code: 'segment_audio_types' });
-	const id = newId('a', [...flow.audio.map((a) => a.id), ...heldIds]);
+	const id = newId('a', [...flow.audio.map((a) => a.id), ...(heldIds ?? [])]);
 	const audio = [...flow.audio, { id, file: `audio/${id}.${ext}`, name: fileName }];
 	const r = updateSegment({ ...flow, audio }, segmentId, { audioId: id });
 	return r.kind === 'ok' ? { ...r, audioId: id } : r;
@@ -419,21 +419,22 @@ export function newChantTenths(flow: Flow): number {
 /**
  * 加一段（給 afterId 就插在那一段後面，沒給就加在最後），回傳新段的 id。
  * 口號段預設 10 秒；給 tenths 就用那個長度（例：newChantTenths）。
+ * 「沒給」是 undefined 或 null 都一樣（雲端的一步走 JSON，陣列中間的 undefined 會變成 null）。
  */
 export function addSegment(
 	flow: Flow,
 	kind: SegmentKind,
-	afterId?: string,
-	tenths = DEFAULT_CHANT_TENTHS
+	afterId?: string | null,
+	tenths?: number | null
 ): CommandResult<{ id: string }> {
-	const after = afterId === undefined ? flow.segments.length - 1 : flow.segments.findIndex((s) => s.id === afterId);
-	if (afterId !== undefined && after === -1) return blocked({ code: 'segment_no_segment' });
+	const after = afterId == null ? flow.segments.length - 1 : flow.segments.findIndex((s) => s.id === afterId);
+	if (afterId != null && after === -1) return blocked({ code: 'segment_no_segment' });
 	const index = after + 1;
 	const id = newId('s', flow.segments.map((s) => s.id));
 	const segment: Segment =
 		kind === 'music'
 			? { id, kind, audioId: null, bpm: DEFAULT_BPM, firstBeatSec: 0, halfBeats: 8 * 8 * 2 }
-			: { id, kind, tenths };
+			: { id, kind, tenths: tenths ?? DEFAULT_CHANT_TENTHS };
 	// 開頭站位在第一段的時間 0：加第一段時把它指過去。
 	const formations =
 		flow.segments.length === 0

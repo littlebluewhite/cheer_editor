@@ -437,7 +437,7 @@ export class ActionDraft {
 		const length = readLength(segment, this.#draft.lengthText);
 		if (length.kind === 'blocked') return length;
 		const { category, name, note, members, color } = this.#draft;
-		const value = { segmentId: segment.id, category, name, start: start.value, length: length.value, note, members, color };
+		const value = { segmentId: segment.id, category, name, start: start.value, length: length.value, note, members, color: color ?? null };
 		return { kind: 'ok', value };
 	}
 }

@@ -216,7 +216,7 @@
 
 	/** 加一段（加在選單的那一段後面，或加在最後），加好就打開它的段設定。 */
 	function add(kind: SegmentKind) {
-		const after = menu?.after ?? undefined;
+		const after = menu?.after ?? null;
 		// 選單項目要不見了：焦點先回「＋」，段設定關掉時焦點才回得來（不掉回頁面最上面）。
 		menu?.anchor.focus();
 		menu = null;

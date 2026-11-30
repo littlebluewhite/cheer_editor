@@ -92,6 +92,11 @@ const run = [{ actionId: 'x1', who: 'g1', marks: { p1: '✓', p2: '✓', p3: '�
  * ratedSample（音樂 1 是 150 BPM）再加：x1 第 1 組記一次（t1）、x1 的拍點 down、任務角色 r1「飛人」；
  * 口號段 s2（10 秒）和裡面的 x3：Toss（小B、小芳）；音樂 1 載入 a1；站位 f2 在 2 秒。
  */
+/** base 的 x1 挑了辨識色。 */
+function colored(): Flow {
+	return flowOf(updateAction(base(), 'x1', { color: '#e11d48' }));
+}
+
 /** base 加一個只有 A 的書籤 k1。 */
 function withBookmark(): Flow {
 	return flowOf(addBookmark(base(), '翻騰', { segmentId: 's1', at: 0 }, null));
@@ -371,6 +376,13 @@ const cases: Case[] = [
 	),
 	at('addSegment', base, { name: 'addSegment', args: ['music'] }, (f) => addSegment(f, 'music')),
 	at('addSegment 插在後面', base, { name: 'addSegment', args: ['chant', 's1'] }, (f) => addSegment(f, 'chant', 's1')),
+	// 畫面加在最後送 [種類, 沒有, 長度]：「沒有」經過 JSON 變成 null（B01）
+	at('addSegment 加在最後、給長度', base, { name: 'addSegment', args: ['chant', undefined, 300] }, (f) =>
+		addSegment(f, 'chant', undefined, 300)
+	),
+	at('addSegment 加在最後、「沒有」寫 null', base, { name: 'addSegment', args: ['chant', null, null] }, (f) =>
+		addSegment(f, 'chant')
+	),
 	at('updateSegment 要確認', base, { name: 'updateSegment', args: ['s1', { eights: 1 }] }, (f) =>
 		updateSegment(f, 's1', { eights: 1 })
 	),
@@ -414,6 +426,46 @@ const cases: Case[] = [
 	),
 	at('addBookmark', base, { name: 'addBookmark', args: ['翻騰', { segmentId: 's1', at: 8 }, { segmentId: 's1', at: 24 }] }, (f) =>
 		addBookmark(f, '翻騰', { segmentId: 's1', at: 8 }, { segmentId: 's1', at: 24 })
+	),
+	// 「沒有」的參數：畫面直接叫是 undefined，雲端走 JSON 時陣列中間的變成 null、物件裡的欄位不見了，意思都一樣（B01）
+	at('moveMembers 往後帶寫 null', base, { name: 'moveMembers', args: [0, { m1: [1, 1] }, null] }, (f) =>
+		moveMembers(f, 0, { m1: [1, 1] })
+	),
+	at('loadSegmentAudio 留著的 id 寫 null', base, { name: 'loadSegmentAudio', args: ['s1', '第二首.mp3', null] }, (f) =>
+		loadSegmentAudio(f, 's1', '第二首.mp3')
+	),
+	at('updateSegment 音樂長度寫 null', base, { name: 'updateSegment', args: ['s1', { firstBeatSec: 40 }, null] }, (f) =>
+		updateSegment(f, 's1', { firstBeatSec: 40 })
+	),
+	at('insertBeats 單位寫 null', base, { name: 'insertBeats', args: [{ segmentId: 's1', at: 64 }, 99, null] }, (f) =>
+		insertBeats(f, { segmentId: 's1', at: 64 }, 99)
+	),
+	at('recordRunThrough 全上 id 寫 null', base, { name: 'recordRunThrough', args: [date, 1794036000000, run, null] }, (f) =>
+		recordRunThrough(f, date, 1794036000000, run)
+	),
+	at(
+		'setSquad 組寫 undefined',
+		base,
+		{ name: 'setSquad', args: ['x1', ['m1'], undefined], options: { records: 'keep' } },
+		(f) => setSquad(f, 'x1', ['m1'], null, { records: 'keep' })
+	),
+	at('addBookmark B 寫 undefined', base, { name: 'addBookmark', args: ['翻騰', { segmentId: 's1', at: 8 }, undefined] }, (f) =>
+		addBookmark(f, '翻騰', { segmentId: 's1', at: 8 }, null)
+	),
+	at('clearCues 種類寫 undefined', base, { name: 'clearCues', args: ['x1', undefined, 0, 4] }, (f) =>
+		clearCues(f, 'x1', null, 0, 4)
+	),
+	at('updateAction 沒給的欄位是 undefined', colored, { name: 'updateAction', args: ['x1', { color: undefined, note: '慢慢上' }] }, (f) =>
+		updateAction(f, 'x1', { note: '慢慢上' })
+	),
+	at('updateAction 拿掉辨識色', colored, { name: 'updateAction', args: ['x1', { color: null }] }, (f) =>
+		updateAction(f, 'x1', { color: null })
+	),
+	at('updateMember 沒給的欄位是 undefined', base, { name: 'updateMember', args: ['m1', { gender: undefined, globalRole: 'base' }] }, (f) =>
+		updateMember(f, 'm1', { globalRole: 'base' })
+	),
+	at('updateTimeRules 沒給的欄位是 undefined', base, { name: 'updateTimeRules', args: [{ on: undefined, maxTotalSec: 150 }] }, (f) =>
+		updateTimeRules(f, { maxTotalSec: 150 })
 	),
 	at('renameBookmark', withBookmark, { name: 'renameBookmark', args: ['k1', '開場'] }, (f) => renameBookmark(f, 'k1', '開場')),
 	at('deleteBookmark', withBookmark, { name: 'deleteBookmark', args: ['k1'] }, (f) => deleteBookmark(f, 'k1'))

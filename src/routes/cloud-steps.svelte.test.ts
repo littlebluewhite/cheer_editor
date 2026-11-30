@@ -3,7 +3,7 @@
 // 伺服器換成測試共用的假伺服器（fakeServer）：它的房間照真的規則收步。
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
-import { deleteMember, type Flow } from '#lib/core';
+import { createFlow, deleteMember, updateAction, type Flow } from '#lib/core';
 import { editorPage, fromMenu, menuItem, fakeServer, flush } from '#lib/test-fakes.js';
 import { flowOf, libSample } from '#lib/test-flows.js';
 import Page from './+page.svelte';
@@ -119,5 +119,73 @@ describe('雲端流程一步一步存', () => {
 		await flush();
 		expect(s.page.session.flow!.name).toBe('全國賽');
 		expect(s.page.editor.file.cloudId).toBe('c1');
+	});
+});
+
+describe('雲端流程按「＋」把段加在最後（B01）', () => {
+	/** 登入、首頁「我的流程」只有這一支 c1，點它打開。 */
+	async function openOnly(flow: Flow) {
+		const fake = fakeServer({
+			users: [lin],
+			signedIn: lin.email,
+			flows: [{ id: 'c1', owner: lin.email, flow, updatedAt: new Date(2026, 10, 7).toISOString() }]
+		});
+		const page = editorPage(null, { server: fake.server });
+		render(Page, page.props);
+		await flush();
+		await fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${flow.name}`) }));
+		await flush();
+		return { ...fake, page };
+	}
+
+	/** 時間軸「段」旁的「＋」選一種段。 */
+	async function addAtEnd(kind: '＋音樂段' | '＋口號段') {
+		await fireEvent.click(screen.getByRole('button', { name: '在最後加一段' }));
+		await fireEvent.click(screen.getByRole('menuitem', { name: kind }));
+		await flush();
+	}
+
+	it('新建的雲端流程（還沒有段）：加得了第一段，伺服器上也有，打開它的段設定', async () => {
+		const s = await openOnly(flowOf(createFlow({ name: '新流程', field: { strips: 9, layout: 'vertical' } })));
+		await addAtEnd('＋口號段');
+
+		expect(s.page.session.notice).toBe('已加第 1 段');
+		expect(s.state.flows[0].flow.segments.map((x) => x.kind)).toEqual(['chant']);
+		expect(s.page.session.flow!.segments).toEqual(s.state.flows[0].flow.segments);
+		expect(screen.getByRole('dialog').textContent).toContain('口號 1');
+		expect(title()).toContain('✓ 已存');
+	});
+
+	it('已經有段的雲端流程：加在最後，伺服器上也加在最後', async () => {
+		const s = await openOnly(libSample());
+		await addAtEnd('＋音樂段');
+
+		expect(s.page.session.notice).toBe('已加第 2 段');
+		expect(s.state.flows[0].flow.segments.map((x) => x.kind)).toEqual(['music', 'music']);
+		expect(s.page.session.flow!.segments).toEqual(s.state.flows[0].flow.segments);
+	});
+});
+
+describe('雲端流程拿掉動作的辨識色', () => {
+	it('選「大類的顏色」：伺服器上的動作也拿掉辨識色（「沒有」送 null，不是 undefined）', async () => {
+		const flow = flowOf(updateAction(libSample(), 'x1', { color: '#1565c0' }));
+		const fake = fakeServer({
+			users: [lin],
+			signedIn: lin.email,
+			flows: [{ id: 'c1', owner: lin.email, flow, updatedAt: new Date(2026, 10, 7).toISOString() }]
+		});
+		const page = editorPage(null, { server: fake.server });
+		render(Page, page.props);
+		await flush();
+		await fireEvent.click(screen.getByRole('button', { name: /^測試/ }));
+		await flush();
+		page.session.selectAction('x1');
+		await flush();
+		await fireEvent.click(screen.getByRole('radio', { name: '大類的顏色' }));
+		await flush();
+
+		expect(page.session.flow!.actions[0].color).toBeUndefined();
+		expect(fake.state.flows[0].flow.actions[0].color).toBeUndefined();
+		expect(title()).toContain('✓ 已存');
 	});
 });

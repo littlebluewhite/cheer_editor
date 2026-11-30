@@ -56,7 +56,7 @@ export function recordRunThrough(
 	date: string,
 	startedAt: number,
 	entries: RunThroughMarks[],
-	id?: string
+	id?: string | null
 ): CommandResult<{ runThroughId: string }> {
 	if (entries.length === 0) return blocked({ code: 'records_run_through_empty' });
 	const runIds = flow.actions.flatMap((a) => a.successRate?.records.flatMap((r) => r.runThroughId ?? []) ?? []);

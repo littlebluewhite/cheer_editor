@@ -3,6 +3,14 @@
 import type { Flow } from './flow';
 import { said, zh, type Said, type Why, type WhyParam } from './why';
 
+/**
+ * 指令收到的「改什麼」只留有給值的欄位：值是 undefined 的當成沒給（不改），
+ * 跟雲端的一步走 JSON 時那個欄位不見了一樣。要拿掉一個值用 null。
+ */
+export function given<T extends object>(changes: T): T {
+	return Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== undefined)) as T;
+}
+
 export type CommandResult<Extra extends object = object> =
 	/** 成功：新的流程。有些指令多帶一點結果（例：新加的那一筆的 id），寫在 Extra。 */
 	| ({ kind: 'ok'; flow: Flow } & Extra)

@@ -16,7 +16,7 @@ import { positionsAt } from './formation';
 import { stackedMembers } from './hints';
 import type { Member } from './members';
 import { memberName, type Flow } from './flow';
-import { RECORDS_UNDOABLE_WHY, answered, blocked, needsConfirm, ok, type CommandResult, type ConfirmOption } from './result';
+import { RECORDS_UNDOABLE_WHY, answered, blocked, given, needsConfirm, ok, type CommandResult, type ConfirmOption } from './result';
 import { roleGlossary, roleWhy } from './roles';
 import { joined, said, type Why } from './why';
 import { falloutQuestion, settle, type CueFallout, type Settled } from './settle';
@@ -43,8 +43,8 @@ export function addAction(flow: Flow, input: NewActionInput): CommandResult<{ id
 	return { kind: 'ok', flow: { ...flow, actions: [...flow.actions, settled.action] }, id };
 }
 
-/** 名稱去掉頭尾空白；人複製一份，不跟呼叫端共用物件；辨識色是空的就不留欄位（用大類的顏色）。組和紀錄交給收尾（settle）。 */
-function normalize({ color, ...action }: Action): Action {
+/** 名稱去掉頭尾空白；人複製一份，不跟呼叫端共用物件；辨識色是空的或 null 就不留欄位（用大類的顏色）。組和紀錄交給收尾（settle）。 */
+function normalize({ color, ...action }: Omit<Action, 'color'> & { color?: string | null }): Action {
 	return {
 		...action,
 		...(color ? { color } : {}),
@@ -83,7 +83,7 @@ export function changeAction(
 ): (Settled & { kind: 'ok'; old: Action; cues: CueFallout | null }) | (Settled & { kind: 'blocked' }) {
 	const old = flow.actions.find((a) => a.id === id);
 	if (!old) return { kind: 'blocked', ...said(NOT_FOUND) };
-	let action = normalize({ ...old, ...changes, id });
+	let action = normalize({ ...old, ...given(changes), id });
 	const from = flow.segments.find((s) => s.id === old.segmentId);
 	const to = flow.segments.find((s) => s.id === action.segmentId);
 	const cues = from && to ? cueFallout(from, to, old, action, flow) : null;
@@ -159,7 +159,7 @@ export function setSquad(
 	flow: Flow,
 	actionId: string,
 	memberIds: string[],
-	squad: number | null,
+	squad: number | null = null,
 	options: ConfirmOption = {}
 ): CommandResult {
 	const action = flow.actions.find((a) => a.id === actionId);

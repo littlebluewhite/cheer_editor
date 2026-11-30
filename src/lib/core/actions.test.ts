@@ -470,11 +470,15 @@ describe('改動作、刪動作', () => {
 		});
 	});
 
-	it('辨識色：挑了就存；拿掉（空的）就回到用大類的顏色，不留欄位', () => {
+	it('辨識色：挑了就存；拿掉（null 或空的）就回到用大類的顏色，不留欄位；undefined 是沒給，不改', () => {
 		const flow = flowOf(addAction(sample(), lib({ color: '#1565c0' })));
 		expect(flow.actions[0].color).toBe('#1565c0');
-		const cleared = flowOf(updateAction(flow, 'x1', { color: undefined }));
+		const cleared = flowOf(updateAction(flow, 'x1', { color: null }));
 		expect('color' in cleared.actions[0]).toBe(false);
+		const kept = flowOf(updateAction(flow, 'x1', { color: undefined, note: '快' }));
+		expect(kept.actions[0].color).toBe('#1565c0');
+		const none = flowOf(addAction(sample(), lib({ color: null })));
+		expect('color' in none.actions[0]).toBe(false);
 		const blank = flowOf(addAction(sample(), lib({ color: '' })));
 		expect('color' in blank.actions[0]).toBe(false);
 	});

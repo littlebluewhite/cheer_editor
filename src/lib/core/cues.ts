@@ -220,7 +220,7 @@ export function pasteCues(flow: Flow, actionId: string, at: number, copied: Cue[
 export function clearCues(
 	flow: Flow,
 	actionId: string,
-	kind: CueKind | null,
+	kind: CueKind | null | undefined,
 	from: number,
 	to: number
 ): CommandResult {

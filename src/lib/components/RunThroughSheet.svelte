@@ -163,7 +163,7 @@
 	const entries = $derived(table.entries);
 
 	function save() {
-		const id = together ? run.id : undefined;
+		const id = together ? run.id : null;
 		ask.send({ name: 'recordRunThrough', args: [run.date, run.startedAt, entries, id] }, { done: () => onclose(true) });
 	}
 

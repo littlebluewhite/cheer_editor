@@ -88,9 +88,9 @@ export function moveMembers(
 	flow: Flow,
 	sec: number,
 	moves: Record<string, Position>,
-	carry = true
+	carry?: boolean | null
 ): CommandResult<MoveResult> {
-	return moveAt(flow, sec, () => moves, carry);
+	return moveAt(flow, sec, () => moves, carry ?? true);
 }
 
 /**

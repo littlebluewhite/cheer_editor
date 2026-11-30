@@ -19,7 +19,7 @@ import type { Why } from './why';
  * 擋下：length 不是正整數、at 不在段的格子上、有東西會超過段尾（說卡最緊的那個和最多插多少）、兩個書籤會變成同一個地方。
  * unit 是教練選的單位，只用來寫「最多插多少」。
  */
-export function insertBeats(flow: Flow, at: TimePosition, length: number, unit: 'eight' | 'beat' = 'beat'): CommandResult {
+export function insertBeats(flow: Flow, at: TimePosition, length: number, unit?: 'eight' | 'beat' | null): CommandResult {
 	const segment = flow.segments.find((s) => s.id === at.segmentId);
 	if (!segment) return blocked({ code: 'insert_beats_no_segment' });
 	if (!Number.isInteger(length) || length < 1) return blocked({ code: 'insert_beats_length' });
@@ -68,7 +68,7 @@ export function insertBeats(flow: Flow, at: TimePosition, length: number, unit: 
 
 	const limit = rooms.reduce<(typeof rooms)[number] | null>((t, r) => (!t || r.room < t.room ? r : t), null);
 	if (limit && limit.room < length) {
-		return blocked({ ...limit.who, room: roomWhy(segment, limit.room, unit) });
+		return blocked({ ...limit.who, room: roomWhy(segment, limit.room, unit ?? 'beat') });
 	}
 	const done = { ...flow, formations, actions, ...(flow.bookmarks && { bookmarks }) };
 	const had = new Set(sameBookmarks(flow).map(([x, y]) => `${x.id}:${y.id}`));
