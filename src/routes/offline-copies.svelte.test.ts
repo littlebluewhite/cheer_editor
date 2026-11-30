@@ -322,6 +322,17 @@ describe('登出、被收回、被刪掉', () => {
 		expect(screen.getByRole('alert').textContent).toContain('你已經不能打開「王教練的流程」。這台留著的那份也刪掉了。');
 	});
 
+	it('斷網打開的離線副本，連上後發現被擁有者刪掉了：那份刪掉，回首頁說被刪掉了，不寫「打不開了」', async () => {
+		const o = await reloadOffline(await openedTwo());
+		await openFromHome('王教練的流程');
+		o.deleteFlow('c2');
+		await network(o, 'online');
+		expect(o.page.session.flow).toBeNull();
+		expect(o.offline.copyIds()).toEqual(['c1']);
+		expect(screen.getByRole('alert').textContent).toContain('「王教練的流程」被擁有者刪掉了。這台留著的那份也刪掉了。');
+		expect(screen.queryByText('這支流程打不開了')).toBeNull();
+	});
+
 	it('首頁沒重新整理，點擁有者刪掉的那支（410）：從清單拿掉、那份刪掉，最上面黃的說被擁有者刪掉了，不寫「打不開了」（#437 U157）', async () => {
 		const s = await openedTwo();
 		expect(within(screen.getByRole('list', { name: '分享給我的' })).getByText('離線可開')).toBeTruthy();
