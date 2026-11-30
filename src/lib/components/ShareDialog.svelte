@@ -12,6 +12,7 @@
 	import ConfirmList from './ConfirmList.svelte';
 	import Icon from './Icon.svelte';
 	import Modal from './Modal.svelte';
+	import { invalid } from './field-error';
 	import { revealAlert } from './reveal';
 	import { m } from '#lib/paraglide/messages.js';
 
@@ -22,6 +23,7 @@
 	}
 
 	let { flowId, flowName, onclose }: Props = $props();
+	const uid = $props.id();
 	const editor = getEditor();
 	const server = editor.adapters.server;
 	/** 做不成時的紅字：連不上、伺服器出錯、被拒絕分開說（#435）。 */
@@ -33,8 +35,11 @@
 	let people = $state.raw<Person[] | null>(null);
 	let email = $state('');
 	let role = $state<Exclude<Role, 'owner'>>('editor');
-	/** 加不進去、連不上的原因（紅字）。 */
+	/** 連不上、複製不了、移交不了的原因（紅字）。 */
 	let error = $state('');
+	/** 這個 email 加不進去的原因（沒帳號、自己、已經在名單、被停用）：寫在 email 下面，email 一改就收掉（U152）。 */
+	let emailError = $state('');
+	const emailErrorId = `${uid}-email-error`;
 	/** 做好了什麼（綠字，例：收回了王教練的權限。）。 */
 	let done = $state('');
 	/** 分享連結：開著是連結的那串字，關著 null；還沒拿到是 undefined。 */
@@ -93,14 +98,14 @@
 	async function add(e: SubmitEvent) {
 		e.preventDefault();
 		if (!email.trim()) return;
-		error = '';
+		error = emailError = '';
 		done = '';
 		try {
 			const r = await server.share(flowId, email.trim(), role);
 			if (Array.isArray(r)) {
 				people = r;
 				email = '';
-			} else error = problemText(r);
+			} else emailError = problemText(r);
 		} catch (e) {
 			error = failed(e);
 		}
@@ -190,13 +195,21 @@
 		</header>
 		{#if amOwner}
 			<form class="add" onsubmit={add}>
-				<input type="email" aria-label="Email" placeholder={m.share_email_placeholder()} bind:value={email} />
+				<input
+					type="email"
+					aria-label="Email"
+					placeholder={m.share_email_placeholder()}
+					bind:value={email}
+					{...invalid(emailError, emailErrorId)}
+					oninput={() => (emailError = '')}
+				/>
 				<select aria-label={m.share_permission()} bind:value={role}>
 					{#each GRANTS as r (r)}<option value={r}>{ROLE_NAMES[r]}</option>{/each}
 				</select>
 				<button type="submit" class="primary">{m.share_add()}</button>
 			</form>
 		{/if}
+		{#if emailError}<p class="error" id={emailErrorId} {@attach revealAlert(emailError)}>{emailError}</p>{/if}
 		{#if error}<p class="error" {@attach revealAlert()}>{error}</p>{/if}
 		{#if done}<p class="done" role="status">{done}</p>{/if}
 		<h3 id="share-people">{m.share_people()}</h3>
