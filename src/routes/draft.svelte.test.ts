@@ -1,9 +1,10 @@
 // 頁面：首頁列出最近的流程（有草稿的那幾支，點了打開、丟掉先問），欄位裡打了字還沒送出時關分頁先問、顯示「未存」、也進草稿。
 // 草稿的規則（停手 1 秒存、存檔後清掉、兩個分頁…）在 src/lib/flow-file.test.ts。IndexedDB 換成記憶體裡的假草稿庫。
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
+import { unzipSync } from 'fflate';
 import { describe, expect, it, vi } from 'vitest';
 import { addSegment, createFlow, readFlowFile, writeFlowFile } from '#lib/core';
-import type { DraftStore } from '#lib/file/draft.js';
+import type { DraftMusic, DraftStore } from '#lib/file/draft.js';
 import type { OpenTabChannel } from '#lib/tab-channel.js';
 import { audioFlow, editorPage, fakeDraftStore, fakeTabs, flush, openFile, testEditor } from '#lib/test-fakes.js';
 import { flowOf, libSample } from '#lib/test-flows.js';
@@ -171,6 +172,100 @@ describe('首頁：最近的流程', () => {
 		await fireEvent.click(within(dialog).getByRole('button', { name: '救回修改' }));
 		await vi.waitFor(() => expect(screen.getByText('未存')).toBeTruthy());
 		expect(screen.queryByRole('dialog')).toBeNull();
+	});
+});
+
+describe('有音樂的流程：音樂另外存，關分頁時只寫流程（B02）', () => {
+	const song = new Uint8Array(4096).fill(7);
+
+	/** 草稿這次寫的有沒有音樂的位元組（在 zip 裡、另外給的都算）。 */
+	const hasMusic = (w: { bytes: Uint8Array; music?: DraftMusic }) =>
+		Object.keys(unzipSync(w.bytes)).some((path) => path !== 'flow.json') || Object.keys(w.music ?? {}).length > 0;
+
+	/** 草稿（放回音樂的）裡的段數、音樂。 */
+	const read = (bytes: Uint8Array) => {
+		const r = readFlowFile(bytes);
+		if (r.kind !== 'ok') throw new Error('草稿打不開');
+		return { segments: r.flow.segments.length, song: r.audio.a1 };
+	};
+
+	const addChant = (page: ReturnType<typeof editorPage>) => page.session.change(flowOf(addSegment(page.session.flow!, 'chant')));
+
+	it('改完馬上重新整理：離開時寫的草稿是最新的、不含音樂；打開來音樂和最後一步都在，再改再重新整理也一樣', async () => {
+		const drafts = fakeDraftStore();
+		const page = editorPage(null, { draftStore: drafts.store });
+		const first = render(Page, page.props);
+		await flush();
+		await openFile(writeFlowFile(audioFlow(), { a1: song }));
+		vi.useFakeTimers();
+		try {
+			// 先改一步、停手 1 秒進草稿（音樂這時另外存）
+			addChant(page);
+			await vi.advanceTimersByTimeAsync(1100);
+		} finally {
+			vi.useRealTimers();
+		}
+		// 再改一步，不到 1 秒就重新整理
+		addChant(page);
+		window.dispatchEvent(new Event('pagehide'));
+		await flush();
+		const leaving = drafts.writes.at(-1)!;
+		expect(hasMusic(leaving)).toBe(false);
+		expect(read(leaving.bytes).segments).toBe(3);
+		first.unmount();
+
+		const again = editorPage(null, { draftStore: drafts.store });
+		render(Page, again.props);
+		await flush();
+		await fireEvent.click(recent('練習用'));
+		await flush();
+		expect(again.session.flow!.segments).toHaveLength(3);
+		expect(again.editor.music.missingSegmentIds).toEqual([]);
+		// 救回來的又改了、馬上重新整理：音樂沒變，照樣不再寫
+		addChant(again);
+		window.dispatchEvent(new Event('pagehide'));
+		await flush();
+		expect(hasMusic(drafts.writes.at(-1)!)).toBe(false);
+		expect(read(drafts.latest()!)).toEqual({ segments: 4, song });
+	});
+
+	it('舊格式的草稿（音樂整包放在一起）打得開；改了以後音樂搬出來另外存一次，之後離開只寫流程', async () => {
+		const drafts = fakeDraftStore(writeFlowFile(audioFlow(), { a1: song }));
+		const page = editorPage(null, { draftStore: drafts.store });
+		render(Page, page.props);
+		await flush();
+		await fireEvent.click(recent('練習用'));
+		await flush();
+		expect(page.session.flow!.segments).toHaveLength(1);
+		expect(page.editor.music.missingSegmentIds).toEqual([]);
+		addChant(page);
+		window.dispatchEvent(new Event('pagehide'));
+		await flush();
+		const moved = drafts.writes.at(-1)!;
+		expect(Object.keys(unzipSync(moved.bytes))).toEqual(['flow.json']);
+		expect(moved.music).toEqual({ 'audio/a1.mp3': song });
+		addChant(page);
+		window.dispatchEvent(new Event('pagehide'));
+		await flush();
+		expect(hasMusic(drafts.writes.at(-1)!)).toBe(false);
+		expect(read(drafts.latest()!)).toEqual({ segments: 3, song });
+	});
+
+	it('換了音樂：新的音樂另外存，舊的不留', async () => {
+		const drafts = fakeDraftStore();
+		const page = editorPage(null, { draftStore: drafts.store });
+		render(Page, page.props);
+		await flush();
+		await openFile(writeFlowFile(audioFlow(), { a1: song }));
+		addChant(page);
+		window.dispatchEvent(new Event('pagehide'));
+		await flush();
+		const other = new Uint8Array(4096).fill(9);
+		await page.editor.music.pick('s1', new File([other], '副歌.mp3'), page.session.changeAsk());
+		window.dispatchEvent(new Event('pagehide'));
+		await flush();
+		const r = readFlowFile(drafts.latest()!);
+		expect(r.kind === 'ok' && Object.values(r.audio)).toEqual([other]);
 	});
 });
 
