@@ -1824,7 +1824,7 @@
 	</Modal>
 {/if}
 {#if unsentAtLogout}
-	<UnsentLogout flows={unsentAtLogout} onstay={() => home.stay()} ondiscard={() => home.signOut(true)} />
+	<UnsentLogout flows={unsentAtLogout} {online} onstay={() => home.stay()} ondiscard={() => home.signOut(true)} />
 {/if}
 {#if leavingUnsent}
 	{@const n = leavingUnsent}

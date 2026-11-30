@@ -295,13 +295,90 @@ describe('首頁、登出', () => {
 	it('首頁雲端流程那一列右邊「N 筆沒傳」', async () => {
 		const offline = fakeOfflineStore({ unsent: [unsentOf('c1', '測試', 2)] });
 		const fake = fakeServer({ users: [lin, wang], signedIn: lin.email, flows: [wangsFlow()] });
+		// 伺服器還沒回答：還在傳
+		fake.state.holdRoom = true;
 		render(Page, editorPage(null, { server: fake.server, offline: offline.store }).props);
 		await settle();
 		expect(screen.getByRole('button', { name: /^測試/ }).textContent).toContain('2 筆沒傳');
 	});
 
-	it('登出時這台還有沒傳的：小框列每支流程幾筆，「先不要登出」（預設）、「丟掉，登出」', async () => {
-		const offline = fakeOfflineStore({ unsent: [unsentOf('c1', '區賽 2026', 1), unsentOf('c2', '春季盃', 2)] });
+	it('在首頁、有網路：沒傳的自動傳上去，「N 筆沒傳」不見（不用打開那支流程，#436 B18）', async () => {
+		const offline = fakeOfflineStore({ unsent: [unsentOf('c1', '測試', 2)] });
+		const fake = fakeServer({ users: [lin, wang], signedIn: lin.email, flows: [wangsFlow()] });
+		render(Page, editorPage(null, { server: fake.server, offline: offline.store }).props);
+		await settle();
+		expect(stored(fake).length).toBe(2);
+		expect(offline.of('c1')).toBeNull();
+		expect(screen.getByRole('button', { name: /^測試/ }).textContent).not.toContain('筆沒傳');
+	});
+
+	it('首頁正在傳時打開那支流程：只存一次，這台不留，沒有「沒存進去」', async () => {
+		const offline = fakeOfflineStore({ unsent: [unsentOf('c1', '測試', 1)] });
+		const fake = fakeServer({ users: [lin, wang], signedIn: lin.email, flows: [wangsFlow()] });
+		fake.state.holdRoom = true;
+		render(Page, editorPage(null, { server: fake.server, offline: offline.store }).props);
+		await settle();
+		await fireEvent.click(screen.getByRole('button', { name: /^測試/ }));
+		await settle();
+		fake.releaseRoom();
+		await settle();
+		await fireEvent.click(screen.getByRole('button', { name: '練習' }));
+		await settle();
+		expect(stored(fake).length).toBe(1);
+		expect(offline.of('c1')).toBeNull();
+		expect(document.body.textContent).not.toContain('沒存進去');
+		expect(document.body.textContent).not.toContain('沒傳');
+	});
+
+	it('在首頁斷網，網路回來就傳（#436 B18）', async () => {
+		const offline = fakeOfflineStore({ unsent: [unsentOf('c1', '測試', 1)] });
+		const fake = fakeServer({ users: [lin, wang], signedIn: lin.email, flows: [wangsFlow()] });
+		// 打開首頁時伺服器還沒回答就斷網了
+		fake.state.holdRoom = true;
+		render(Page, editorPage(null, { server: fake.server, offline: offline.store }).props);
+		await settle();
+		fake.network('offline');
+		await settle();
+		fake.releaseRoom();
+		await settle();
+		expect(stored(fake)).toEqual([]);
+		fake.network('online');
+		await settle();
+		expect(stored(fake).length).toBe(1);
+		expect(offline.of('c1')).toBeNull();
+	});
+
+	it('斷網時登出、這台還有沒傳的：小框叫人先連上網路', async () => {
+		const offline = fakeOfflineStore({ unsent: [unsentOf('c1', '測試', 1)] });
+		const fake = fakeServer({ users: [lin, wang], signedIn: lin.email, flows: [wangsFlow()] });
+		fake.state.holdRoom = true;
+		render(Page, editorPage(null, { server: fake.server, offline: offline.store }).props);
+		await settle();
+		fake.network('offline');
+		await settle();
+		await fireEvent.click(screen.getByRole('button', { name: '林教練 ▾' }));
+		await fireEvent.click(screen.getByRole('menuitem', { name: '登出' }));
+		await settle();
+		const box = screen.getByRole('dialog', { name: '還有 1 筆成功率紀錄沒傳' });
+		expect(box.textContent).toContain('登出就丟掉，別人看不到。先連上網路，等它傳完再登出。');
+	});
+
+	it('伺服器沒回應時登出：試著傳、傳不上去就跳小框（不會卡住）', async () => {
+		const offline = fakeOfflineStore({ unsent: [unsentOf('c1', '測試', 1)] });
+		const fake = fakeServer({ users: [lin, wang], signedIn: lin.email, flows: [wangsFlow()] });
+		fake.state.holdRoom = true;
+		render(Page, editorPage(null, { server: fake.server, offline: offline.store }).props);
+		await settle();
+		fake.network('unreachable');
+		await settle();
+		await fireEvent.click(screen.getByRole('button', { name: '林教練 ▾' }));
+		await fireEvent.click(screen.getByRole('menuitem', { name: '登出' }));
+		await settle();
+		expect(screen.getByRole('dialog', { name: '還有 1 筆成功率紀錄沒傳' })).toBeTruthy();
+	});
+
+	it('有網路時登出、這台還有傳不上去的（流程不在了）：小框列每支流程幾筆，不叫人先連上網路；「先不要登出」（預設）、「丟掉，登出」（#436 B18）', async () => {
+		const offline = fakeOfflineStore({ unsent: [unsentOf('c8', '區賽 2026', 1), unsentOf('c9', '春季盃', 2)] });
 		const fake = fakeServer({ users: [lin, wang], signedIn: lin.email, flows: [wangsFlow()] });
 		render(Page, editorPage(null, { server: fake.server, offline: offline.store }).props);
 		await settle();
@@ -312,7 +389,8 @@ describe('首頁、登出', () => {
 		};
 		await logout();
 		const box = screen.getByRole('dialog', { name: '還有 3 筆成功率紀錄沒傳' });
-		expect(box.textContent).toContain('登出就丟掉，別人看不到。先連上網路，等它傳完再登出。');
+		expect(box.textContent).toContain('有網路也傳不上去（例：流程被收回、被刪掉了）。登出就丟掉，別人看不到。');
+		expect(box.textContent).not.toContain('先連上網路');
 		const rows = within(box).getAllByRole('listitem').map((li) => [...li.children].map((c) => c.textContent).join('｜'));
 		expect(rows).toEqual(['區賽 2026｜1 筆', '春季盃｜2 筆']);
 		expect(document.activeElement).toBe(within(box).getByRole('button', { name: '先不要登出' }));

@@ -1,8 +1,8 @@
 // 首頁和帳號：編輯器 module 握著（getEditor().home），用同一套 adapter（server、offline）。頁面只照它的狀態畫。
 // 管：登入的是誰（斷網時用這台記著的，#261；伺服器說我沒登入了就清掉、說原因，#435）、
 // 首頁「雲端」的「我的流程」「分享給我的」（拿不到是 cloudError：連不上、伺服器出錯分開說，#435）、
-// 這台每支雲端流程還沒傳的紀錄有幾筆（#260）、這台的離線副本（#261）、斷網時上次看到的雲端流程、
-// 登出（這台還有沒傳的先問；登出時清掉離線副本，選「丟掉，登出」再清掉沒傳的）。
+// 這台每支雲端流程還沒傳的紀錄有幾筆（#260；有網路就傳上去，不用打開那支流程，#436）、這台的離線副本（#261）、
+// 斷網時上次看到的雲端流程、登出（有網路先傳；還有沒傳的先問；登出時清掉離線副本，選「丟掉，登出」再清掉沒傳的）。
 // 有沒有網路讀編輯器 module 的 online（問登入的是誰時，問之前、問完各看一次）；在首頁時網路換了，頁面再叫一次 refresh。
 // 不管：瀏覽器怎麼說有沒有網路（網路 adapter）；最近的流程、打開、新建、被收回的離線副本（流程檔 module）；
 // 我的帳號頁（它自己連伺服器）。
@@ -10,6 +10,7 @@
 import type { Editor } from '#lib/editor.svelte.js';
 import { unsentCount, unsentFlows, type OfflineCopy, type UnsentRecords } from '#lib/offline-store.js';
 import { cloudFailText, signedOutError, type Me, type MyFlows } from '#lib/server-api.js';
+import { sendUnsent } from '#lib/send-unsent.js';
 import { m } from '#lib/paraglide/messages.js';
 
 export class Home {
@@ -24,6 +25,8 @@ export class Home {
 	#knownCloudIds = $state.raw<string[]>([]);
 	#copyIds = $derived(new Set(this.#copies.map((c) => c.flowId)));
 	#unsentAtLogout = $state.raw<UnsentRecords[] | null>(null);
+	/** 正在把這台沒傳的紀錄傳上去（同時只傳一次）。 */
+	#sending: Promise<void> | null = null;
 
 	constructor(editor: Editor) {
 		this.#editor = editor;
@@ -113,6 +116,9 @@ export class Home {
 				// 被收回、被刪掉的：這台的離線副本刪掉（還沒傳的先擋住列出來，#260）
 				await this.#editor.file.dropGoneCopies(ids, list.deleted);
 				await readLocal();
+				// 這台沒傳的紀錄：在首頁也傳（#436）
+				await this.#send();
+				await readLocal();
 			},
 			(e) => {
 				if (stale) return;
@@ -123,8 +129,15 @@ export class Home {
 		return () => (stale = true);
 	}
 
-	/** 按登出：這台還有沒傳的紀錄就先問（unsentAtLogout），沒有就登出。 */
+	/** 把這台沒傳的紀錄傳上去（#lib/send-unsent.js，傳不上去的留著）；已經在傳就等那一次。 */
+	#send(): Promise<void> {
+		this.#sending ??= sendUnsent(this.#editor.adapters.server, this.#editor.adapters.offline).finally(() => (this.#sending = null));
+		return this.#sending;
+	}
+
+	/** 按登出：有網路先傳一次；這台還有沒傳的紀錄就先問（unsentAtLogout），沒有就登出。 */
 	async logout() {
+		if (this.#editor.online) await this.#send();
 		const left = await unsentFlows(this.#editor.adapters.offline);
 		if (left.length) this.#unsentAtLogout = left;
 		else await this.signOut();
