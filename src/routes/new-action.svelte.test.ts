@@ -139,6 +139,42 @@ describe('新動作表單：開始的寫法跟著段', () => {
 	});
 });
 
+describe('新動作表單：開始欄離開就檢查（U79、U15）', () => {
+	/** 在開始欄打字再離開（change）：還沒按新增。 */
+	async function typeStart(text: string) {
+		await fireEvent.input(field('開始'), { target: { value: text } });
+		await fireEvent.change(field('開始'));
+	}
+	const alertText = () => screen.queryByRole('alert')?.textContent ?? null;
+
+	it('打錯離開欄位：開始下面寫出錯在哪、那一格標紅，再打字就收掉；動作沒有新增', async () => {
+		const page = editorPage(teamFlow());
+		render(Page, page.props);
+		await fireEvent.click(screen.getByRole('button', { name: '全隊' }));
+		await typeStart('0-0');
+		expect(alertText()).toBe('開始的八拍從 1 開始');
+		expect(field('開始').getAttribute('aria-invalid')).toBe('true');
+		await fireEvent.input(field('開始'), { target: { value: '1-' } });
+		expect(alertText()).toBeNull();
+		await typeStart('1-9');
+		expect(alertText()).toBe('開始的拍要在 1–8');
+		// teamFlow：音樂 1 有 4 個八拍
+		await typeStart('99-1');
+		expect(alertText()).toBe('開始打 99-1，在段外：這段只有 4 個八拍');
+		expect(page.session.flow!.actions).toHaveLength(1);
+	});
+
+	it('打 3.1 離開欄位：沒有紅字，按新增從 3-1 開始', async () => {
+		const page = editorPage(teamFlow());
+		render(Page, page.props);
+		await fireEvent.click(screen.getByRole('button', { name: '全隊' }));
+		await typeStart('3.1');
+		expect(alertText()).toBeNull();
+		await fireEvent.click(screen.getByRole('button', { name: '新增動作' }));
+		expect(page.session.flow!.actions.at(-1)).toMatchObject({ start: 32 });
+	});
+});
+
 describe('換大類', () => {
 	it('動作換大類：提示可以換成新大類的預設任務角色，按了全部換掉；不按就不動', async () => {
 		const page = editorPage(teamFlow());
