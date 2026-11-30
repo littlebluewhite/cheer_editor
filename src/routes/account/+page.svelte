@@ -18,6 +18,7 @@
 	import { unsentFlows, type OfflineStore, type UnsentRecords } from '#lib/offline-store.js';
 	import { sendUnsent } from '#lib/send-unsent.js';
 	import {
+		cloudFailText,
 		httpServer,
 		tooManyTriesText,
 		type ChangePasswordResult,
@@ -25,6 +26,7 @@
 		type Me,
 		type ServerAdapter
 	} from '#lib/server-api.js';
+	import { invalid } from '#lib/components/field-error.js';
 	import { revealAlert } from '#lib/components/reveal.js';
 	import { m } from '#lib/paraglide/messages.js';
 
@@ -46,14 +48,21 @@
 	/** 登入的是誰：還在問是 undefined。 */
 	let me = $state.raw<Me | null | undefined>(undefined);
 	let name = $state('');
-	let nameResult = $state<'ok' | 'unreachable' | null>(null);
+	/** 改名字的結果：改好了，或做不成（連不上、伺服器出錯分開說，#435）。 */
+	let nameResult = $state.raw<'ok' | { failed: unknown } | null>(null);
 	let current = $state('');
 	let password = $state('');
 	let showCurrent = $state(false);
 	let showNew = $state(false);
-	let passwordResult = $state.raw<ChangePasswordResult | 'unreachable' | null>(null);
+	let passwordResult = $state.raw<ChangePasswordResult | { failed: unknown } | null>(null);
 	let busy = $state(false);
 	const count = $derived(charCount(password));
+	/** 改密碼沒改成是哪一格的錯：現在的密碼不對、新密碼太短或外洩過。寫在那一格下面，再打那一格就收掉（B44）。
+	 *  連不上、試太多次不是哪一格的錯，寫在按鈕上面。 */
+	const passwordAt = $derived(
+		passwordResult === 'wrong' ? 'current' : typeof passwordResult === 'object' && passwordResult && 'kind' in passwordResult ? 'new' : null
+	);
+	const uid = $props.id();
 
 	onMount(() => {
 		server.me().then((who) => {
@@ -72,8 +81,8 @@
 			me = changed;
 			name = changed.name;
 			nameResult = 'ok';
-		} catch {
-			nameResult = 'unreachable';
+		} catch (e) {
+			nameResult = { failed: e };
 		} finally {
 			busy = false;
 		}
@@ -85,16 +94,16 @@
 		try {
 			passwordResult = await server.changePassword(current, password);
 			if (passwordResult === 'ok') current = password = '';
-		} catch {
-			passwordResult = 'unreachable';
+		} catch (e) {
+			passwordResult = { failed: e };
 		} finally {
 			busy = false;
 		}
 	}
 
 	/** 改密碼沒改成的原因。 */
-	function problemText(r: Exclude<ChangePasswordResult, 'ok'> | 'unreachable'): string {
-		if (r === 'unreachable') return m.server_unreachable();
+	function problemText(r: Exclude<ChangePasswordResult, 'ok'> | { failed: unknown }): string {
+		if (typeof r === 'object' && 'failed' in r) return cloudFailText(r.failed, m.server_unreachable());
 		if (r === 'wrong') return m.account_wrong_password();
 		if ('retryAfter' in r) return tooManyTriesText(r);
 		if (r.kind === 'breached') return m.account_password_breached();
@@ -135,8 +144,8 @@
 			const summary = await server.deleteSummary();
 			if (!summary) return go(resolve('/login'));
 			deleting = summary;
-		} catch {
-			deleteError = m.account_delete_offline();
+		} catch (e) {
+			deleteError = cloudFailText(e, m.account_delete_offline());
 		}
 	}
 	/** 確認框按「要求刪除帳號」：這台還有沒傳的紀錄先傳上去；都傳了就送出，還有傳不上去的就跳小框。傳的時候按了取消：不送。 */
@@ -171,8 +180,8 @@
 			if (discard) await offline.clearUnsent();
 			await offline.clearCopies();
 			go(resolve('/'));
-		} catch {
-			deleteError = m.account_delete_offline();
+		} catch (e) {
+			deleteError = cloudFailText(e, m.account_delete_offline());
 		} finally {
 			busy = false;
 		}
@@ -193,7 +202,7 @@
 					</label>
 					<p class="hint">{m.account_name_hint()}</p>
 					{#if nameResult === 'ok'}<p class="ok" role="status">{m.account_name_saved()}</p>{/if}
-					{#if nameResult === 'unreachable'}<p class="error" {@attach revealAlert()}>{m.server_unreachable()}</p>{/if}
+					{#if nameResult && nameResult !== 'ok'}<p class="error" {@attach revealAlert()}>{cloudFailText(nameResult.failed, m.server_unreachable())}</p>{/if}
 					<button type="submit" class="btn" disabled={busy || !name.trim()}>{m.account_change_name()}</button>
 				</form>
 			</section>
@@ -209,20 +218,44 @@
 					<h2 id="change-password">{m.account_change_password()}</h2>
 					<label class="field" for="current-password">{m.account_current_password()}</label>
 					<span class="with-show">
-						<input id="current-password" type={showCurrent ? 'text' : 'password'} autocomplete="current-password" required bind:value={current} />
+						<input
+							id="current-password"
+							type={showCurrent ? 'text' : 'password'}
+							autocomplete="current-password"
+							required
+							bind:value={current}
+							{...invalid(passwordAt === 'current', `${uid}-current-error`)}
+							oninput={() => {
+								if (passwordAt === 'current') passwordResult = null;
+							}}
+						/>
 						<button type="button" class="btn ghost" aria-pressed={showCurrent} onclick={() => (showCurrent = !showCurrent)}><Icon name="eye" size={14} />{m.account_show()}</button>
 					</span>
+					{#if passwordAt === 'current'}<p class="error" id="{uid}-current-error" {@attach revealAlert()}>{m.account_wrong_password()}</p>{/if}
 					<label class="field" for="new-password">{m.account_new_password()}</label>
 					<span class="with-show">
-						<input id="new-password" type={showNew ? 'text' : 'password'} autocomplete="new-password" required bind:value={password} />
+						<input
+							id="new-password"
+							type={showNew ? 'text' : 'password'}
+							autocomplete="new-password"
+							required
+							bind:value={password}
+							{...invalid(passwordAt === 'new', `${uid}-new-error`)}
+							oninput={() => {
+								if (passwordAt === 'new') passwordResult = null;
+							}}
+						/>
 						<button type="button" class="btn ghost" aria-pressed={showNew} onclick={() => (showNew = !showNew)}><Icon name="eye" size={14} />{m.account_show()}</button>
 					</span>
+					{#if passwordAt === 'new' && passwordResult && passwordResult !== 'ok'}
+						<p class="error" id="{uid}-new-error" {@attach revealAlert()}>{problemText(passwordResult)}</p>
+					{/if}
 					<p class="count" class:enough={count >= MIN}>{m.account_password_count({ count, min: MIN })}</p>
 					<!-- App 裡多說同一台的瀏覽器也會登出（#392） -->
 					<p class="hint">{inApp ? m.account_password_signs_out_app({ device: appDevice() }) : m.account_password_signs_out()}</p>
 					{#if passwordResult === 'ok'}
 						<p class="ok" role="status">{m.account_password_saved()}</p>
-					{:else if passwordResult}
+					{:else if passwordResult && !passwordAt}
 						<p class="error" {@attach revealAlert()}>{problemText(passwordResult)}</p>
 					{/if}
 					<button type="submit" class="btn" disabled={busy}>{m.account_change_password()}</button>

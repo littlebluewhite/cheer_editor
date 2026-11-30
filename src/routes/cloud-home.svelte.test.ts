@@ -114,6 +114,27 @@ describe('新建表單：存在雲端／這台', () => {
 		expect(cloud.disabled).toBe(false);
 	});
 
+	it('網路斷一下又回來（B17）：自動選的這台回到雲端；自己選的這台留著', async () => {
+		const s = signedIn();
+		await flush();
+		const where = screen.getByRole('group', { name: '存在' });
+		const cloud = within(where).getByRole('radio', { name: /^雲端/ }) as HTMLInputElement;
+		const here = within(where).getByRole('radio', { name: /^這台/ }) as HTMLInputElement;
+		s.network('offline');
+		await flush();
+		expect(here.checked).toBe(true);
+		s.network('online');
+		await flush();
+		expect(cloud.checked).toBe(true);
+
+		await fireEvent.click(here);
+		s.network('offline');
+		await flush();
+		s.network('online');
+		await flush();
+		expect(here.checked).toBe(true);
+	});
+
 	it('新建雲端流程：伺服器存起來，打開的是它（能改），沒有存草稿；回首頁列在我的流程，不在最近的流程', async () => {
 		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 		const s = signedIn();
