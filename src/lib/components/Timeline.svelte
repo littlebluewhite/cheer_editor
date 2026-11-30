@@ -11,14 +11,13 @@
 	// 流程從 session 拿；站位縮圖列、泳道也自己從 session 拿選取、送改動，時間軸不轉手。
 	import { tick, untrack } from 'svelte';
 	import {
-		HALF_BEATS_PER_BEAT,
 		HALF_BEATS_PER_EIGHT,
 		atWhy,
 		formationTimes,
 		labelWhy,
 		lengthWhy,
 		newChantTenths,
-		readLength,
+		readInsertLength,
 		rulerMarks,
 		segmentSpans,
 		snapPlayhead,
@@ -247,22 +246,21 @@
 		inserting = inserting ? null : { anchor };
 	}
 
-	/** 插入：數字乘上單位換成段內的格數（音樂段半拍、口號段 0.1 秒），交給核心。 */
+	/** 插入：數字照單位換成段內的格數（音樂段半拍、口號段 0.1 秒，核心換），交給核心。 */
 	function insert() {
 		const at = insertAt;
 		const span = insertSpan;
 		if (!at || !span) return;
 		const music = span.segment.kind === 'music';
-		// 讀成幾拍（口號段幾秒）再換成格數；八拍是 8 拍
-		const read = readLength(span.segment, insertCount);
-		const scale = music && insertUnit === 'eight' ? HALF_BEATS_PER_EIGHT / HALF_BEATS_PER_BEAT : 1;
-		const length = read.kind === 'ok' ? read.value * scale : 0;
+		const read = readInsertLength(span.segment, insertCount, insertUnit);
+		if (read.kind === 'blocked') return void insertAsk.block(read);
+		const length = read.value;
 		const eights = length / HALF_BEATS_PER_EIGHT;
+		// 選個八拍、插的是整數或 .5 個八拍才照八拍講；0.25 個八拍照拍講（2 拍），不寫 0.25 個八拍
 		const amount =
-			music && insertUnit === 'eight'
+			music && insertUnit === 'eight' && Number.isInteger(eights * 2)
 				? (eights === 1 ? m.time_eights_one : m.time_eights)({ n: eights })
 				: whyText(lengthWhy(span.segment, length));
-		if (read.kind === 'blocked') return void insertAsk.block(read);
 		const before = session.flow;
 		insertAsk.send({ name: 'insertBeats', args: [at, length, music ? insertUnit : 'beat'] }, {
 			done: () => {

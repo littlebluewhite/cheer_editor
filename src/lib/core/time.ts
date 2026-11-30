@@ -3,6 +3,7 @@
 // 播放頭用全域秒數（從流程開頭算）表示；要給教練看或存檔時才換成段內時間。
 
 import type { Flow } from './flow';
+import { halfWidth } from './read-number';
 import { readOr, type ReadResult } from './result';
 import type { Segment } from './segment';
 import { said, zh, type Why, type WhyCode } from './why';
@@ -441,11 +442,4 @@ function parseScaled(text: string, scale: number): number | null {
 export function parseNumber(text: string): number {
 	const t = halfWidth(text).trim();
 	return t ? Number(t) : Number.NaN;
-}
-
-/** 全形的數字和符號（０–９、．、－、＋、＆）換成半形；全形空白換成半形空白。 */
-function halfWidth(text: string): string {
-	return text
-		.replace(/[\uFF01-\uFF5E]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
-		.replace(/\u3000/g, ' ');
 }

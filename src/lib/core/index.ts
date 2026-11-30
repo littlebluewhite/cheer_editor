@@ -269,7 +269,9 @@ export { actionHints, duplicateNames, musicOverrunSec, samePoint, stackedMembers
 
 export { deleteSegment, moveSegment, splitSegment } from './segment-order';
 
-export { insertBeats } from './insert-beats';
+export { insertBeats, readInsertLength } from './insert-beats';
+export { readNumber } from './read-number';
+export type { NumberRule } from './read-number';
 export {
 	anchoredSeconds,
 	BOOKMARK_EDGES,

@@ -8,10 +8,24 @@ import { afterInsert } from './anchored-range';
 import { bookmarksOf, sameBookmarks } from './bookmarks';
 import type { Flow } from './flow';
 import { formationWalks, memberWalk, type Walk } from './formation';
-import { blocked, ok, type CommandResult } from './result';
+import { readNumber } from './read-number';
+import { blocked, ok, type CommandResult, type ReadResult } from './result';
 import type { Segment } from './segment';
-import { eightsWhy, HALF_BEATS_PER_EIGHT, lengthWhy, units, type TimePosition } from './time';
-import type { Why } from './why';
+import { eightsWhy, HALF_BEATS_PER_BEAT, HALF_BEATS_PER_EIGHT, lengthWhy, units, type TimePosition } from './time';
+import { said, type Why } from './why';
+
+/**
+ * 「插入幾個」打的字 → 插入幾格（音樂段半拍數、口號段 0.1 秒數），給 insertBeats。
+ * 先照單位換成格數再取最近的一格：0.25 個八拍是 2 拍、0.1 個八拍約 1 拍（不是先取到 0.5 個八拍再乘 8，B07）。
+ * unit 只看音樂段（個八拍或拍）；口號段一律是秒。空白、不是數字擋下說是哪一種；不到一格說最少插多少。
+ */
+export function readInsertLength(segment: Segment, text: string, unit: 'eight' | 'beat'): ReadResult<number> {
+	const perUnit = segment.kind === 'chant' ? 10 : unit === 'eight' ? HALF_BEATS_PER_EIGHT : HALF_BEATS_PER_BEAT;
+	const read = readNumber(text, { scale: perUnit, step: 1, round: true, min: 1 });
+	if (read.kind === 'blocked' && read.why?.code === 'read_number_too_small')
+		return { kind: 'blocked', ...said({ code: 'insert_beats_min', length: lengthWhy(segment, 1) }) };
+	return read;
+}
 
 /**
  * 在 at 插入 length 格：這一段裡從 at 起（含 at）開始的站位、動作、出發、到達都晚 length 格。
