@@ -534,6 +534,7 @@
 	// 換成另一支流程（新建、開檔、救回草稿）：編排區和練習畫面重開（opened 的 {#key}，打到一半的書籤名字不帶過去）、對話框都關掉。
 	// 換上流程由編輯器 module 的流程檔做；選取、提示、session.view 由 session 清掉，播放停下、回到開頭由播放做（session.open 叫它）。
 	session.segmentOpen = () => openSegmentId;
+	session.practicing = () => view === 'practice';
 	session.onswap = ({ switched, lostSegments }) => {
 		if (openSegmentId && lostSegments.includes(openSegmentId)) {
 			// 先離開那一段的編輯狀態：裡面打到一半的字不送（段已經沒了）。不然拆掉欄位時 Chrome 發 change，
@@ -1094,10 +1095,10 @@
 				<b title={flow.name}>{flow.name}</b>
 				<!-- 登入時本機流程寫「這台」：分得出這支只在這台電腦、還沒傳上雲端 -->
 				{#if can.here.ok}<span class="here-tag" title={m.home_here_hint()}>{m.home_here()}</span>{/if}
-				<!-- 「未存」的位置一直留著：出現時不把「編排｜練習」推走 -->
+				<!-- 「未存」的位置一直留著：出現時不把「編排｜練習」推走。斷線時瀏覽器說沒有網路就寫「沒有網路」，跟練習頁那一條一樣（#436 U148） -->
 				<span class="unsaved-slot"
 					>{#if can.status === 'offline_copy' || can.status === 'disconnected'}<span class="cloud-offline"
-							>{can.status === 'offline_copy' ? `⚠ ${m.editor_offline()}` : `⚠ ${m.editor_disconnected()}`}</span
+							>{can.status === 'offline_copy' || !online ? `⚠ ${m.editor_offline()}` : `⚠ ${m.editor_disconnected()}`}</span
 						>{:else if can.status === 'saving' || can.status === 'saved'}<span class="cloud-saved"
 							>{can.status === 'saving' ? m.editor_saving() : `✓ ${m.editor_saved()}`}</span
 						>{:else if can.status === 'unsaved'}<span class="unsaved" title={m.editor_unsaved_title({ keys: both(KEYS.save) })}>{m.editor_unsaved()}</span
@@ -1186,8 +1187,8 @@
 				{/if}
 			</div>
 			{/if}
-			<!-- 斷網打開的離線副本（#261）：上方列下面一整條灰的，編排、練習、手機都看得到 -->
-			{#if editor.file.source.kind === 'offline'}
+			<!-- 斷網打開的離線副本（#261）：上方列下面一整條灰的，編排、手機都看得到；練習畫面只留記錄頁那一條（#436 U148） -->
+			{#if editor.file.source.kind === 'offline' && view !== 'practice'}
 				<p class="copy-bar" role="status" aria-label={m.editor_offline()}>
 					{m.editor_offline_copy({ time: draftTime(new Date(editor.file.source.savedAt)) })}
 				</p>

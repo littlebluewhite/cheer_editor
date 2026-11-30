@@ -459,7 +459,8 @@ export class CloudSteps {
 		this.#batches = [];
 		this.offline = true;
 		this.#lock();
-		this.#session.notice = t.cloud_offline_notice();
+		// 練習畫面上有記錄頁那一條說斷線，不再說改的事（#436 U148）
+		if (!this.#session.practicing()) this.#session.notice = t.cloud_offline_notice();
 		this.#touch();
 	}
 

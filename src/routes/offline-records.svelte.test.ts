@@ -68,10 +68,10 @@ describe('斷網照記，連上自動傳', () => {
 		const s = await open();
 		s.network('offline');
 		await settle();
-		expect(bars()).toEqual(['斷線了：記的會先存在這台，連上網路自動傳。']);
+		expect(bars()).toEqual(['沒有網路：記的會先存在這台，連上網路自動傳。']);
 
 		await recordOne();
-		expect(bars()).toEqual(['斷線了：還有 1 筆沒傳，連上網路會自動傳。']);
+		expect(bars()).toEqual(['沒有網路：還有 1 筆沒傳，連上網路會自動傳。']);
 		expect(dayRow('第 1 組 小美')).toEqual(['✓··沒傳']);
 		expect(s.offline.of('c1')!.records.map((r) => r.record.attempt.marks)).toEqual([{ p1: '✓' }]);
 		expect(stored(s)).toEqual([]);
@@ -82,6 +82,18 @@ describe('斷網照記，連上自動傳', () => {
 		expect(bars()).toEqual(['都傳上去了。']);
 		expect(dayRow('第 1 組 小美')).toEqual(['✓··']);
 		expect(s.offline.of('c1')).toBeNull();
+	});
+
+	it('斷網時練習頁只有一條提示，跟上方列講法一樣（沒有網路），不說「連上才能改」（#436 U148）', async () => {
+		const s = await open();
+		s.network('offline');
+		await settle();
+		expect(bars()).toEqual(['沒有網路：記的會先存在這台，連上網路自動傳。']);
+		const title = document.querySelector('.topbar .title')!.textContent!;
+		expect(title).toContain('⚠ 沒有網路');
+		expect(title).not.toContain('斷線');
+		// 看得到的提示（編排區藏著）
+		expect(screen.queryAllByRole('status').map((e) => e.textContent!.trim())).toEqual(['沒有網路：記的會先存在這台，連上網路自動傳。']);
 	});
 
 	it('連上時先寫「傳中…（N 筆）」', async () => {
@@ -153,7 +165,7 @@ describe('斷網時改、刪自己記的', () => {
 		await fireEvent.click(card('第 1 組 小美').getByRole('button', { name: '刪掉我的上一次' }));
 		await settle();
 		expect(dayRow('第 1 組 小美')).toEqual(['✓··沒傳']);
-		expect(bars()).toEqual(['斷線了：還有 2 筆沒傳，連上網路會自動傳。']);
+		expect(bars()).toEqual(['沒有網路：還有 2 筆沒傳，連上網路會自動傳。']);
 		expect(stored(s).map((r) => r.attempt.marks)).toEqual([{ p1: '✗' }, { p1: '✗' }]);
 
 		s.network('online');
@@ -172,13 +184,13 @@ describe('斷網時改、刪自己記的', () => {
 		await fireEvent.click(screen.getByRole('button', { name: '第 1 次 上法 成功' }));
 		await fireEvent.click(screen.getByRole('button', { name: '存修改' }));
 		await settle();
-		expect(bars()).toEqual(['斷線了：還有 1 筆沒傳，連上網路會自動傳。']);
+		expect(bars()).toEqual(['沒有網路：還有 1 筆沒傳，連上網路會自動傳。']);
 		expect(s.offline.of('c1')!.records.map((r) => r.record.attempt.marks)).toEqual([{ p1: '✓' }]);
 		expect(s.offline.of('c1')!.amends).toEqual([]);
 
 		await fireEvent.click(card('第 1 組 小美').getByRole('button', { name: '刪掉我的上一次' }));
 		await settle();
-		expect(bars()).toEqual(['斷線了：記的會先存在這台，連上網路自動傳。']);
+		expect(bars()).toEqual(['沒有網路：記的會先存在這台，連上網路自動傳。']);
 		expect(s.offline.of('c1')).toBeNull();
 
 		// 刪了又救回：還是一筆沒傳的

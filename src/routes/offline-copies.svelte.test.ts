@@ -224,11 +224,15 @@ describe('斷網打開離線副本', () => {
 		expect(o.page.editor.playback.playing).toBe(true);
 	});
 
-	it('練習頁也有灰條，能記（沒傳的存在這台）；連上網路換成最新的、傳上去，灰條不見', async () => {
+	it('練習頁只有記錄頁那一條（沒有網路），沒有灰條（#436 U148），能記（沒傳的存在這台）；連上網路換成最新的、傳上去', async () => {
 		const o = await reloadOffline(await openedTwo());
 		await openFromHome('王教練的流程');
-		await fireEvent.click(screen.getByRole('button', { name: '練習' }));
-		expect(greyBar()?.textContent).toBe(GREY);
+		const practice = screen.getByRole('button', { name: '練習' });
+		await fireEvent.pointerDown(practice);
+		await fireEvent.click(practice);
+		expect(greyBar()).toBeNull();
+		// 看得到的提示（編排區藏著）：只有記錄頁那一條
+		expect(screen.queryAllByRole('status').map((e) => e.textContent!.trim())).toEqual(['沒有網路：記的會先存在這台，連上網路自動傳。']);
 
 		const card = within(screen.getByRole('region', { name: '第 1 組 小美' }));
 		await fireEvent.click(screen.getByRole('button', { name: '第 1 組 小美 上法 成功' }));
