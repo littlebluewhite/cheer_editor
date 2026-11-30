@@ -141,7 +141,7 @@ describe('首頁「分享給我的」', () => {
 		]);
 		const shared = screen.getByRole('list', { name: '分享給我的' });
 		expect([...shared.querySelectorAll('li')].map((li) => li.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
-			'測試 王教練的・編輯者・11/6 15:20 改過',
+			'測試 王教練的・編輯者・11/6 15:20 改過 ⋯',
 			'校慶表演 陳教練的（已停用）・11/5 09:03 改過'
 		]);
 		expect(screen.getByRole('list', { name: '我的流程' }).textContent).not.toContain('測試');

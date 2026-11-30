@@ -73,6 +73,7 @@
 	import MemberPicker from '#lib/components/MemberPicker.svelte';
 	import NewFlowForm from '#lib/components/NewFlowForm.svelte';
 	import NoticeToast from '#lib/components/NoticeToast.svelte';
+	import CloudRowMenu from '#lib/components/CloudRowMenu.svelte';
 	import NowEightCount from '#lib/components/NowEightCount.svelte';
 	import ScrubBar from '#lib/components/ScrubBar.svelte';
 	import Practice from '#lib/components/Practice.svelte';
@@ -327,6 +328,15 @@
 	let opened = $state(0);
 	/** 首頁按了「丟掉」的那支最近的流程：先問。 */
 	let discarding = $state.raw<RecentFlow | null>(null);
+	/** 首頁「我的流程」那一列「⋯」按了刪掉、正在問的那支（#436）；沒有是 null。 */
+	let deletingCloud = $state.raw<{ id: string; name: string } | null>(null);
+	/** 首頁雲端清單那一列「⋯」的改名（#436）：打開那支，流程設定開著、焦點在流程名字（改名是一步，要開著流程才送得出去）。 */
+	async function renameCloud(id: string) {
+		await editor.file.openCloud(id);
+		if (editor.file.cloudId !== id || !session.editable) return;
+		settingsFocus = 'name';
+		settingsOpen = true;
+	}
 	/** 丟掉以後的回饋：「已丟掉」，或另一個分頁正在編、沒丟掉。 */
 	let discardNote = $state('');
 	/**
@@ -1679,12 +1689,22 @@
 											{#if unsentByFlow[c.id]}<span class="unsent-count">{unsentText(unsentByFlow[c.id])}</span>{/if}
 											{#if copyIds.has(c.id)}<span class="copy-tag">{m.home_offline_ok()}</span>{/if}
 										</button>
+										<!-- 改名、刪掉（#436）：擁有者都有 -->
+										<CloudRowMenu
+											name={c.name}
+											onrename={() => renameCloud(c.id)}
+											ondelete={() => (deletingCloud = { id: c.id, name: c.name })}
+										/>
 									</li>
 								{:else}
 									<li class="empty">{m.home_mine_empty()}</li>
 								{/each}
 							{/if}
 						</ul>
+						{#if home.rowNote}
+							{#if home.rowNote.failed}<p class="error" {@attach revealAlert(home.rowNote)}>{home.rowNote.text}</p>
+							{:else}<p class="recent-note" role="status">{home.rowNote.text}</p>{/if}
+						{/if}
 						{#if myFlows}
 							<h3 id="shared-title">{m.home_shared()}</h3>
 							<ul class="cloud-list" aria-labelledby="shared-title">
@@ -1700,6 +1720,8 @@
 											{#if unsentByFlow[c.id]}<span class="unsent-count">{unsentText(unsentByFlow[c.id])}</span>{/if}
 											{#if copyIds.has(c.id)}<span class="copy-tag">{m.home_offline_ok()}</span>{/if}
 										</button>
+										<!-- 分享給我改的（編輯者）只有改名（#436）；只能記、只能看的改不了名字 -->
+										{#if c.role === 'editor'}<CloudRowMenu name={c.name} onrename={() => renameCloud(c.id)} />{/if}
 									</li>
 								{:else}
 									<li class="empty">{m.home_shared_empty()}</li>
@@ -1772,6 +1794,26 @@
 			</section>
 			<div class="home-foot"><PrivacyLinks /></div>
 		</div>
+	{/if}
+	{#if deletingCloud}
+		{@const f = deletingCloud}
+		<!-- 首頁「⋯」的刪掉（#436）：跟分享框的刪掉同一句 -->
+		<Modal label={m.share_delete_confirm({ flow: f.name })} class="discard-box" onclose={() => (deletingCloud = null)}>
+			{#snippet children()}
+				<ConfirmList
+					message={m.share_delete_confirm({ flow: f.name })}
+					items={[]}
+					confirmLabel={m.share_delete()}
+					onconfirm={() => {
+						const { id, name } = f; // 關掉對話框後 f 不能再讀（Svelte derived_inert）
+						deletingCloud = null;
+						void home.deleteFlow(id, name);
+					}}
+					oncancel={() => (deletingCloud = null)}
+					focusCancel
+				/>
+			{/snippet}
+		</Modal>
 	{/if}
 	{#if discarding}
 		{@const f = discarding}

@@ -25,8 +25,8 @@
 
 	interface Props {
 		onclose: () => void;
-		/** 打開時焦點放在哪一格：規則警告的開關，或某一個秒數（點規則警告時帶到那一格）。 */
-		focus?: 'on' | (typeof fields)[number][0];
+		/** 打開時焦點放在哪一格：流程名字（首頁清單「⋯」的改名，#436）、規則警告的開關，或某一個秒數（點規則警告時帶到那一格）。 */
+		focus?: 'name' | 'on' | (typeof fields)[number][0];
 	}
 
 	let { onclose, focus }: Props = $props();
@@ -134,6 +134,7 @@
 			<input
 				aria-label={m.text_length_flow_name()}
 				value={flow.name}
+				data-autofocus={focus === 'name' || undefined}
 				bind:this={nameInput}
 				{@attach nameField}
 				onkeydown={onenter}
