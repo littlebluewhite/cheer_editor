@@ -61,7 +61,7 @@ describe('首頁和帳號（Node）', () => {
 		await flush();
 		expect(s.home.myFlows?.mine.map((f) => f.name)).toEqual(['測試']);
 		expect(s.home.myFlows?.shared.map((f) => f.name)).toEqual(['春季盃']);
-		expect(s.home.cloudError).toBe(false);
+		expect(s.home.cloudError).toBe('');
 		expect(s.home.unsentByFlow).toEqual({ c1: 2 });
 		expect(s.home.copyIds).toEqual(new Set(['c1']));
 		expect(s.offline.signedInHere()).toEqual({ me: s.home.account, cloudIds: ['c1', 'c2'] });
@@ -75,7 +75,7 @@ describe('首頁和帳號（Node）', () => {
 		s.home.refresh();
 		await flush();
 		expect(s.home.myFlows).toBeNull();
-		expect(s.home.cloudError).toBe(false);
+		expect(s.home.cloudError).toBe('');
 	});
 
 	it('連不上伺服器（有網路）：我的流程拿不到是 cloudError，這台沒傳的、離線副本照樣列', async () => {
@@ -87,7 +87,7 @@ describe('首頁和帳號（Node）', () => {
 		s.home.refresh();
 		await flush();
 		expect(s.home.myFlows).toBeNull();
-		expect(s.home.cloudError).toBe(true);
+		expect(s.home.cloudError).toBe('連不上伺服器，現在看不到雲端的流程。');
 		expect(s.home.unsentByFlow).toEqual({ c1: 1 });
 		expect(s.home.copies.map((c) => c.flowId)).toEqual(['c1']);
 	});
@@ -108,7 +108,7 @@ describe('首頁和帳號（Node）', () => {
 		expect(t.editor.home.knownCloudIds).toEqual(['c1', 'c2']);
 		expect(t.editor.home.copyIds).toEqual(new Set(['c2']));
 		expect(t.editor.home.myFlows).toBeNull();
-		expect(t.editor.home.cloudError).toBe(false);
+		expect(t.editor.home.cloudError).toBe('');
 	});
 
 	it('問伺服器時還連著、回來前斷網：照樣用這台記著的登入的人', async () => {
@@ -177,7 +177,7 @@ describe('首頁和帳號（Node）', () => {
 		leave = t.editor.home.refresh();
 		await flush();
 		expect(t.editor.home.myFlows?.mine.map((f) => f.name)).toEqual(['測試']);
-		expect(t.editor.home.cloudError).toBe(false);
+		expect(t.editor.home.cloudError).toBe('');
 		leave();
 	});
 

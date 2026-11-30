@@ -8,7 +8,7 @@
 	import { getEditor } from '#lib/editor.svelte.js';
 	import { ROLE_NAMES } from '#lib/role-names.js';
 	import { shareUrl } from '#lib/share-link.js';
-	import type { Person, Role, ShareProblem } from '#lib/server-api.js';
+	import { cloudFailText, type Person, type Role, type ShareProblem } from '#lib/server-api.js';
 	import ConfirmList from './ConfirmList.svelte';
 	import Icon from './Icon.svelte';
 	import Modal from './Modal.svelte';
@@ -24,7 +24,8 @@
 	let { flowId, flowName, onclose }: Props = $props();
 	const editor = getEditor();
 	const server = editor.adapters.server;
-	const UNREACHABLE = m.share_unreachable();
+	/** 做不成時的紅字：連不上、伺服器出錯、被拒絕分開說（#435）。 */
+	const failed = (e: unknown) => cloudFailText(e, m.share_unreachable());
 	/** 能分享出去的權限（擁有者不在這裡選：選單另外有「設為擁有者（移交）」）。 */
 	const GRANTS = ['editor', 'recorder', 'viewer'] as const;
 
@@ -46,11 +47,11 @@
 	onMount(() => {
 		server.people(flowId).then(
 			(list) => (people = list ?? []),
-			() => (error = UNREACHABLE)
+			(e) => (error = failed(e))
 		);
 		server.shareLink(flowId).then(
 			(token) => (link = token),
-			() => (error = UNREACHABLE)
+			(e) => (error = failed(e))
 		);
 	});
 
@@ -60,8 +61,8 @@
 		done = '';
 		try {
 			link = await server.switchShareLink(flowId, on);
-		} catch {
-			error = UNREACHABLE;
+		} catch (e) {
+			error = failed(e);
 		}
 	}
 
@@ -100,8 +101,8 @@
 				people = r;
 				email = '';
 			} else error = problemText(r);
-		} catch {
-			error = UNREACHABLE;
+		} catch (e) {
+			error = failed(e);
 		}
 	}
 
@@ -122,26 +123,26 @@
 			} else {
 				people = await server.setRole(flowId, p.userId, value as Role);
 			}
-		} catch {
-			error = UNREACHABLE;
+		} catch (e) {
+			error = failed(e);
 		}
 	}
 
 	async function leave() {
 		try {
 			await editor.file.leaveCloud();
-		} catch {
+		} catch (e) {
 			asking = null;
-			error = UNREACHABLE;
+			error = failed(e);
 		}
 	}
 
 	async function deleteFlow() {
 		try {
 			await editor.file.deleteCloud();
-		} catch {
+		} catch (e) {
 			asking = null;
-			error = UNREACHABLE;
+			error = failed(e);
 		}
 	}
 
@@ -154,8 +155,8 @@
 				people = r;
 				done = m.share_handed_over({ name: to.name });
 			} else error = problemText(r);
-		} catch {
-			error = UNREACHABLE;
+		} catch (e) {
+			error = failed(e);
 		}
 	}
 

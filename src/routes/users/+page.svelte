@@ -10,6 +10,7 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import Modal from '#lib/components/Modal.svelte';
 	import {
+		cloudFailText,
 		httpServer,
 		type AdminProblem,
 		type AdminResult,
@@ -51,8 +52,8 @@
 	async function load() {
 		try {
 			users = await server.listUsers();
-		} catch {
-			failed = m.server_unreachable();
+		} catch (e) {
+			failed = cloudFailText(e, m.server_unreachable());
 		}
 	}
 
@@ -81,8 +82,8 @@
 				return null;
 			}
 			return problemText(result, problems);
-		} catch {
-			return m.server_unreachable();
+		} catch (e) {
+			return cloudFailText(e, m.server_unreachable());
 		} finally {
 			busy = false;
 		}
