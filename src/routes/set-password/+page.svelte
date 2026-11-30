@@ -1,6 +1,6 @@
 <script lang="ts">
 	// 設密碼頁（#190 的 A）：信裡的連結點進來，token 在 # 後面（不會送到伺服器的 log）。邀請和重設密碼同一頁。
-	// 打開只看是誰，送出才用掉連結。設好不自動登入：跳登入頁、email 填好。
+	// 打開只看是誰，送出才用掉連結。同一個分頁只換了 # 後面（貼上新的連結）就重新讀（#436）。設好不自動登入：跳登入頁、email 填好。
 	// 連結不能用時「重寄一封信」到忘記密碼頁（邀請過期也走這條）。
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
@@ -35,16 +35,24 @@
 	let busy = $state(false);
 	const count = $derived(charCount(password));
 
-	onMount(() => {
-		token = location.hash.slice(1);
-		server.passwordLink(token).then(
-			(l) => (link = l),
+	/** 讀網址 # 後面的連結，問伺服器是誰。同一個分頁換了連結（hashchange，#436）再讀一次：上一條的結果、錯誤不留著。 */
+	function read() {
+		const asked = (token = location.hash.slice(1));
+		link = undefined;
+		problem = null;
+		failure = '';
+		server.passwordLink(asked).then(
+			(l) => {
+				if (token === asked) link = l;
+			},
 			(e) => {
+				if (token !== asked) return;
 				problem = 'unreachable';
 				failure = cloudFailText(e, m.server_unreachable());
 			}
 		);
-	});
+	}
+	onMount(read);
 
 	async function submit(e: SubmitEvent) {
 		e.preventDefault();
@@ -67,6 +75,7 @@
 </script>
 
 <svelte:head><title>{m.page_title({ page: m.account_set_password() })}</title></svelte:head>
+<svelte:window onhashchange={read} />
 
 <AccountCard>
 	{#if link === null}

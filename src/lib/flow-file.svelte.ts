@@ -588,6 +588,8 @@ export class FlowFile {
 	 */
 	async openLink(token: string) {
 		const server = this.#editor.adapters.server;
+		// 上一條連結打不開的錯誤不留著（同一個分頁換了連結，#436）
+		this.#openError = '';
 		let found;
 		try {
 			found = await server.linkedFlow(token);
