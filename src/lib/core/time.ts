@@ -3,7 +3,7 @@
 // 播放頭用全域秒數（從流程開頭算）表示；要給教練看或存檔時才換成段內時間。
 
 import type { Flow } from './flow';
-import { halfWidth } from './read-number';
+import { halfWidth, readNumber } from './read-number';
 import { readOr, type ReadResult } from './result';
 import type { Segment } from './segment';
 import { said, zh, type Why, type WhyCode } from './why';
@@ -260,17 +260,52 @@ export function fromWhy(segment: Segment, at: number): Why {
 	return segment.kind === 'chant' ? { code: 'time_from_seconds', n: atText(segment, at) } : { code: 'time_from', at: atText(segment, at) };
 }
 
-/** 動作的開始：atText 的反向，教練打的時間點 → 段內整數時間。不檢查有沒有超出段（指令會擋）。 */
+/**
+ * 動作的開始：atText 的反向，教練打的時間點 → 段內整數時間。錯在哪分開說：看不懂、八拍或拍超出、
+ * 在段外（寫出打的值）、口號段取到 0.1 秒就到段尾。負的秒數照讀（交給指令擋下、說範圍）。
+ * 音樂段比別的時間欄寬鬆：「5.1」「5 1」「5–1」「5-1 &」都可以，只打「5」就是 5-1（U15）。
+ */
 export function readStart(segment: Segment, text: string): ReadResult<number> {
-	return readOr(parseAt(segment, text), { code: segment.kind === 'music' ? 'time_start_unreadable_music' : 'time_start_unreadable_chant' });
+	return segment.kind === 'music' ? readMusicStart(segment, text) : readChantStart(segment, text);
 }
+
+/** 開始的八拍和拍中間可以寫的：「.」、空白、各種破折號（半形、en、em、減號…），連著好幾個也算一個。 */
+const START_SEPARATOR = /[\s.\-‐-―−﹘﹣]+/g;
+/** 開始的寫法（分隔已經換成「-」）：八拍，或八拍-拍，拍後面可以加 &。 */
+const START_TEXT = /^(\d+)(?:-(\d+)(&?))?$/;
+
+function readMusicStart(segment: Segment, text: string): ReadResult<number> {
+	const t = halfWidth(text).trim().replace(/\s+&/, '&').replace(START_SEPARATOR, '-');
+	const m = START_TEXT.exec(t);
+	// 大到算不準的八拍也算看不懂
+	if (!m || !Number.isSafeInteger(Number(m[1]))) return startBlocked({ code: 'time_start_unreadable_music' });
+	const eight = Number(m[1]);
+	const beat = m[2] === undefined ? 1 : Number(m[2]);
+	if (eight < 1) return startBlocked({ code: 'time_start_eight_from_one' });
+	if (beat < 1 || beat > 8) return startBlocked({ code: 'time_start_beat_range' });
+	const at = ((eight - 1) * 8 + beat - 1) * 2 + (m[3] ? 1 : 0);
+	if (at >= units(segment)) return startBlocked({ code: 'time_start_outside', at: atText(segment, at), size: sizeWhy(segment) });
+	return { kind: 'ok', value: at };
+}
+
+/** 口號段的開始：秒數取到最近的 0.1 秒。打的秒數到段尾就是在段外；在段裡、取完才到段尾是離段尾太近（U82）。 */
+function readChantStart(segment: Segment, text: string): ReadResult<number> {
+	const raw = readNumber(text, {});
+	if (raw.kind === 'blocked' || !Number.isFinite(raw.value)) return startBlocked({ code: 'time_start_unreadable_chant' });
+	if (raw.value >= units(segment) / 10) return startBlocked({ code: 'time_start_outside', at: secondsWhy(String(raw.value)), size: sizeWhy(segment) });
+	const at = readScaled(text, 10)!;
+	if (at >= units(segment)) return startBlocked({ code: 'time_start_near_end' });
+	return { kind: 'ok', value: at };
+}
+
+const startBlocked = (why: Why): ReadResult<number> => ({ kind: 'blocked', ...said(why) });
 
 /** 八拍寫法「3-5&」：第幾個八拍、第幾拍、有沒有半拍。 */
 const EIGHT_TEXT = /^(\d+)-([1-8])(&?)$/;
 
 /** atText 的反向：教練打的時間點 → 段內整數時間；看不懂是 null。不檢查有沒有超出段（指令會擋）。 */
 function parseAt(segment: Segment, text: string): number | null {
-	if (segment.kind === 'chant') return parseScaled(text, 10);
+	if (segment.kind === 'chant') return readScaled(text, 10);
 	const m = EIGHT_TEXT.exec(halfWidth(text).trim());
 	if (!m || Number(m[1]) < 1) return null;
 	return ((Number(m[1]) - 1) * 8 + Number(m[2]) - 1) * 2 + (m[3] ? 1 : 0);
@@ -429,17 +464,12 @@ export function lengthWhy(segment: Segment, length: number): Why {
 
 /** 動作的長度：lengthText 的反向，拍數或秒數 → 半拍數或 0.1 秒數（取最近的）。負的照讀，交給指令擋下、說範圍。 */
 export function readLength(segment: Segment, text: string): ReadResult<number> {
-	return readOr(parseScaled(text, segment.kind === 'music' ? 2 : 10), { code: 'time_length_unreadable' });
+	return readOr(readScaled(text, segment.kind === 'music' ? 2 : 10), { code: 'time_length_unreadable' });
 }
 
-/** 數字乘上 scale 取最近的整數；空白、看不懂是 null。負的照算，交給指令擋下、說範圍。 */
-function parseScaled(text: string, scale: number): number | null {
-	const v = parseNumber(text);
-	return Number.isFinite(v) ? Math.round(v * scale) : null;
-}
-
-/** 欄位裡打的數字：全形當成半形（中文輸入法不用切換）。空白、看不懂是 NaN。 */
-export function parseNumber(text: string): number {
-	const t = halfWidth(text).trim();
-	return t ? Number(t) : Number.NaN;
+/** 數字（共用的 readNumber，全形當半形）乘上 scale 取最近的整數；空白、看不懂是 null。負的照算，交給指令擋下、說範圍。 */
+function readScaled(text: string, scale: number): number | null {
+	const read = readNumber(text, { scale, step: 1, round: true });
+	// 大到變成 Infinity 的也算看不懂
+	return read.kind === 'ok' && Number.isFinite(read.value) ? read.value : null;
 }

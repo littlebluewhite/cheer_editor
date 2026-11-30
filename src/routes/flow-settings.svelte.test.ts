@@ -62,6 +62,42 @@ describe('流程設定的規則警告', () => {
 		expect(within(dialog).getByRole('alert').textContent).toContain('秒數要大於 0');
 	});
 
+	it('秒數打英文、清空：錯誤寫的就是這件事，不說「要大於 0」（U93）', async () => {
+		render(Page, editorPage(teamFlow()).props);
+		const dialog = await openSettings();
+		const min = within(dialog).getByLabelText('口號段加起來最少（秒）') as HTMLInputElement;
+		await fireEvent.change(min, { target: { value: 'abc' } });
+		expect(min.value).toBe('30');
+		expect(within(dialog).getByRole('alert').textContent).toBe('「口號段加起來最少（秒）」退回原本的值：「abc」不是數字');
+		await fireEvent.input(min, { target: { value: '' } });
+		await fireEvent.change(min);
+		expect(min.value).toBe('30');
+		expect(within(dialog).getByRole('alert').textContent).toBe('「口號段加起來最少（秒）」退回原本的值：請打數字');
+	});
+
+	it('整支流程最多打 99999.5：被擋、說上限（U133）', async () => {
+		const page = editorPage(teamFlow());
+		render(Page, page.props);
+		const dialog = await openSettings();
+		const total = within(dialog).getByLabelText('整支流程最多（秒）') as HTMLInputElement;
+		await fireEvent.change(total, { target: { value: '99999.5' } });
+		expect(total.value).toBe('180');
+		expect(within(dialog).getByRole('alert').textContent).toContain('「整支流程最多」不能超過 600 秒');
+		expect(page.session.flow!.timeRules.maxTotalSec).toBe(180);
+	});
+
+	it('秒數打全形「２００」、再打一樣的「 ２００．０」：收下，欄位改成顯示 200（第 139 條）', async () => {
+		const page = editorPage(teamFlow());
+		render(Page, page.props);
+		const dialog = await openSettings();
+		const total = within(dialog).getByLabelText('整支流程最多（秒）') as HTMLInputElement;
+		await fireEvent.change(total, { target: { value: '２００' } });
+		expect(page.session.flow!.timeRules.maxTotalSec).toBe(200);
+		expect(total.value).toBe('200');
+		await fireEvent.change(total, { target: { value: ' ２００．０' } });
+		expect(total.value).toBe('200');
+	});
+
 	it('互相矛盾被擋：口號段最少不能比整支流程最多還多', async () => {
 		render(Page, editorPage(teamFlow()).props);
 		const dialog = await openSettings();

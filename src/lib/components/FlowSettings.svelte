@@ -10,6 +10,7 @@
 		memberMarkers,
 		MAX_STRIPS,
 		MIN_STRIPS,
+		readNumber,
 		type FieldLayout,
 		type Flow,
 		type MarkerStyle,
@@ -110,11 +111,18 @@
 		ask.send({ name: 'updateTimeRules', args: [patch] });
 	}
 
-	/** 一個秒數；被擋就把那一格還原成實際的值，原因記在那一格（空白、看不懂是 NaN，交給流程核心擋）。 */
+	/**
+	 * 一個秒數：打的字先由核心讀（全形當半形；空白、不是數字各有原因），範圍交給流程核心擋。
+	 * 被擋就把那一格還原成實際的值，原因記在那一格；收下了欄位改顯示正規的數字。
+	 */
 	function secondsField(key: (typeof fields)[number][0], label: string) {
 		return commitField(ask, label, {
-			send: (text) => ({ name: 'updateTimeRules', args: [{ [key]: parseFloat(text) }] }),
-			actual: () => String(flow.timeRules[key])
+			send: (text) => {
+				const read = readNumber(text, {});
+				return read.kind === 'blocked' ? { blocked: read } : { name: 'updateTimeRules', args: [{ [key]: read.value }] };
+			},
+			actual: () => String(flow.timeRules[key]),
+			normalize: true
 		});
 	}
 
@@ -227,8 +235,8 @@
 				<label class="num">
 					{label}
 					<input
-						type="number"
-						min="1"
+						type="text"
+						inputmode="decimal"
 						data-autofocus={focus === key || undefined}
 						value={flow.timeRules[key]}
 						{...invalid(ask.fieldErrors[label], `${uid}-${key}-error`)}
@@ -407,9 +415,16 @@
 	.role-list .error {
 		flex-basis: 100%;
 	}
+	/* 名字框佔滿那一排剩下的寬度：8 個字放得下（U91） */
 	.role-list input,
 	.add-role input {
-		width: 9em;
+		flex: 1;
+		min-width: 9em;
+	}
+	/* 字數只在名字框有焦點時看得到，但一直佔著位置：離開名字框時垃圾桶不跳，點下去不會點空（B41） */
+	.role-list :global(.char-count[hidden]) {
+		display: inline;
+		visibility: hidden;
 	}
 	.num {
 		display: flex;
@@ -420,7 +435,8 @@
 	.rules.off .num {
 		opacity: 0.5;
 	}
-	input[type='number'] {
+	input[type='number'],
+	.num input {
 		width: 6em;
 		text-align: right;
 		font-variant-numeric: tabular-nums;
