@@ -872,13 +872,21 @@
 
 	const ARROWS: Record<string, Position> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
-	/** 方向鍵移 ids 這幾個人 1/4 格（big：一格）：照 anchor 吸附後的位移一起移，跟拖人一樣改播放頭這一拍的站位。 */
+	/**
+	 * 方向鍵移 ids 這幾個人 1/4 格（big：一格）：照 anchor 吸附後的位移一起移，跟拖人一樣改播放頭這一拍的站位。
+	 * 播放中跟拖人一樣先暫停、播放頭停到整拍，從那一拍的位置算起。
+	 */
 	function nudgeBy(ids: string[], anchor: string, dir: Position, big: boolean) {
+		let from = positions;
+		if (playback?.playing) {
+			playback.pauseOnBeat();
+			from = { ...positions, ...positionsAt(session!.flow!, playback.sec) };
+		}
 		const step = big ? CELL_M : CELL_M / 4;
-		const o = positions[anchor];
+		const o = from[anchor];
 		const to = snapPosition(field, [o[0] + dir[0] * step, o[1] + dir[1] * step], zoom);
 		const [dx, dy] = [to[0] - o[0], to[1] - o[1]];
-		nudge(Object.fromEntries(ids.map((i) => [i, [positions[i][0] + dx, positions[i][1] + dy] as Position])));
+		nudge(Object.fromEntries(ids.map((i) => [i, [from[i][0] + dx, from[i][1] + dy] as Position])));
 	}
 
 	/**
