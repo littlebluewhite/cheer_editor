@@ -58,6 +58,16 @@ describe('管理使用者：伺服器回錯不寫「連不上伺服器」', () =
 		expect(within(dialog).getByRole('alert').textContent).toBe('伺服器不收（400）：填的資料不對，請檢查後再試。');
 	});
 
+	it('其他 4xx（404：這個人已經不在了）：不怪填的資料，也不說連不上', async () => {
+		const fake = await usersPage();
+		fake.server.sendReset = httpServer().sendReset;
+		stubFetch(status(404));
+		const row = screen.getAllByRole('row').find((r) => within(r).queryByText('王教練'))!;
+		await fireEvent.click(within(row).getByRole('button', { name: '寄重設密碼信' }));
+		await flush();
+		expect(screen.getByRole('alert').textContent).toBe('伺服器沒辦法做這件事（404）：可能已經被刪掉、被別人改過，或你沒有權限。請重新整理再試。');
+	});
+
 	it('403（不再是管理員）：說伺服器拒絕了、沒有權限', async () => {
 		const fake = await usersPage();
 		fake.server.sendReset = httpServer().sendReset;
@@ -138,6 +148,16 @@ describe('401：帳號被停用、在別的地方登出', () => {
 		expect(screen.queryByRole('button', { name: /王教練/ })).toBeNull();
 		expect(screen.getByText(signedOut)).toBeTruthy();
 		expect(screen.queryByText(/連不上伺服器/)).toBeNull();
+	});
+
+	it('在首頁點我的流程、打開時回 401（這台沒有離線副本）：回到沒登入的首頁說原因', async () => {
+		const summary = { id: 'c1', name: '全國賽', updatedAt: new Date(2026, 10, 7).toISOString() };
+		await home((path) => (path === '/api/flows' ? json({ mine: [summary], shared: [], deleted: [] }) : new Response(null, { status: 401 })));
+		await fireEvent.click(screen.getByRole('button', { name: /^全國賽/ }));
+		await flush();
+		await flush();
+		expect(screen.getByRole('link', { name: '登入' })).toBeTruthy();
+		expect(screen.getByText(signedOut)).toBeTruthy();
 	});
 
 	it('新建雲端流程回 401：不寫「連不上伺服器」，回到沒登入的首頁說原因', async () => {

@@ -431,7 +431,10 @@ export class FlowFile {
 		} catch (e) {
 			copy = (await store.copies()).find((c) => c.flowId === id) ?? null;
 			if (!copy) {
-				if (!refresh && still()) this.#openError = cloudFailText(e, m.file_cloud_open_unreachable());
+				if (refresh || !still()) return;
+				// 伺服器說我沒登入了（帳號被停用、在別的地方登出）：回到沒登入的首頁說原因（#435）
+				if (signedOutError(e)) return void this.#editor.home.signedOut();
+				this.#openError = cloudFailText(e, m.file_cloud_open_unreachable());
 				return;
 			}
 		}

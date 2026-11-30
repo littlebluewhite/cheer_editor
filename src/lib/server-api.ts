@@ -149,14 +149,16 @@ export const signedOutError = (e: unknown): boolean => e instanceof CloudError &
 
 /**
  * 雲端出錯時給使用者看的一句（#435）：連不上（還有不是 CloudError 的）寫 unreachable（各處自己的「連不上伺服器，…」）；
- * 伺服器回錯寫狀態碼、伺服器說的話；被拒絕照 401、403、410 說。
+ * 伺服器回錯寫狀態碼（400、422 說填的資料不對，其他 4xx 不怪使用者）、伺服器說的話；被拒絕照 401、403、410 說。
  */
 export function cloudFailText(e: unknown, unreachable: string): string {
 	if (!(e instanceof CloudError) || e.kind === 'network') return unreachable;
 	const status = e.status ?? 0;
 	let text: string;
 	if (e.kind === 'refused') text = status === 401 ? m.cloud_signed_out() : status === 410 ? m.cloud_gone() : m.cloud_forbidden({ status });
-	else text = status >= 500 ? m.cloud_server_error({ status }) : m.cloud_bad_request({ status });
+	// 「填的資料不對」只有 400、422 才是；其他 4xx（404 沒有這支或沒權限、409 已經傳過）不怪使用者填的
+	else if (status >= 500) text = m.cloud_server_error({ status });
+	else text = status === 400 || status === 422 ? m.cloud_bad_request({ status }) : m.cloud_request_failed({ status });
 	return e.detail ? m.cloud_server_said({ text, detail: e.detail }) : text;
 }
 
