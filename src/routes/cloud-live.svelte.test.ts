@@ -211,6 +211,24 @@ describe('誰開著', () => {
 		expect(faces().map((f) => f.querySelector('span')!.textContent)).toEqual(['王', '王']);
 	});
 
+	it('不一樣的字不挑空白（Amy Lin／Amy 寫 L、A，不是空的頭像）', async () => {
+		const amyLin = { email: 'amylin@example.com', name: 'Amy Lin', isAdmin: false, password: pw };
+		const amy = { email: 'amy@example.com', name: 'Amy', isAdmin: false, password: pw };
+		const fake = fakeServer({
+			users: [lin, amyLin, amy],
+			signedIn: lin.email,
+			flows: [{ id: 'c1', owner: lin.email, flow: libSample(), updatedAt: new Date(2026, 10, 7).toISOString(), people: { [amyLin.email]: 'editor', [amy.email]: 'editor' } }]
+		});
+		render(Page, editorPage(null, { server: fake.server }).props);
+		await flush();
+		await fireEvent.click(screen.getByRole('button', { name: /^測試/ }));
+		await flush();
+		fake.joinAs('c1', amyLin.email, true);
+		fake.joinAs('c1', amy.email, true);
+		await flush();
+		expect(faces().map((f) => f.querySelector('span')!.textContent)).toEqual(['L', 'A']);
+	});
+
 	it('手機選單的誰開著也分得出名字第一個字一樣的人（#437 U151）', async () => {
 		vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === NARROW_SCREEN }));
 		try {
