@@ -12,7 +12,7 @@ import { recordsLoss, recordsLossText } from './records';
 import { cueFalloutWhy } from './settle';
 import { recordCount } from './success-rate';
 import { RECORDS_UNDOABLE_WHY, answered, blocked, needsConfirm, ok, readOr, type CommandResult, type ConfirmOption, type ReadResult } from './result';
-import { atWhy, fromWhy, labelWhy, lengthWhy, parseNumber, segmentSpans, totalSeconds, units } from './time';
+import { HALF_BEATS_PER_EIGHT, atWhy, eightsWhy, fromWhy, labelWhy, lengthWhy, parseNumber, segmentSpans, totalSeconds, units } from './time';
 import type { Said, Why } from './why';
 
 export interface MusicSegment {
@@ -284,8 +284,8 @@ export function updateSegment(
 		const what: Why = { code: !drops ? 'segment_shrink_trim' : trimmed.length ? 'segment_shrink_both' : 'segment_shrink_drop' };
 		return needsConfirm(
 			lost
-				? { code: 'segment_shrink_records', segment, what, lost, undoable: RECORDS_UNDOABLE_WHY }
-				: { code: 'segment_shrink', segment, what },
+				? { code: 'segment_shrink_records', segment, length: newLengthWhy(next), what, lost, undoable: RECORDS_UNDOABLE_WHY }
+				: { code: 'segment_shrink', segment, length: newLengthWhy(next), what },
 			[
 				...trimItems,
 				...droppedActions.map((a): Why => ({ code: 'segment_drop_action', action: actionWhy(a), from: fromWhy(old, a.start) })),
@@ -296,6 +296,20 @@ export function updateSegment(
 		);
 	}
 	return ok(withoutUnusedAudio(result));
+}
+
+/** 段縮短成多長，寫在確認框（U90）：音樂段「1 個八拍又 2 拍（4.0 秒）」，口號段只寫「4.0 秒」。 */
+function newLengthWhy(segment: Segment): Why {
+	const sec: Why = { code: 'time_seconds', n: (segment.kind === 'music' ? (segment.halfBeats * 30) / segment.bpm : segment.tenths / 10).toFixed(1) };
+	if (segment.kind === 'chant') return sec;
+	const eights = Math.floor(segment.halfBeats / HALF_BEATS_PER_EIGHT);
+	const rest = segment.halfBeats - eights * HALF_BEATS_PER_EIGHT;
+	const length: Why = !rest
+		? eightsWhy(eights)
+		: !eights
+			? lengthWhy(segment, rest)
+			: { code: 'segment_length_eights_rest', eights: eightsWhy(eights), rest: lengthWhy(segment, rest) };
+	return { code: 'segment_new_length', length, sec };
 }
 
 /**

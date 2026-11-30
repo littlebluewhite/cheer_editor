@@ -99,6 +99,25 @@ describe('段設定的長度', () => {
 		expect(field(dialog, '八拍數').value).toBe('4');
 		expect(field(dialog, '最後一個八拍有幾拍').value).toBe('8');
 	});
+
+	it('照音樂長度算要縮短：確認框寫會縮成多長（U90）', async () => {
+		// 4 個八拍的段、3-1 有小A 的騰翻；音樂 4 秒（150 BPM 是 10 拍）：縮成 1 個八拍又 2 拍，騰翻放不下
+		const flow = flowOf(
+			addAction(flowOf(loadSegmentAudio(libSample(), 's1', '歌.mp3')), {
+				segmentId: 's1',
+				category: 'tumbling',
+				name: '',
+				start: 32,
+				length: 8,
+				note: '',
+				members: [{ memberId: 'm2', role: null }]
+			})
+		);
+		await open(flow, 4, true);
+		const dialog = await settings('音樂 1');
+		await fireEvent.click(dialog.getByRole('button', { name: '照音樂長度算' }));
+		expect(dialog.getByRole('alertdialog').querySelector('p')!.textContent).toBe('音樂 1 縮短成 1 個八拍又 2 拍（4.0 秒）後，放不進段裡的刪掉');
+	});
 });
 
 describe('段設定的波形', () => {
@@ -267,7 +286,7 @@ describe('段設定的拿掉音樂、重算八拍數、測速範圍（#230）', 
 		await fireEvent.click(dialog.getByRole('button', { name: '照音樂長度重算八拍數' }));
 		// 3 秒 × 120 ÷ 60 = 6 拍：Lib 裁短到 1-6，下法刪掉、紀錄不見
 		const confirm = within(screen.getByRole('alertdialog'));
-		expect(confirm.getByText(/縮短後/).textContent).toContain('會一起清掉 1 次紀錄（清掉的紀錄按「復原」會回來）');
+		expect(confirm.getByText(/縮短成/).textContent).toContain('會一起清掉 1 次紀錄（清掉的紀錄按「復原」會回來）');
 		expect(confirm.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
 			'裁短：動作「技巧·Lib」（1-1 起）8 拍 → 6 拍，會刪掉 1 個環節（清掉 1 次的記號）'
 		]);

@@ -83,8 +83,8 @@ describe('段變短的確認清單', () => {
 		// 6 拍 = 12 個半拍：Lib 裁短到 1-6，下法刪掉；站位 2（1-8）在段外
 		await fireEvent.change(settings.getByLabelText('最後一個八拍有幾拍'), { target: { value: '6' } });
 		const confirm = screen.getByRole('alertdialog');
-		expect(within(confirm).getByText(/縮短後/).textContent).toBe(
-			'音樂 1 縮短後，超出段尾的動作裁短到段尾，放不進段裡的刪掉，會一起清掉 1 次紀錄（清掉的紀錄按「復原」會回來）'
+		expect(within(confirm).getByText(/縮短成/).textContent).toBe(
+			'音樂 1 縮短成 6 拍（2.4 秒）後，超出段尾的動作裁短到段尾，放不進段裡的刪掉，會一起清掉 1 次紀錄（清掉的紀錄按「復原」會回來）'
 		);
 		expect(within(confirm).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
 			'裁短：動作「技巧·Lib」（1-1 起）8 拍 → 6 拍，會刪掉 1 個環節（清掉 1 次的記號）',
@@ -107,7 +107,7 @@ describe('段變短的確認清單', () => {
 		const settings = within(screen.getByRole('dialog', { name: '音樂 1 設定' }));
 		await fireEvent.change(settings.getByLabelText('最後一個八拍有幾拍'), { target: { value: '6' } });
 		const confirm = screen.getByRole('alertdialog');
-		expect(within(confirm).getByText(/縮短後/).textContent).toBe('音樂 1 縮短後，超出段尾的動作裁短到段尾');
+		expect(within(confirm).getByText(/縮短成/).textContent).toBe('音樂 1 縮短成 6 拍（2.4 秒）後，超出段尾的動作裁短到段尾');
 		expect(within(confirm).queryByRole('button', { name: '確定刪除' })).toBeNull();
 		await fireEvent.click(within(confirm).getByRole('button', { name: '確定裁短' }));
 		expect(session.flow!.actions[0].length).toBe(12);
