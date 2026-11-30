@@ -91,7 +91,7 @@ describe('雲端流程的復原、重做', () => {
 		expect(status()).toBe('王教練剛改了同一個地方，你的「改流程名字」沒改成');
 
 		await press('復原');
-		expect(status()).toBe('已復原：加第 2 段');
+		expect(status()).toBe('已復原：加口號 1');
 		expect(s.state.flows[0].flow.segments).toHaveLength(1);
 		expect(s.page.session.canUndo).toBe(false);
 	});

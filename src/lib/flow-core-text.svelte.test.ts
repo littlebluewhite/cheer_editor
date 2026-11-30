@@ -81,7 +81,7 @@ describe('流程核心給畫面的字（英文）', () => {
 		const flow = sample();
 		expect(whyText(changeLabel(flow, flowOf(insertFormation(flow, 8))))).toBe('Insert formation 3');
 		expect(whyText(changeLabel(flow, flowOf(deleteMember(flow, 'm2', { confirmed: true }))))).toBe('Delete athlete Bob');
-		expect(whyText(changeLabel(flow, flowOf(addSegment(flow, 'chant'))))).toBe('Add segment 2');
+		expect(whyText(changeLabel(flow, flowOf(addSegment(flow, 'chant'))))).toBe('Add Cheer 1');
 	});
 
 	it('打不開流程檔的原因', () => {

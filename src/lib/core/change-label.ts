@@ -5,6 +5,7 @@
 import { actionWhy } from './action-types';
 import type { Flow } from './flow';
 import type { Segment } from './segment';
+import { labelWhy, segmentSpans } from './time';
 import type { Why } from './why';
 
 interface Item {
@@ -23,19 +24,24 @@ function diff<T extends Item>(before: T[], after: T[]) {
 	return { added, removed, changed, reordered };
 }
 
-/** 改了第 n 段的哪一樣（音樂、BPM、第一拍、八拍數、秒數），好幾樣一起改寫最前面那樣（N62）。 */
-function segmentLabel(was: Segment, now: Segment, n: number): Why {
+/** 段名（音樂 1、口號 3）：畫面上段列寫的，照 flow 那時候的順序數（U39，不寫「第 N 段」）。 */
+function nameOf(flow: Flow, segment: Segment): Why {
+	return labelWhy(segmentSpans(flow).find((s) => s.segment.id === segment.id)!);
+}
+
+/** 改了那一段（段名 segment）的哪一樣（音樂、BPM、第一拍、八拍數、秒數），好幾樣一起改寫最前面那樣（N62）。 */
+function segmentLabel(was: Segment, now: Segment, segment: Why): Why {
 	if (was.kind === 'music' && now.kind === 'music') {
 		if (was.audioId !== now.audioId) {
-			if (was.audioId === null) return { code: 'change_label_load_audio', n };
-			return { code: now.audioId === null ? 'change_label_remove_audio' : 'change_label_replace_audio', n };
+			if (was.audioId === null) return { code: 'change_label_load_audio', segment };
+			return { code: now.audioId === null ? 'change_label_remove_audio' : 'change_label_replace_audio', segment };
 		}
-		if (was.bpm !== now.bpm) return { code: 'change_label_bpm', n };
-		if (was.firstBeatSec !== now.firstBeatSec) return { code: 'change_label_first_beat', n };
-		if (was.halfBeats !== now.halfBeats) return { code: 'change_label_eights', n };
+		if (was.bpm !== now.bpm) return { code: 'change_label_bpm', segment };
+		if (was.firstBeatSec !== now.firstBeatSec) return { code: 'change_label_first_beat', segment };
+		if (was.halfBeats !== now.halfBeats) return { code: 'change_label_eights', segment };
 	}
-	if (was.kind === 'chant' && now.kind === 'chant' && was.tenths !== now.tenths) return { code: 'change_label_seconds', n };
-	return { code: 'change_label_segment', n };
+	if (was.kind === 'chant' && now.kind === 'chant' && was.tenths !== now.tenths) return { code: 'change_label_seconds', segment };
+	return { code: 'change_label_segment', segment };
 }
 
 /** 這一步改了什麼（代號，畫面照語言寫）；看不出來（例：只換了內部的東西）就是「修改」。 */
@@ -51,15 +57,26 @@ export function changeLabel(before: Flow, after: Flow): Why {
 	}
 	if (before.segments !== after.segments) {
 		const d = diff(before.segments, after.segments);
+		// 段名照教練按的時候看到的：刪、切、換順序用改之前的，加、改用改之後的（段名照順序數，改了會換）
 		if (d.added.length) {
 			const at = after.segments.indexOf(d.added[0]);
 			// 切成兩段：新的一段接在剛變短的那一段後面
-			if (d.added.length === 1 && at > 0 && after.segments[at - 1] === d.changed) return { code: 'change_label_split_segment', n: at };
-			return { code: 'change_label_add_segment', n: at + 1 };
+			if (d.added.length === 1 && at > 0 && after.segments[at - 1] === d.changed) {
+				return { code: 'change_label_split_segment', segment: nameOf(before, d.changed) };
+			}
+			return { code: 'change_label_add_segment', segment: nameOf(after, d.added[0]) };
 		}
-		if (d.removed.length) return { code: 'change_label_delete_segment', n: before.segments.indexOf(d.removed[0]) + 1 };
-		if (d.reordered) return { code: 'change_label_order_segments' };
-		if (d.changed) return segmentLabel(before.segments.find((s) => s.id === d.changed!.id)!, d.changed, after.segments.indexOf(d.changed) + 1);
+		if (d.removed.length) return { code: 'change_label_delete_segment', segment: nameOf(before, d.removed[0]) };
+		if (d.reordered) {
+			// 跟旁邊那段換位置（往前移、往後移）：寫誰移到誰前面
+			const i = after.segments.findIndex((s, k) => s.id !== before.segments[k]?.id);
+			const [moved, other] = [after.segments[i], after.segments[i + 1]];
+			const swapped = before.segments[i]?.id === other?.id && before.segments[i + 1]?.id === moved.id;
+			const same = after.segments.every((s, k) => k === i || k === i + 1 || s.id === before.segments[k]?.id);
+			if (swapped && same) return { code: 'change_label_move_segment', segment: nameOf(before, moved), other: nameOf(before, other) };
+			return { code: 'change_label_order_segments' };
+		}
+		if (d.changed) return segmentLabel(before.segments.find((s) => s.id === d.changed!.id)!, d.changed, nameOf(after, d.changed));
 	}
 	if (before.customRoles !== after.customRoles) {
 		const d = diff(before.customRoles, after.customRoles);

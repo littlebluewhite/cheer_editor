@@ -129,15 +129,43 @@ describe('從播放頭切段（#167）', () => {
 		expect(screen.getByRole('button', { name: /^音樂 2/ })).toBeTruthy();
 	});
 
-	it('切好了：對話框裡寫「已把第 1 段切成兩段」（提示泡泡被對話框蓋住）；復原了就不寫（N21）', async () => {
+	it('切好了：對話框裡寫「已把音樂 1 切成兩段」（提示泡泡被對話框蓋住，用段名，U39）；復原了就不寫（N21）', async () => {
 		const { editor, session } = await open(oneMusic(), 30);
 		editor.playback.seek(13.6);
 		const dialog = await settings('音樂 1');
 		await fireEvent.click(dialog.getByRole('button', { name: '從播放頭這個八拍切成兩段' }));
-		expect(dialog.getByRole('status').textContent).toBe('已把第 1 段切成兩段；要回原狀請按復原');
+		expect(dialog.getByRole('status').textContent).toBe('已把音樂 1 切成兩段；要回原狀請按復原');
 		session.undo();
 		await tick();
 		expect(dialog.queryByRole('status')).toBeNull();
+	});
+});
+
+describe('刪段、排段的提示用段名（U39）', () => {
+	/** 音樂 1、口號 1、口號 2（第 3 段） */
+	const three = () => flowOf(addSegment(flowOf(addSegment(libSample(), 'chant')), 'chant'));
+
+	it('刪口號 2：提示寫「已刪口號 2」，復原寫「已復原：刪口號 2」', async () => {
+		const { session } = await open(three(), 30);
+		const dialog = await settings('口號 2');
+		await fireEvent.click(dialog.getByRole('button', { name: '刪除這一段' }));
+		expect(session.notice).toBe('已刪口號 2');
+		session.undo();
+		expect(session.notice).toBe('已復原：刪口號 2');
+	});
+
+	it('口號 1 往前移：提示寫「已把口號 1 移到音樂 1 前面」', async () => {
+		const { session } = await open(three(), 30);
+		const dialog = await settings('口號 1');
+		await fireEvent.click(dialog.getByRole('button', { name: '往前移' }));
+		expect(session.notice).toBe('已把口號 1 移到音樂 1 前面');
+	});
+
+	it('改口號 2 的秒數：提示寫段名', async () => {
+		const { session } = await open(three(), 30);
+		const dialog = await settings('口號 2');
+		await fireEvent.change(field(dialog, '長度（秒）'), { target: { value: '12' } });
+		expect(session.notice).toBe('已改口號 2 的秒數');
 	});
 });
 

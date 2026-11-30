@@ -51,13 +51,13 @@ describe('這一步改了什麼', () => {
 
 	it('段、自訂任務角色、流程名字', () => {
 		const chant = { ...flow, segments: [...flow.segments, { id: 's2', kind: 'chant' as const, tenths: 100 }] };
-		expect(zh(changeLabel(flow, chant))).toBe('加第 2 段');
-		expect(zh(changeLabel(chant, flow))).toBe('刪第 2 段');
+		expect(zh(changeLabel(flow, chant))).toBe('加口號 1');
+		expect(zh(changeLabel(chant, flow))).toBe('刪口號 1');
 		expect(zh(changeLabel(flow, flowOf(addCustomRole(flow, { name: '提手', meaning: '' }))))).toBe('加任務角色「提手」');
 		expect(zh(changeLabel(flow, flowOf(renameFlow(flow, '決賽'))))).toBe('改流程名字');
 	});
 
-	describe('改段：寫改了哪一樣，不只寫「改第 N 段」（N62）', () => {
+	describe('改段：寫改了哪一樣，不只寫「改音樂 1」（N62）；用段名，不寫「第 N 段」（U39）', () => {
 		const music = flow.segments[0];
 		const chant = { id: 's2', kind: 'chant' as const, tenths: 100 };
 		const both = { ...flow, segments: [music, chant] };
@@ -72,25 +72,30 @@ describe('這一步改了什麼', () => {
 		it.each(fields)('改了 %s（段的 index %i）不是泛稱', (key, i) => {
 			expect(another).toHaveProperty(key);
 			const after = { ...both, segments: both.segments.with(i, { ...both.segments[i], [key]: another[key] }) };
-			expect(zh(changeLabel(both, after))).not.toBe(`改第 ${i + 1} 段`);
-			expect(zh(changeLabel(both, after))).toContain(`第 ${i + 1} 段`);
+			const name = i === 0 ? '音樂 1' : '口號 1';
+			expect(zh(changeLabel(both, after))).not.toBe(`改${name}`);
+			expect(zh(changeLabel(both, after))).toContain(name);
 		});
 
 		it('音樂：載入、換、拿掉；BPM、第一拍、八拍數、秒數', () => {
 			const withAudio = (f: Flow, audioId: string | null) => ({ ...f, segments: [{ ...music, audioId }, chant] });
-			expect(zh(changeLabel(withAudio(both, null), withAudio(both, 'a1')))).toBe('載入第 1 段的音樂');
-			expect(zh(changeLabel(withAudio(both, 'a1'), withAudio(both, 'a2')))).toBe('換第 1 段的音樂');
-			expect(zh(changeLabel(withAudio(both, 'a1'), withAudio(both, null)))).toBe('拿掉第 1 段的音樂');
+			expect(zh(changeLabel(withAudio(both, null), withAudio(both, 'a1')))).toBe('載入音樂 1 的音樂');
+			expect(zh(changeLabel(withAudio(both, 'a1'), withAudio(both, 'a2')))).toBe('換音樂 1 的音樂');
+			expect(zh(changeLabel(withAudio(both, 'a1'), withAudio(both, null)))).toBe('拿掉音樂 1 的音樂');
 			const one = (patch: object) => ({ ...both, segments: [{ ...music, ...patch }, chant] });
-			expect(zh(changeLabel(both, one({ bpm: 99 })))).toBe('改第 1 段的 BPM');
-			expect(zh(changeLabel(both, one({ firstBeatSec: 7 })))).toBe('改第 1 段的第一拍');
-			expect(zh(changeLabel(both, one({ halfBeats: 8 })))).toBe('改第 1 段的八拍數');
-			expect(zh(changeLabel(both, { ...both, segments: [music, { ...chant, tenths: 50 }] }))).toBe('改第 2 段的秒數');
+			expect(zh(changeLabel(both, one({ bpm: 99 })))).toBe('改音樂 1 的 BPM');
+			expect(zh(changeLabel(both, one({ firstBeatSec: 7 })))).toBe('改音樂 1 的第一拍');
+			expect(zh(changeLabel(both, one({ halfBeats: 8 })))).toBe('改音樂 1 的八拍數');
+			expect(zh(changeLabel(both, { ...both, segments: [music, { ...chant, tenths: 50 }] }))).toBe('改口號 1 的秒數');
 		});
 
-		it('切成兩段：寫切了哪一段，不寫「加第 2 段」', () => {
+		it('跟旁邊那段換位置：寫誰移到誰前面（照換之前的段名）', () => {
+			expect(zh(changeLabel(both, { ...both, segments: [chant, music] }))).toBe('把口號 1 移到音樂 1 前面');
+		});
+
+		it('切成兩段：寫切了哪一段，不寫「加音樂 2」', () => {
 			const cut = flowOf(splitSegment(flow, 's1', toSeconds(flow, { segmentId: 's1', at: 16 })));
-			expect(zh(changeLabel(flow, cut))).toBe('把第 1 段切成兩段');
+			expect(zh(changeLabel(flow, cut))).toBe('把音樂 1 切成兩段');
 		});
 	});
 });
