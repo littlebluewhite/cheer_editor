@@ -1,12 +1,13 @@
-// 頁面：首頁列出最近的流程（有草稿的那幾支，點了打開、丟掉先問），欄位裡打了字還沒送出時關分頁先問、顯示「未存」、也進草稿。
+// 頁面：首頁列出最近的流程（有草稿的那幾支，點了打開、丟掉先問），欄位裡打了字還沒送出時關分頁先問（不顯示「未存」、不進草稿）。
+// 「未存」只看流程內容跟最後一次存檔或建立時一不一樣（#406）。
 // 草稿的規則（停手 1 秒存、存檔後清掉、兩個分頁…）在 src/lib/flow-file.test.ts。IndexedDB 換成記憶體裡的假草稿庫。
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { unzipSync } from 'fflate';
 import { describe, expect, it, vi } from 'vitest';
-import { addSegment, createFlow, readFlowFile, writeFlowFile } from '#lib/core';
+import { addSegment, createFlow, readFlowFile, renameFlow, writeFlowFile } from '#lib/core';
 import type { DraftMusic, DraftStore } from '#lib/file/draft.js';
 import type { OpenTabChannel } from '#lib/tab-channel.js';
-import { audioFlow, editorPage, fakeDraftStore, fakeTabs, flush, openFile, testEditor } from '#lib/test-fakes.js';
+import { audioFlow, editorPage, fakeDraftStore, fakeTabs, flush, fromMenu, openFile, testEditor } from '#lib/test-fakes.js';
 import { flowOf, libSample } from '#lib/test-flows.js';
 import { hasUnsavedChanges } from '#lib/unsaved.js';
 import Page from './+page.svelte';
@@ -84,7 +85,9 @@ describe('首頁：最近的流程', () => {
 		closeOther();
 		expect((recent('全國賽') as HTMLButtonElement).disabled).toBe(false);
 		await fireEvent.click(recent('全國賽'));
-		await vi.waitFor(() => expect(screen.getByText('未存')).toBeTruthy());
+		// 打開了（剛建好沒改過，不算未存，#406）
+		await vi.waitFor(() => expect(screen.queryByLabelText('流程名字')).toBeNull());
+		expect(screen.queryByText('未存')).toBeNull();
 	});
 
 	it('按「丟掉」先問；按取消草稿還在，確定才丟掉', async () => {
@@ -333,10 +336,11 @@ describe('欄位裡打到一半的字（還沒離開欄位）', () => {
 		return r.kind === 'ok' ? r.flow.actions[0].name : null;
 	};
 
-	it('在動作名稱打字不離開：馬上顯示「未存」', async () => {
+	it('在動作名稱打字不離開：不顯示「未存」（流程沒變，B25）；離開欄位送出了才顯示', async () => {
 		await opened();
+		const name = await typeName('高 Lib');
 		expect(screen.queryByText('未存')).toBeNull();
-		await typeName('高 Lib');
+		await fireEvent.change(name);
 		expect(screen.getByText('未存')).toBeTruthy();
 	});
 
@@ -355,7 +359,6 @@ describe('欄位裡打到一半的字（還沒離開欄位）', () => {
 			expect(draftName(drafts.latest())).toBe('Lib');
 			expect(document.activeElement).toBe(name);
 			expect((name as HTMLInputElement).value).toBe('高 Lib');
-			expect(screen.getByText('未存')).toBeTruthy();
 		} finally {
 			vi.useRealTimers();
 		}
@@ -402,5 +405,175 @@ describe('欄位裡打到一半的字（還沒離開欄位）', () => {
 		document.dispatchEvent(new Event('visibilitychange'));
 		await flush();
 		expect(session.flow!.actions[0].name).toBe('Lib');
+	});
+});
+
+describe('「未存」只看流程內容（#406）', () => {
+	it('在加隊員的名字框打字、還沒按加隊員：不顯示「未存」（B25）', async () => {
+		render(Page, editorPage(libSample(), { draftStore: fakeDraftStore().store }).props);
+		await flush();
+		await fireEvent.click(screen.getByRole('tab', { name: /^隊員/ }));
+		const name = screen.getByLabelText(/^名字/);
+		name.focus();
+		await fireEvent.input(name, { target: { value: 'x' } });
+		expect(screen.queryByText('未存')).toBeNull();
+	});
+
+	it('按「刪除這一段」還沒確認：不顯示「未存」（B26）；確認刪了才顯示', async () => {
+		render(Page, editorPage(libSample(), { draftStore: fakeDraftStore().store }).props);
+		await flush();
+		await fireEvent.click(screen.getByRole('button', { name: /^音樂 1/ }));
+		await fireEvent.click(screen.getByRole('button', { name: '刪除這一段' }));
+		const confirm = screen.getByRole('alertdialog');
+		expect(screen.queryByText('未存')).toBeNull();
+		await fireEvent.click(within(confirm).getByRole('button', { name: /刪除/ }));
+		expect(screen.getByText('未存')).toBeTruthy();
+	});
+
+	it('改了又改回原樣（不是按復原）：不顯示「未存」', async () => {
+		const page = editorPage(libSample(), { draftStore: fakeDraftStore().store });
+		render(Page, page.props);
+		await flush();
+		const original = page.session.flow!;
+		page.session.change(flowOf(renameFlow(original, '縣賽')));
+		await flush();
+		expect(screen.getByText('未存')).toBeTruthy();
+		page.session.change(flowOf(renameFlow(page.session.flow!, original.name)));
+		await flush();
+		expect(screen.queryByText('未存')).toBeNull();
+	});
+
+	it.each([
+		['馬上', async () => {}],
+		['停手 1 秒存了草稿以後', () => new Promise((done) => setTimeout(done, 1100))]
+	])('新建後沒改，%s重新整理：首頁不寫「還沒存」，打開沒有「未存」，按新建不問就回新建流程（B11）', async (_, wait) => {
+		const drafts = fakeDraftStore();
+		const first = setup(drafts.store);
+		await flush();
+		await newFlow();
+		await wait();
+		window.dispatchEvent(new Event('pagehide'));
+		await flush();
+		first.unmount();
+		setup(drafts.store);
+		await flush();
+		expect(recent('全國賽').textContent).not.toContain('還沒存');
+		expect(screen.queryByText(/支還沒存/)).toBeNull();
+		await fireEvent.click(recent('全國賽'));
+		await flush();
+		expect(screen.getByText('全國賽')).toBeTruthy();
+		expect(screen.queryByText('未存')).toBeNull();
+		expect(document.body.textContent).not.toContain('已開啟');
+		await fromMenu('新建');
+		expect(screen.queryByRole('alertdialog')).toBeNull();
+		expect(screen.getByLabelText('流程名字')).toBeTruthy();
+	});
+
+	it('新建後改了一步再重新整理：照樣寫「還沒存」、打開有「未存」', async () => {
+		const drafts = fakeDraftStore();
+		const page = editorPage(null, { draftStore: drafts.store });
+		const first = render(Page, page.props);
+		await flush();
+		await newFlow();
+		page.session.change(flowOf(addSegment(page.session.flow!, 'chant')));
+		window.dispatchEvent(new Event('pagehide'));
+		await flush();
+		first.unmount();
+		setup(drafts.store);
+		await flush();
+		expect(recent('全國賽').textContent).toContain('還沒存');
+		await fireEvent.click(recent('全國賽'));
+		await flush();
+		expect(screen.getByText('未存')).toBeTruthy();
+	});
+});
+
+describe('只打開一支流程看看、沒改：「最後改」的時間和順序都不變（B27）', () => {
+	const song = new Uint8Array(4096).fill(7);
+	const OLD = new Date(2026, 10, 5, 14, 3);
+	const OTHER = new Date(2026, 10, 6, 9, 0);
+	type Drafts = ReturnType<typeof fakeDraftStore>;
+
+	/** 首頁最近的流程，由上到下每一列的字。 */
+	const order = () => [...screen.getByRole('list', { name: '最近的流程' }).querySelectorAll('li')].map((li) => li.textContent);
+
+	/** 另一支比較新的草稿（看順序用）。 */
+	const other = (drafts: Drafts) => drafts.all.set('n9', { bytes: writeFlowFile(newFlowOf('全國賽'), {}), savedAt: OTHER });
+
+	/** 把「練習用」的草稿（只有一份）時間改回 OLD：之前那次存的時間不算。 */
+	const backdate = (drafts: Drafts) => {
+		for (const [id, d] of drafts.all) if (id !== 'n9') d.savedAt = OLD;
+	};
+
+	/** 開了流程檔（change 就改一步）就關分頁，留下草稿。 */
+	async function leftFile(drafts: Drafts, bytes: Uint8Array, change: boolean) {
+		const page = editorPage(null, { draftStore: drafts.store });
+		const first = render(Page, page.props);
+		await flush();
+		await openFile(bytes);
+		if (change) page.session.change(flowOf(addSegment(page.session.flow!, 'chant')));
+		window.dispatchEvent(new Event('pagehide'));
+		await flush();
+		first.unmount();
+	}
+
+	const fromRecent = async () => {
+		await fireEvent.click(recent('練習用'));
+		await flush();
+	};
+
+	it.each<[string, (drafts: Drafts) => Promise<void>, () => Promise<void>]>([
+		[
+			'改過沒存的草稿（沒有音樂）',
+			async (drafts) => void drafts.all.set('current', { bytes: writeFlowFile(audioFlow(), {}), savedAt: OLD }),
+			fromRecent
+		],
+		[
+			'改過沒存的草稿（音樂另外存）',
+			async (drafts) =>
+				void drafts.all.set('current', { bytes: writeFlowFile(audioFlow(), {}), music: { 'audio/a1.mp3': song }, savedAt: OLD }),
+			fromRecent
+		],
+		['開過的流程檔（沒改過）', (drafts) => leftFile(drafts, writeFlowFile(audioFlow(), { a1: song }), false), fromRecent],
+		[
+			'新建後沒改過',
+			async (drafts) => {
+				const first = setup(drafts.store);
+				await flush();
+				await fireEvent.input(screen.getByLabelText('流程名字'), { target: { value: '練習用' } });
+				await fireEvent.click(screen.getByRole('button', { name: '建立' }));
+				await flush();
+				first.unmount();
+			},
+			fromRecent
+		],
+		[
+			'開檔時按「救回修改」',
+			(drafts) => leftFile(drafts, writeFlowFile(audioFlow(), { a1: song }), true),
+			async () => {
+				await openFile(writeFlowFile(audioFlow(), { a1: song }));
+				await fireEvent.click(await screen.findByRole('button', { name: '救回修改' }));
+				await flush();
+			}
+		]
+	])('%s：打開等 1 秒再重新整理，時間還是原本的、順序不變', async (_, before, open) => {
+		const drafts = fakeDraftStore();
+		await before(drafts);
+		backdate(drafts);
+		other(drafts);
+		const page = editorPage(null, { draftStore: drafts.store });
+		const shown = render(Page, page.props);
+		await flush();
+		expect(order()).toEqual([expect.stringContaining('全國賽'), expect.stringContaining('練習用')]);
+		await open();
+		expect(page.session.flow?.name).toBe('練習用');
+		await new Promise((done) => setTimeout(done, 1100));
+		window.dispatchEvent(new Event('pagehide'));
+		await flush();
+		shown.unmount();
+		setup(drafts.store);
+		await flush();
+		expect(order()).toEqual([expect.stringContaining('全國賽'), expect.stringContaining('練習用')]);
+		expect(recent('練習用').textContent).toContain('11/5 14:03');
 	});
 });
