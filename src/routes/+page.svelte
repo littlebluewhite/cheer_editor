@@ -395,6 +395,8 @@
 	let moreBtn = $state<HTMLButtonElement>();
 	/** 播放列上的書籤（電腦）：按 / 打開找書籤。 */
 	let bookmarkBar = $state<ReturnType<typeof Bookmarks>>();
+	/** 電腦的場地：選了好幾個人時方向鍵移這整組。 */
+	let fieldView = $state<ReturnType<typeof Field>>();
 
 	/** 點外面、按 Esc 就關；按 Esc 的話焦點回到「⋯」。 */
 	function closeMore(by: 'outside' | 'escape') {
@@ -680,16 +682,14 @@
 				flushSync();
 				if (lost && !lost.isConnected) next?.focus();
 			}
-		} else if (
-			(e.key === 'ArrowLeft' || e.key === 'ArrowRight') &&
-			!e.defaultPrevented &&
-			!e.ctrlKey &&
-			!e.metaKey &&
-			!e.altKey
-		) {
-			// 方向鍵移播放頭：一拍（Shift 一個八拍）。分界、選單、分頁自己用方向鍵時（已經 preventDefault）不算。
-			e.preventDefault();
-			playback.step(e.key === 'ArrowRight' ? 1 : -1, e.shiftKey);
+		} else if (e.key.startsWith('Arrow') && !e.defaultPrevented && !e.ctrlKey && !e.metaKey && !e.altKey) {
+			// 方向鍵：場上選了好幾個人時移這整組（B03-C）；不然 ← → 移播放頭一拍（Shift 一個八拍）。
+			// 分界、選單、分頁、用 Tab 停到的人自己用方向鍵時（已經 preventDefault）不算。
+			if (fieldView?.nudgeSelection(e.key, e.shiftKey)) e.preventDefault();
+			else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+				e.preventDefault();
+				playback.step(e.key === 'ArrowRight' ? 1 : -1, e.shiftKey);
+			}
 		} else if (e.key === 'Escape') {
 			session.clearSelection();
 		} else if (/^[0-9]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -1252,6 +1252,7 @@
 					</div>
 				{/if}
 				<Field
+					bind:this={fieldView}
 					field={flow.field}
 					members={flow.members}
 					markers={memberMarkers(flow)}
