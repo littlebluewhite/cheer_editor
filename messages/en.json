@@ -1547,6 +1547,7 @@
 	"file_save_in_use": "The file is open in another program; close it or save under a different name",
 	"file_save_went_wrong": "Something went wrong while saving; press “Save” again",
 	"file_uploaded": "Uploaded to the cloud: the cloud routine is now open and you can share it. The draft on this device was discarded; the routine file in your folder wasn't touched.",
+	"file_uploaded_no_file": "Uploaded to the cloud: the cloud routine is now open and you can share it. The draft on this device was discarded.",
 	"file_upload_unreachable": "Couldn't reach the server, so nothing was uploaded to the cloud",
 	"file_upload_changed": "Uploaded to the cloud, but the routine changed during the upload: the draft on this device was kept, and the cloud routine doesn't have the latest changes (open it from “My routines” on the home page)",
 	"file_uploaded_not_opened": "Uploaded to the cloud, but the cloud routine couldn't be opened: open it from “My routines” on the home page",

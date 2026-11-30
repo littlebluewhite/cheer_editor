@@ -720,7 +720,7 @@ export class FlowFile {
 	/**
 	 * 本機流程「☁ 傳上雲端」（#259，登入時）：搬過去。有音樂檔超過 60 MB 先擋（跳框，tooBig）；
 	 * 送流程（帶紀錄），伺服器檢查整支流程、建一支新的雲端流程，再把音樂檔一個一個傳上去。
-	 * 傳好打開雲端那支、丟掉這台的草稿（資料夾裡的流程檔不動）。音樂沒傳上去就把建好的那支刪掉，還是本機流程。
+	 * 傳好打開雲端那支、丟掉這台的草稿（資料夾裡的流程檔不動；沒存過流程檔的不提流程檔，#436）。音樂沒傳上去就把建好的那支刪掉，還是本機流程。
 	 * 傳的時候又改了、換了流程：雲端那支留著，開著的不換、草稿不丟，說一聲（UPLOAD_CHANGED）。
 	 */
 	async upload() {
@@ -729,6 +729,7 @@ export class FlowFile {
 		adapters.pendingInput.flush();
 		const flow = session.flow;
 		const draftId = this.#draftId;
+		const hadFile = this.#onDisk;
 		const audio = music.bytes(flow);
 		const big = flow.audio.find((a) => (audio[a.id]?.length ?? 0) > MAX_CLOUD_AUDIO_BYTES);
 		if (big) return void (this.#tooBig = tooBig(flow, big.id, audio[big.id].length));
@@ -768,7 +769,7 @@ export class FlowFile {
 			return;
 		}
 		this.#clearDraft(draftId);
-		session.notice = m.file_uploaded();
+		session.notice = hadFile ? m.file_uploaded() : m.file_uploaded_no_file();
 	}
 
 	/** 傳上雲端時太大的音樂檔（跳框）；沒有是 null。 */
