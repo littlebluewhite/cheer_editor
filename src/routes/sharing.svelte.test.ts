@@ -84,6 +84,24 @@ describe('分享對話框：擁有者', () => {
 		expect(await add('chen@example.com')).toBe('陳教練的帳號被停用了，不能分享給他。');
 	});
 
+	it('加不進去之後換了 email：舊的紅字收掉、email 那一格不再標紅（U152）', async () => {
+		await signedIn(wang.email, [wangsFlow()]);
+		await openIt();
+		const dialog = await openShare();
+		const email = within(dialog).getByLabelText('Email');
+		await fireEvent.input(email, { target: { value: wang.email } });
+		await fireEvent.click(within(dialog).getByRole('button', { name: '加入' }));
+		await flush();
+		const alert = within(dialog).getByRole('alert');
+		expect(alert.textContent).toBe('這是你自己。');
+		expect(email.getAttribute('aria-invalid')).toBe('true');
+		expect(email.getAttribute('aria-errormessage')).toBe(alert.id);
+		// 瀏覽器自己要求 @ 時不會送出：打字就要收掉
+		await fireEvent.input(email, { target: { value: 'abc' } });
+		expect(within(dialog).queryByRole('alert')).toBeNull();
+		expect(email.getAttribute('aria-invalid')).toBeNull();
+	});
+
 	it('改權限；收回不用確認，提示「收回了{名字}的權限。」', async () => {
 		const s = await signedIn(wang.email, [wangsFlow({ [lin.email]: 'editor' })]);
 		await openIt();

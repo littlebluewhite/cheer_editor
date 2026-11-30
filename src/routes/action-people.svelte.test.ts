@@ -46,6 +46,28 @@ describe('選人區的提示', () => {
 		await fireEvent.click(screen.getByRole('button', { name: '這一拍沒在動作裡的人' }));
 		expect(screen.getByRole('status').textContent).toBe('這一拍每個人都在動作裡');
 	});
+
+	it('「這一拍每個人都在動作裡」：動作刪掉就收掉（B39）', async () => {
+		const page = editorPage(teamFlow());
+		render(Page, page.props);
+		await fireEvent.click(screen.getByRole('button', { name: '這一拍沒在動作裡的人' }));
+		expect(screen.getByText('這一拍每個人都在動作裡')).toBeTruthy();
+		page.session.removeAction('x1');
+		await tick();
+		expect(page.session.flow!.actions).toHaveLength(0);
+		expect(screen.queryByText('這一拍每個人都在動作裡')).toBeNull();
+	});
+
+	it('「這一拍每個人都在動作裡」：播放頭移走就收掉（B39）', async () => {
+		const page = editorPage(teamFlow());
+		render(Page, page.props);
+		await fireEvent.click(screen.getByRole('button', { name: '這一拍沒在動作裡的人' }));
+		expect(screen.getByText('這一拍每個人都在動作裡')).toBeTruthy();
+		const flow = page.session.flow!;
+		page.editor.playback.seek(actionSeconds(flow, flow.actions[0]).endSec + 1);
+		await tick();
+		expect(screen.queryByText('這一拍每個人都在動作裡')).toBeNull();
+	});
 });
 
 describe('撞到別的動作的人', () => {

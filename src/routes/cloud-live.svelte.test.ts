@@ -161,6 +161,91 @@ describe('誰開著', () => {
 		expect(screen.getByRole('list', { name: '誰開著' }).compareDocumentPosition(share)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 	});
 
+	it('名字第一個字一樣的人分得出來：寫第一個不一樣的字（教練3／4／5 寫 3、4、5），上方列、分享框都是（#437 U151）', async () => {
+		const coaches = [3, 4, 5].map((n) => ({ email: `coach${n}@example.com`, name: `教練${n}`, isAdmin: false, password: pw }));
+		const fake = fakeServer({
+			users: [lin, wang, chen, ...coaches],
+			signedIn: lin.email,
+			flows: [
+				{
+					id: 'c1',
+					owner: lin.email,
+					flow: libSample(),
+					updatedAt: new Date(2026, 10, 7).toISOString(),
+					people: { [wang.email]: 'editor', ...Object.fromEntries(coaches.map((c) => [c.email, 'editor'])) }
+				}
+			]
+		});
+		render(Page, editorPage(null, { server: fake.server }).props);
+		await flush();
+		await fireEvent.click(screen.getByRole('button', { name: /^測試/ }));
+		await flush();
+		for (const c of [wang, ...coaches]) fake.joinAs('c1', c.email, true);
+		await flush();
+		const letters = () => faces().map((f) => f.querySelector('span')!.textContent);
+		expect(letters()).toEqual(['王', '3', '4', '5']);
+		expect(faces()[1].getAttribute('title')).toBe('教練3・編輯中');
+
+		// 分享框的名單也是（自己、王教練第一個字沒撞，照樣寫第一個字）
+		await fireEvent.click(screen.getByRole('button', { name: '分享' }));
+		await flush();
+		const dialog = screen.getByRole('dialog', { name: '分享「測試」' });
+		const people = within(within(dialog).getByRole('list', { name: '有權限的人' })).getAllByRole('listitem');
+		expect(people.map((li) => li.querySelector('.avatar')!.textContent)).toEqual(['林', '王', '3', '4', '5']);
+	});
+
+	it('名字整個一樣的兩個人：寫第一個字（分不出也不會壞）', async () => {
+		const twin = { email: 'wang2@example.com', name: '王教練', isAdmin: false, password: pw };
+		const fake = fakeServer({
+			users: [lin, wang, twin],
+			signedIn: lin.email,
+			flows: [{ id: 'c1', owner: lin.email, flow: libSample(), updatedAt: new Date(2026, 10, 7).toISOString(), people: { [wang.email]: 'editor', [twin.email]: 'editor' } }]
+		});
+		render(Page, editorPage(null, { server: fake.server }).props);
+		await flush();
+		await fireEvent.click(screen.getByRole('button', { name: /^測試/ }));
+		await flush();
+		fake.joinAs('c1', wang.email, true);
+		fake.joinAs('c1', twin.email, true);
+		await flush();
+		expect(faces().map((f) => f.querySelector('span')!.textContent)).toEqual(['王', '王']);
+	});
+
+	it('不一樣的字不挑空白（Amy Lin／Amy 寫 L、A，不是空的頭像）', async () => {
+		const amyLin = { email: 'amylin@example.com', name: 'Amy Lin', isAdmin: false, password: pw };
+		const amy = { email: 'amy@example.com', name: 'Amy', isAdmin: false, password: pw };
+		const fake = fakeServer({
+			users: [lin, amyLin, amy],
+			signedIn: lin.email,
+			flows: [{ id: 'c1', owner: lin.email, flow: libSample(), updatedAt: new Date(2026, 10, 7).toISOString(), people: { [amyLin.email]: 'editor', [amy.email]: 'editor' } }]
+		});
+		render(Page, editorPage(null, { server: fake.server }).props);
+		await flush();
+		await fireEvent.click(screen.getByRole('button', { name: /^測試/ }));
+		await flush();
+		fake.joinAs('c1', amyLin.email, true);
+		fake.joinAs('c1', amy.email, true);
+		await flush();
+		expect(faces().map((f) => f.querySelector('span')!.textContent)).toEqual(['L', 'A']);
+	});
+
+	it('手機選單的誰開著也分得出名字第一個字一樣的人（#437 U151）', async () => {
+		vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === NARROW_SCREEN }));
+		try {
+			const s = await linOpens();
+			s.joinAs('c1', wang.email, true);
+			await flush();
+			s.state.users.push({ email: 'wang2@example.com', name: '王小明', isAdmin: false, password: pw });
+			s.state.flows[0].people!['wang2@example.com'] = 'editor';
+			s.joinAs('c1', 'wang2@example.com', true);
+			await flush();
+			await menuItem('回首頁');
+			expect(faces().map((f) => f.textContent!.replace(/\s+/g, ' ').trim())).toEqual(['教 王教練・編輯中', '小 王小明・編輯中']);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
 	it('別人換成檢視、離開，頭像跟著變', async () => {
 		const s = await linOpens();
 		const w = s.joinAs('c1', wang.email, true);

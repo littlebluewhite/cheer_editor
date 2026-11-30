@@ -73,7 +73,10 @@ describe('分享對話框的分享連結', () => {
 		expect(writeText).toHaveBeenCalledWith(url);
 		expect(within(dialog).getByRole('status').textContent).toBe('複製了分享連結。');
 
+		// 關掉要先問（舊連結會永遠失效，#437 U150）
 		await fireEvent.click(toggle);
+		await flush();
+		await fireEvent.click(within(within(dialog).getByRole('alertdialog')).getByRole('button', { name: '關掉連結' }));
 		await flush();
 		expect(s.state.flows[0].link).toBeNull();
 		expect(section.getByText('關著')).toBeTruthy();
@@ -81,6 +84,58 @@ describe('分享對話框的分享連結', () => {
 		await flush();
 		expect(s.state.flows[0].link).not.toBe(first);
 		expect((section.getByLabelText('連結') as HTMLInputElement).value).toBe(`${location.origin}/#share=${s.state.flows[0].link}`);
+	});
+
+	it('關掉前先問（舊連結會永遠失效）；取消就還開著、還是同一條（#437 U150）', async () => {
+		const s = await visit('/', wang.email, [wangsFlow({ link: 'abc' })]);
+		const dialog = await openShare();
+		const section = within(within(dialog).getByRole('group', { name: '分享連結' }));
+		const toggle = section.getByRole('switch') as HTMLInputElement;
+		expect(toggle.checked).toBe(true);
+
+		await fireEvent.click(toggle);
+		await flush();
+		const ask = within(dialog).getByRole('alertdialog');
+		expect(ask.textContent).toContain('關掉分享連結？舊的連結會永遠不能用，再打開是一條新的，要重新給大家。');
+		expect(s.state.flows[0].link).toBe('abc');
+		expect(toggle.checked).toBe(true);
+
+		await fireEvent.click(within(ask).getByRole('button', { name: '取消' }));
+		await flush();
+		expect(s.state.flows[0].link).toBe('abc');
+		expect(toggle.checked).toBe(true);
+		expect((section.getByLabelText('連結') as HTMLInputElement).value).toBe(`${location.origin}/#share=abc`);
+	});
+
+	it('連結開著時收回某人：提醒他拿過連結還看得到，「關掉連結換一條」問過再換；關著時不提醒（#437 U30）', async () => {
+		const s = await visit('/', wang.email, [wangsFlow({ link: 'abc', people: { [lin.email]: 'editor' } })]);
+		const dialog = await openShare();
+		await fireEvent.change(within(dialog).getByLabelText('林教練的權限'), { target: { value: 'revoke' } });
+		await flush();
+		expect(within(dialog).getByRole('status').textContent).toBe('收回了林教練的權限。');
+		expect(within(dialog).getByText('分享連結還開著：林教練拿過連結的話還看得到。')).toBeTruthy();
+
+		await fireEvent.click(within(dialog).getByRole('button', { name: '關掉連結換一條' }));
+		const ask = within(dialog).getByRole('alertdialog');
+		expect(ask.textContent).toContain('換一條新的分享連結？舊的連結會永遠不能用，還要看的人要再給他新的。');
+		expect(s.state.flows[0].link).toBe('abc');
+		await fireEvent.click(within(ask).getByRole('button', { name: '換一條' }));
+		await flush();
+		const now = s.state.flows[0].link;
+		expect(now).toBeTruthy();
+		expect(now).not.toBe('abc');
+		expect((within(dialog).getByLabelText('連結') as HTMLInputElement).value).toBe(`${location.origin}/#share=${now}`);
+		expect(within(dialog).getByRole('status').textContent).toBe('換了一條新的分享連結，舊的不能用了。');
+		expect(within(dialog).queryByText(/分享連結還開著/)).toBeNull();
+		expect(within(dialog).queryByRole('button', { name: '關掉連結換一條' })).toBeNull();
+		document.body.innerHTML = '';
+
+		await visit('/', wang.email, [wangsFlow({ people: { [lin.email]: 'editor' } })]);
+		const closed = await openShare();
+		await fireEvent.change(within(closed).getByLabelText('林教練的權限'), { target: { value: 'revoke' } });
+		await flush();
+		expect(within(closed).getByRole('status').textContent).toBe('收回了林教練的權限。');
+		expect(within(closed).queryByText(/分享連結還開著/)).toBeNull();
 	});
 
 	it('不是擁有者：看得到開著、關著（只有擁有者能開、關），開著時也能複製', async () => {
@@ -122,6 +177,22 @@ describe('用分享連結打開', () => {
 		s.state.flows[0].flow = { ...s.state.flows[0].flow, name: '決賽' };
 		const again = await visit('/#share=abc', null, s.state.flows);
 		expect(again.page.session.flow?.name).toBe('決賽');
+	});
+
+	it('上方列下面寫這是幾點打開時的樣子、不會自動更新，要重新整理；有權限的人（即時更新）沒有這條（#437 U153）', async () => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(new Date(2026, 10, 28, 15, 20));
+		try {
+			await visit('/#share=abc', null, [wangsFlow({ link: 'abc' })]);
+			const bar = '這是 11/28 15:20 打開時的樣子，不會自動更新；要看最新的請重新整理。';
+			expect(screen.getByRole('status').textContent!.trim()).toBe(bar);
+			document.body.innerHTML = '';
+
+			await visit('/#share=abc', lin.email, [wangsFlow({ link: 'abc', people: { [lin.email]: 'viewer' } })]);
+			expect(screen.queryByText(bar)).toBeNull();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('回首頁：網址拿掉連結，首頁不會多出這支', async () => {

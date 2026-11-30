@@ -77,6 +77,16 @@ describe('設密碼頁', () => {
 		expect(went).toEqual([]);
 	});
 
+	it('太短被擋後密碼打夠長：「還差 N 個字。」收掉、那一格不再標紅（B44）', async () => {
+		await openLink();
+		await submit('abc');
+		expect(screen.getByRole('alert').textContent).toBe('還差 12 個字。');
+		expect(password().getAttribute('aria-invalid')).toBe('true');
+		await type('啦啦隊 加油 👨‍👩‍👧 abc 12345678');
+		expect(screen.queryByRole('alert')).toBeNull();
+		expect(password().getAttribute('aria-invalid')).toBeNull();
+	});
+
 	it('太常見或外洩過：「這個密碼太常見，或在別的網站外洩過。換一個。」', async () => {
 		const { went } = await openLink();
 		await submit(LEAKED);

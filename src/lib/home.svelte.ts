@@ -165,6 +165,15 @@ export class Home {
 		this.#rowNote = { text: m.home_deleted({ name }), failed: false };
 	}
 
+	/** 打開時伺服器說那支被擁有者刪了（#437）：從「我的流程」「分享給我的」拿掉，不用等重新整理；回它的名字（不在清單裡是空字串）。 */
+	forget(id: string): string {
+		const list = this.#myFlows;
+		if (!list) return '';
+		const name = [...list.mine, ...list.shared].find((c) => c.id === id)?.name ?? '';
+		this.#myFlows = { ...list, mine: list.mine.filter((c) => c.id !== id), shared: list.shared.filter((c) => c.id !== id) };
+		return name;
+	}
+
 	/** 按登出：有網路先傳一次；這台還有沒傳的紀錄就先問（unsentAtLogout），沒有就登出。 */
 	async logout() {
 		if (this.#editor.online) await this.#send();
