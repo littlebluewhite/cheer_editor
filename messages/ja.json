@@ -36,6 +36,7 @@
 	"time_rules_positive": "秒数は 0 より大きくしてください",
 	"time_rules_chant": "「チアクライテリアの合計の最小」は「ルーティーン全体の最大」より短くしてください",
 	"time_rules_music": "「音楽パートの合計の最大」は「ルーティーン全体の最大」を超えられません",
+	"time_rules_total_max": "「ルーティーン全体の最大」は {max} 秒までです",
 	"flow_check_max_members": "1 つのルーティーンは最大 {max} 人です",
 	"flow_check_in_action": "技「{action}」：{reason}",
 	"flow_check_in_formation": "フォーメーション {n}：{reason}",

@@ -79,6 +79,7 @@ const ZH = {
 	time_rules_positive: '秒數要大於 0',
 	time_rules_chant: '「口號段加起來最少」要比「整支流程最多」少',
 	time_rules_music: '「音樂段加起來最多」不能超過「整支流程最多」',
+	time_rules_total_max: '「整支流程最多」不能超過 {max} 秒',
 	time_rules_no_chant: '還沒有口號段',
 	time_rules_no_chant_text: '口號段加起來最少要 {min}',
 	time_rules_chant_short: '口號段太短',

@@ -199,7 +199,6 @@ export {
 	loadSegmentAudio,
 	musicLength,
 	newChantTenths,
-	readSegmentNumber,
 	updateSegment
 } from './segment';
 export type {

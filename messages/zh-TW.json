@@ -36,6 +36,7 @@
 	"time_rules_positive": "秒數要大於 0",
 	"time_rules_chant": "「口號段加起來最少」要比「整支流程最多」少",
 	"time_rules_music": "「音樂段加起來最多」不能超過「整支流程最多」",
+	"time_rules_total_max": "「整支流程最多」不能超過 {max} 秒",
 	"flow_check_max_members": "一支流程最多 {max} 人",
 	"flow_check_in_action": "動作「{action}」：{reason}",
 	"flow_check_in_formation": "站位 {n}：{reason}",
