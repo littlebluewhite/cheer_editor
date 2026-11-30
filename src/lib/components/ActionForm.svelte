@@ -195,6 +195,10 @@
 	const uid = $props.id();
 	/** 被擋的原因寫在這一格下面時，這一格標紅（#412）。 */
 	const invalidAt = (at: Spot) => invalid(ask.error && errorAt === at, `${uid}-${at}-error`);
+	/** 教練又打了那一格：寫在它下面的原因收掉（改動作時也收，#412）。 */
+	function typed(at: Spot) {
+		if (errorAt === at) ask.edited();
+	}
 
 	/** 改了表單（at：改的是哪一格）：改選到的動作就馬上送出（草稿的 update）；新增時什麼都不做（等按「新增動作」）。 */
 	function changed(at: Spot) {
@@ -403,6 +407,7 @@
 			bind:value={draft.name}
 			bind:this={nameInput}
 			{...invalidAt('name')}
+			oninput={() => typed('name')}
 			onchange={() => changed('name')}
 			onkeydown={(e) => addOnEnter(e, 'name')}
 			placeholder={action ? msg.action_form_name_placeholder() : msg.action_form_new_name_placeholder()}
@@ -468,6 +473,7 @@
 						aria-label={msg.action_form_start()}
 						bind:value={draft.startText}
 						{...invalidAt('start')}
+						oninput={() => typed('start')}
 						onchange={() => changed('start')}
 						onkeydown={(e) => addOnEnter(e, 'start')}
 						onfocus={() => draft.focusSlotField('startText')}
@@ -487,6 +493,7 @@
 						aria-label={msg.action_form_length()}
 						bind:value={draft.lengthText}
 						{...invalidAt('length')}
+						oninput={() => typed('length')}
 						onchange={lengthChanged}
 						onkeydown={(e) => addOnEnter(e, 'length')}
 						onfocus={() => draft.focusSlotField('lengthText')}
@@ -645,6 +652,7 @@
 				bind:value={draft.note}
 				bind:this={noteInput}
 				{...invalidAt('note')}
+				oninput={() => typed('note')}
 				onchange={() => changed('note')}
 			></textarea>
 			{@render errorAtSpot('note')}

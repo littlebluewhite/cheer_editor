@@ -51,6 +51,14 @@ describe('動作表單的紅字（B38）', () => {
 		expect(screen.getByLabelText('長度').getAttribute('aria-invalid')).toBeNull();
 	});
 
+	it('長度跨段被擋後再打長度：紅字收掉、那一格不再標紅', async () => {
+		await crossSegment();
+		const length = screen.getByLabelText('長度');
+		await fireEvent.input(length, { target: { value: '2' } });
+		expect(acrossAlert()).toBeUndefined();
+		expect(length.getAttribute('aria-invalid')).toBeNull();
+	});
+
 	it('長度跨段被擋後換選別的動作：紅字收掉', async () => {
 		await crossSegment();
 		await fireEvent.click(document.querySelector('[data-lane="m2"] [data-action-id="x2"]')!);

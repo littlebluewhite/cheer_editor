@@ -185,11 +185,12 @@
 						data-strips
 						bind:value={strips}
 						{...invalid(fieldAsk.error, `${uid}-strips-error`)}
+						oninput={() => fieldAsk.edited()}
 						onkeydown={onenter}
 					/>
 				</label>
-				<label class="radio"><input type="radio" name="layout" value="vertical" bind:group={layout} />{m.flow_settings_vertical()}</label>
-				<label class="radio"><input type="radio" name="layout" value="horizontal" bind:group={layout} />{m.flow_settings_horizontal()}</label>
+				<label class="radio"><input type="radio" name="layout" value="vertical" bind:group={layout} onchange={() => fieldAsk.edited()} />{m.flow_settings_vertical()}</label>
+				<label class="radio"><input type="radio" name="layout" value="horizontal" bind:group={layout} onchange={() => fieldAsk.edited()} />{m.flow_settings_horizontal()}</label>
 				<button
 					type="button"
 					class="adjust"

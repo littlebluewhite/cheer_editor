@@ -143,6 +143,25 @@ describe('調整場地（#169）', () => {
 		expect(within(dialog).getByRole('status').textContent).toBe(SNAPPED);
 	});
 
+	it('條數不對被擋後再打條數、換直放／橫放：原因收掉，條數不再標紅', async () => {
+		render(Page, editorPage(teamFlow()).props);
+		const dialog = await openSettings();
+		const input = within(dialog).getByLabelText('條數');
+		const block = async () => {
+			await fireEvent.input(input, { target: { value: '13' } });
+			await fireEvent.click(within(dialog).getByRole('button', { name: '調整場地' }));
+			expect(within(dialog).getByRole('alert').textContent).toContain('條數要是 1–12 的整數');
+			expect(input.getAttribute('aria-invalid')).toBe('true');
+		};
+		await block();
+		await fireEvent.input(input, { target: { value: '5' } });
+		expect(within(dialog).queryByRole('alert')).toBeNull();
+		expect(input.getAttribute('aria-invalid')).toBeNull();
+		await block();
+		await fireEvent.click(within(dialog).getByLabelText('橫放'));
+		expect(within(dialog).queryByRole('alert')).toBeNull();
+	});
+
 	it('調整好了在對話框裡按 ⌘Z：場地回來，「要回原狀請按復原」那行收掉（B42）', async () => {
 		const page = editorPage(teamFlow());
 		render(Page, page.props);
