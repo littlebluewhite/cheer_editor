@@ -52,12 +52,14 @@ interface Kept {
 	typed: Set<SlotField>;
 }
 
-/** 上次跟上的：選到的動作（同一個 id 改過也是新的）、選人（session 每次選都換一個新的陣列）、播放頭那一格和它那段的種類、自訂任務角色。 */
+/** 上次跟上的：選到的動作（同一個 id 改過也是新的）、選人（session 每次選都換一個新的陣列）、播放頭那一格和它那段的種類、
+ *  草稿在的那一段（改過也是新的）、自訂任務角色。 */
 interface Seen {
 	action: Action | null;
 	selection: string[];
 	slot: string;
 	kind: Segment['kind'] | undefined;
+	segment: Segment | null;
 	roles: Flow['customRoles'];
 }
 
@@ -311,7 +313,7 @@ export class ActionDraft {
 
 	/**
 	 * session 換了流程或選取、播放頭動了：草稿跟上。
-	 * 換了選到的動作（或回到新增）：草稿照動作重設；紅字和問題收掉。
+	 * 換了選到的動作（或回到新增）：草稿照動作重設；紅字和問題收掉。草稿在的那一段改了：紅字收掉。
 	 * 回到新增時拿回去選別的動作前收起來的草稿（復原掉剛新增的動作時，拿回送出的草稿），沒有就是空白的。
 	 * reason：session 為什麼叫（播放頭動了是沒給）。只有復原（undo）才算「復原掉剛新增的動作」；
 	 * 按刪除、段縮短刪掉它不算，表單不帶它的字（N20）。
@@ -332,7 +334,8 @@ export class ActionDraft {
 		const slotKey = slot ? `${slot.segmentId}:${slot.start}:${slot.length}` : '';
 		const seen = this.#seen;
 		const kind = this.#segment?.kind;
-		this.#seen = { action, selection, slot: slotKey, kind, roles: flow.customRoles };
+		const segment = this.#segment;
+		this.#seen = { action, selection, slot: slotKey, kind, segment, roles: flow.customRoles };
 		if (!seen || action !== seen.action) {
 			if (seen && !seen.action) this.#kept = this.#keep();
 			if (action?.id !== seen?.action?.id) this.#categoryChanged = null;
@@ -343,6 +346,8 @@ export class ActionDraft {
 			this.ask.clear();
 			return;
 		}
+		// 段改了（例：改長了）：被擋的原因（例：不能跨段）可能已經不對了，收掉紅字；等教練回答的問題留著（B38）。
+		if (segment !== seen.segment) this.ask.edited();
 		if (action) return;
 		if (flow.customRoles !== seen.roles) this.#renameRoles(seen.roles, flow.customRoles);
 		if (selection !== seen.selection) {

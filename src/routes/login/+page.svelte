@@ -7,7 +7,7 @@
 	import AccountCard from '#lib/components/AccountCard.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import PrivacyLinks from '#lib/components/PrivacyLinks.svelte';
-	import { httpServer, tooManyTriesText, type ServerAdapter, type TooManyTries } from '#lib/server-api.js';
+	import { cloudFailText, httpServer, tooManyTriesText, type ServerAdapter, type TooManyTries } from '#lib/server-api.js';
 	import { host } from '#lib/host.js';
 	import { unsentCount, type OfflineStore } from '#lib/offline-store.js';
 	import { revealAlert } from '#lib/components/reveal.js';
@@ -31,6 +31,8 @@
 	/** 這台還有幾筆成功率紀錄沒傳。 */
 	let unsent = $state(0);
 	let error = $state.raw<'wrong' | 'unreachable' | TooManyTries | null>(null);
+	/** 做不成時的紅字（error 是 'unreachable'）：連不上、伺服器出錯分開說（#435）。 */
+	let failure = $state('');
 	let busy = $state(false);
 	/** 忘記密碼頁，帶著打好的 email。 */
 	/** 「不登入也能用」那一句：[ ] 裡的字是回首頁的連結。 */
@@ -52,8 +54,9 @@
 			const result = await server.login(email, password);
 			if (result === 'ok') return go(resolve('/'));
 			error = result;
-		} catch {
+		} catch (e) {
 			error = 'unreachable';
+			failure = cloudFailText(e, m.server_unreachable());
 		} finally {
 			busy = false;
 		}
@@ -82,7 +85,7 @@
 		{#if error === 'wrong'}
 			<p class="error" {@attach revealAlert()}><b>{m.login_wrong()}</b><small>{m.login_wrong_hint()}</small></p>
 		{:else if error === 'unreachable'}
-			<p class="error" {@attach revealAlert()}>{m.server_unreachable()}</p>
+			<p class="error" {@attach revealAlert()}>{failure}</p>
 		{:else if error}
 			<p class="error" {@attach revealAlert()}><b>{tooManyTriesText(error)}</b><small>{m.login_locked_hint()}</small></p>
 		{/if}

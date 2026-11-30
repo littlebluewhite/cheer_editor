@@ -771,6 +771,23 @@ describe('站位與走位', () => {
 		expect(screen.getByLabelText('目前位置').textContent).toBe('音樂 1 3-6');
 	});
 
+	it('播放中框選了幾個人按方向鍵：跟拖人一樣先暫停、停到整拍，整組移、新站位插在整拍上（#415）', async () => {
+		const engine = createFakeEngine();
+		await setup(engine);
+		const svg = document.querySelector('svg.field')!;
+		await fireEvent.pointerDown(svg, { clientX: -5000, clientY: -5000, button: 0 });
+		await fireEvent.pointerMove(svg, { clientX: 5000, clientY: 5000 });
+		await fireEvent.pointerUp(svg, { clientX: 5000, clientY: 5000 });
+		await fireEvent.click(screen.getByRole('button', { name: '播放' }));
+		engine.audible = engine.clicks[0].when + 8.3;
+		await nextFrame();
+		(document.activeElement as HTMLElement | null)?.blur();
+		expect(await fireEvent.keyDown(document.body, { key: 'ArrowLeft' })).toBe(false);
+		expect(screen.queryByRole('button', { name: '暫停' })).toBeNull();
+		expect(thumbs()).toHaveLength(2);
+		expect(screen.getByLabelText('目前位置').textContent).toBe('音樂 1 3-6');
+	});
+
 	it('尺上點：一小段距離內先停到站位（不吸到旁邊的整拍）；停在站位上拖人改的是那張', async () => {
 		await setup();
 		await seek(8.25); // 3-5&（8.2 秒）

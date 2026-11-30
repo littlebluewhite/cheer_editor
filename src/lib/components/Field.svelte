@@ -674,7 +674,7 @@
 		lastTap = { time: e.timeStamp, client: pressed.client, id: pressed.id };
 		if (!session) ontap?.(pressed.id);
 		else if (pan) {
-			if (pressed.id) session.pickMember(pressed.id, e.shiftKey);
+			if (pressed.id) pickMember(pressed.id, e.shiftKey);
 			else session.selectMembers([]);
 		}
 		return false;
@@ -700,8 +700,20 @@
 
 	/** 鍵盤、讀螢幕軟體選人：跟手指點一下一樣（手機的檢視畫面告訴外面點到誰）。 */
 	function pick(id: string, shift: boolean) {
-		if (session) session.pickMember(id, shift);
+		if (session) pickMember(id, shift);
 		else ontap?.(id);
+	}
+
+	/**
+	 * 選人（session.pickMember）。焦點在剛被 Shift 拿掉的人身上時，焦點移到還選著的人（照名單第一個）：
+	 * 接著按方向鍵移的是還選著的人，不是剛拿掉的那個（B03-B）。
+	 */
+	function pickMember(id: string, shift: boolean) {
+		session!.pickMember(id, shift);
+		const left = session!.selectedMemberIds;
+		if (left.includes(id) || document.activeElement !== dotEl(id)) return;
+		const next = tabOrder.find((i) => left.includes(i));
+		if (next) dotEl(next)?.focus();
 	}
 
 	function down(e: PointerEvent) {
@@ -832,7 +844,7 @@
 			const [x, y] = drag.orig[drag.id];
 			if (drag.cur[0] !== x || drag.cur[1] !== y) drop(dragged, drag.atEdge, e.altKey);
 			else if (drag.atEdge) session!.notice = session!.editable ? t.session_at_edge() : t.session_view_only();
-		} else if (drag) session?.pickMember(drag.id, drag.shift);
+		} else if (drag && session) pickMember(drag.id, drag.shift);
 		else if (box) session?.selectMembers(box.b ? inBox(box.a, box.b, box.shift) : []);
 		drag = null;
 		box = null;
@@ -861,11 +873,84 @@
 	const ARROWS: Record<string, Position> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
 	/**
-	 * 鍵盤操作焦點所在的人：Enter 跟點一下一樣；方向鍵移 1/4 格（Shift 一格），跟拖人一樣吸附、改播放頭這一拍的站位。
+	 * 方向鍵移 ids 這幾個人 1/4 格（big：一格）：照 anchor 吸附後的位移一起移，跟拖人一樣改播放頭這一拍的站位。
+	 * 播放中跟拖人一樣先暫停、播放頭停到整拍，從那一拍的位置算起。
+	 */
+	function nudgeBy(ids: string[], anchor: string, dir: Position, big: boolean) {
+		let from = positions;
+		if (playback?.playing) {
+			playback.pauseOnBeat();
+			from = { ...positions, ...positionsAt(session!.flow!, playback.sec) };
+		}
+		const step = big ? CELL_M : CELL_M / 4;
+		const o = from[anchor];
+		const to = snapPosition(field, [o[0] + dir[0] * step, o[1] + dir[1] * step], zoom);
+		const [dx, dy] = [to[0] - o[0], to[1] - o[1]];
+		nudge(Object.fromEntries(ids.map((i) => [i, [from[i][0] + dx, from[i][1] + dy] as Position])));
+	}
+
+	/**
+	 * 焦點不在用 Tab 停到的人身上時按方向鍵（頁面問的）：選了好幾個人（框選、Shift＋點）就移這整組，回傳 true；
+	 * 沒選人、只選一個人（滑鼠點一個人只是選他）、檢視模式回傳 false，頁面照舊移播放頭（B03-A、B03-C）。
+	 */
+	export function nudgeSelection(key: string, big: boolean): boolean {
+		const dir = ARROWS[key];
+		const ids = tabOrder.filter((i) => selected.includes(i) && positions[i]);
+		if (!dir || !session?.editable || ids.length < 2) return false;
+		nudgeBy(ids, ids[0], dir, big);
+		return true;
+	}
+
+	/** 場上畫出來的人照名單順序：Tab 照這個順序走（U113）。畫的順序是層高的在後面（蓋在上面），不能拿來當 Tab 的順序。 */
+	const tabOrder = $derived(members.filter((m) => dragged[m.id] ?? positions[m.id]).map((m) => m.id));
+	const dotEls = () => [...svg.querySelectorAll<SVGGElement>('.dot[data-member-id]')];
+	const dotEl = (id: string) => dotEls().find((g) => g.getAttribute('data-member-id') === id);
+
+	/**
+	 * 用鍵盤（Tab、Enter 之後移的焦點）停到的人：只有他會被方向鍵移，焦點外圈也只畫他。
+	 * 滑鼠、手指點人瀏覽器也會把焦點放到他身上，那個不算（B03-A）：點完按方向鍵是移播放頭。
+	 * 焦點到人身上的那一刻看最後一次是按鍵還是按指標；之後瀏覽器按鍵時把焦點框打開（:focus-visible）也不改。
+	 */
+	let keyFocus = $state<string | null>(null);
+	/** 最後一次輸入是鍵盤（還沒按過時算是）。 */
+	let byKeyboard = true;
+	/** 正在按 Tab（往後 1、往前 -1）：從場地外面 Tab 進來時，照名單從第一個（Shift＋Tab 從最後一個）開始。 */
+	let tabbing: 1 | -1 | 0 = 0;
+
+	function dotFocus(e: FocusEvent, id: string) {
+		const from = e.relatedTarget;
+		const first = tabbing === 1 ? tabOrder[0] : tabOrder.at(-1);
+		if (tabbing && !(from instanceof Node && svg.contains(from)) && first && first !== id) {
+			dotEl(first)?.focus();
+			return;
+		}
+		keyFocus = byKeyboard ? id : null;
+	}
+
+	/**
+	 * Tab 照名單號碼走（U113）：還有下一個就換到他。最後一個（Shift＋Tab 時第一個）不攔：
+	 * 先把焦點放到畫在最後（最前）的人，瀏覽器的 Tab 從那裡往場地外面走，不會再停到別人。
+	 */
+	function tabKey(e: KeyboardEvent, id: string) {
+		const back = e.shiftKey;
+		const next = tabOrder[tabOrder.indexOf(id) + (back ? -1 : 1)];
+		if (next) {
+			e.preventDefault();
+			dotEl(next)?.focus();
+		} else {
+			const els = dotEls();
+			(back ? els[0] : els.at(-1))?.focus();
+		}
+	}
+
+	/**
+	 * 鍵盤操作焦點所在的人：Enter 跟點一下一樣；Tab 照名單號碼換人。
+	 * 用 Tab 停到的人（keyFocus）按方向鍵：移 1/4 格（Shift 一格），跟拖人一樣吸附、改播放頭這一拍的站位；
 	 * 他在選取裡、選了好幾個人時整組一起移。不往外傳，免得頁面把方向鍵當移播放頭。
+	 * 滑鼠點過的人：方向鍵往外傳，頁面移選了的那一組（nudgeSelection）或移播放頭。
 	 * 空白鍵往外傳：焦點在人身上時，空白鍵跟頁面其他地方一樣是播放／暫停。
 	 * 檢視模式不能移人：方向鍵也往外傳，跟頁面其他地方一樣移播放頭。
-	 * 手機的檢視畫面（沒有編輯器）：只有 Enter，跟手指點一下一樣。
+	 * 手機的檢視畫面（沒有編輯器）：只有 Enter、Tab，Enter 跟手指點一下一樣。
 	 */
 	function dotKey(e: KeyboardEvent, id: string) {
 		if (e.key === 'Enter' && pickable) {
@@ -874,18 +959,18 @@
 			pick(id, e.shiftKey);
 			return;
 		}
+		if (e.key === 'Tab' && pickable && !e.ctrlKey && !e.metaKey && !e.altKey) {
+			tabKey(e, id);
+			return;
+		}
 		if (!session) return;
 		if (!session.editable) return;
 		const dir = ARROWS[e.key];
-		if (!dir || e.ctrlKey || e.metaKey || e.altKey || !positions[id]) return;
+		if (!dir || e.ctrlKey || e.metaKey || e.altKey || !positions[id] || keyFocus !== id) return;
 		e.preventDefault();
 		e.stopPropagation();
-		const step = e.shiftKey ? CELL_M : CELL_M / 4;
-		const o = positions[id];
-		const to = snapPosition(field, [o[0] + dir[0] * step, o[1] + dir[1] * step], zoom);
 		const ids = selected.includes(id) && selected.length > 1 ? selected.filter((i) => positions[i]) : [id];
-		const [dx, dy] = [to[0] - o[0], to[1] - o[1]];
-		nudge(Object.fromEntries(ids.map((i) => [i, [positions[i][0] + dx, positions[i][1] + dy] as Position])));
+		nudgeBy(ids, id, dir, e.shiftKey);
 	}
 
 	/** 框裡的人（照畫出來的位置；Shift 時加上原本選的），照名單順序。 */
@@ -904,6 +989,16 @@
 <svelte:window
 	onkeydown={(e) => session && hKey(e, true)}
 	onkeyup={(e) => session && hKey(e, false)}
+	onkeydowncapture={(e) => {
+		byKeyboard = true;
+		tabbing = e.key === 'Tab' ? (e.shiftKey ? -1 : 1) : 0;
+	}}
+	onkeyupcapture={() => (tabbing = 0)}
+	onpointerdowncapture={() => {
+		byKeyboard = false;
+		tabbing = 0;
+		keyFocus = null;
+	}}
 	onblur={() => (holdingH = false)}
 />
 <div class="field-wrap" class:with-rail={controls && rail}>
@@ -1052,6 +1147,7 @@
 				class:dim={dim(m.id)}
 				class:filled={!!crop && sel}
 				class:dragging={drag?.cur && drag.ids.includes(m.id)}
+				class:key-focus={keyFocus === m.id}
 				data-member-id={m.id}
 				data-keep-visible
 				role="button"
@@ -1059,6 +1155,10 @@
 				aria-label={pickable ? whereText(m, p) : m.name}
 				aria-pressed={pickable ? sel : undefined}
 				onkeydown={(e) => dotKey(e, m.id)}
+				onfocus={(e) => dotFocus(e, m.id)}
+				onblur={() => {
+					if (keyFocus === m.id) keyFocus = null;
+				}}
 				transform="translate({p[0]},{p[1]})"
 			>
 				<title>{pickable ? whereText(m, p) : m.name}</title>
@@ -1322,14 +1422,18 @@
 	.dot.dragging {
 		cursor: grabbing;
 	}
-	/* 用鍵盤停到人時：圓點外面隔一點距離的青色細框（跟全站的焦點框一樣）；選到是塗滿的 .ring，兩個分得開。 */
+	/*
+	 * 用鍵盤停到人時（keyFocus，方向鍵會移他）：圓點外面隔一點距離的青色虛線框；選到是塗滿、實線的 .ring，兩個一眼分得開（B03）。
+	 * 不看 :focus-visible：滑鼠點過的人一按鍵瀏覽器就畫焦點框，那時方向鍵是移播放頭。
+	 */
 	.dot .focus-ring {
 		display: none;
 		fill: none;
 		stroke: var(--sel);
 		stroke-width: 0.08;
+		stroke-dasharray: 0.16 0.1;
 	}
-	.dot:focus-visible .focus-ring {
+	.dot.key-focus .focus-ring {
 		display: inline;
 	}
 	.dot :is(circle, rect) {

@@ -1,5 +1,6 @@
 // 首頁和帳號：編輯器 module 握著（getEditor().home），用同一套 adapter（server、offline）。頁面只照它的狀態畫。
-// 管：登入的是誰（斷網時用這台記著的，#261）、首頁「雲端」的「我的流程」「分享給我的」（連不上伺服器是 cloudError）、
+// 管：登入的是誰（斷網時用這台記著的，#261；伺服器說我沒登入了就清掉、說原因，#435）、
+// 首頁「雲端」的「我的流程」「分享給我的」（拿不到是 cloudError：連不上、伺服器出錯分開說，#435）、
 // 這台每支雲端流程還沒傳的紀錄有幾筆（#260）、這台的離線副本（#261）、斷網時上次看到的雲端流程、
 // 登出（這台還有沒傳的先問；登出時清掉離線副本，選「丟掉，登出」再清掉沒傳的）。
 // 有沒有網路讀編輯器 module 的 online（問登入的是誰時，問之前、問完各看一次）；在首頁時網路換了，頁面再叫一次 refresh。
@@ -8,14 +9,16 @@
 
 import type { Editor } from '#lib/editor.svelte.js';
 import { unsentCount, unsentFlows, type OfflineCopy, type UnsentRecords } from '#lib/offline-store.js';
-import type { Me, MyFlows } from '#lib/server-api.js';
+import { cloudFailText, signedOutError, type Me, type MyFlows } from '#lib/server-api.js';
+import { m } from '#lib/paraglide/messages.js';
 
 export class Home {
 	readonly #editor: Editor;
 	/** 登入的是誰：還沒問到是 undefined（右上角先不放「登入」，免得閃一下），沒登入是 null。 */
 	#account = $state.raw<Me | null | undefined>(undefined);
 	#myFlows = $state.raw<MyFlows | null>(null);
-	#cloudError = $state(false);
+	#cloudError = $state('');
+	#signedOutWhy = $state('');
 	#unsentByFlow = $state.raw<Record<string, number>>({});
 	#copies = $state.raw<OfflineCopy[]>([]);
 	#knownCloudIds = $state.raw<string[]>([]);
@@ -34,9 +37,13 @@ export class Home {
 	get myFlows(): MyFlows | null {
 		return this.#myFlows;
 	}
-	/** 上次跟伺服器拿「我的流程」連不上。 */
-	get cloudError(): boolean {
+	/** 上次跟伺服器拿「我的流程」拿不到：說為什麼（連不上、伺服器出錯，#435）；拿到了是空字串。 */
+	get cloudError(): string {
 		return this.#cloudError;
+	}
+	/** 伺服器說我沒登入了（#435）：沒登入的首頁最上面說原因；沒有是空字串。 */
+	get signedOutWhy(): string {
+		return this.#signedOutWhy;
 	}
 	/** 這台還沒傳的成功率紀錄（#260）：雲端流程 id → 幾筆（列的右邊「N 筆沒傳」）。 */
 	get unsentByFlow(): Record<string, number> {
@@ -69,6 +76,7 @@ export class Home {
 		const me = await server.me();
 		const unreachable = me === undefined && !(askedOnline && this.#editor.online);
 		this.#account = me ?? (unreachable ? ((await offline.signedInHere())?.me ?? null) : null);
+		if (me) this.#signedOutWhy = '';
 	}
 
 	/**
@@ -99,18 +107,29 @@ export class Home {
 			async (list) => {
 				if (stale) return;
 				this.#myFlows = list;
-				this.#cloudError = false;
+				this.#cloudError = '';
 				const ids = [...list.mine, ...list.shared].map((c) => c.id);
 				void offline.saveSignedInHere({ me, cloudIds: ids });
 				// 被收回、被刪掉的：這台的離線副本刪掉（還沒傳的先擋住列出來，#260）
 				await this.#editor.file.dropGoneCopies(ids, list.deleted);
 				await readLocal();
 			},
-			() => {
-				if (!stale) this.#cloudError = true;
+			(e) => {
+				if (stale) return;
+				if (signedOutError(e)) void this.signedOut();
+				else this.#cloudError = cloudFailText(e, m.home_cloud_error());
 			}
 		);
 		return () => (stale = true);
+	}
+
+	/** 打開時伺服器說那支被擁有者刪了（#437）：從「我的流程」「分享給我的」拿掉，不用等重新整理；回它的名字（不在清單裡是空字串）。 */
+	forget(id: string): string {
+		const list = this.#myFlows;
+		if (!list) return '';
+		const name = [...list.mine, ...list.shared].find((c) => c.id === id)?.name ?? '';
+		this.#myFlows = { ...list, mine: list.mine.filter((c) => c.id !== id), shared: list.shared.filter((c) => c.id !== id) };
+		return name;
 	}
 
 	/** 按登出：這台還有沒傳的紀錄就先問（unsentAtLogout），沒有就登出。 */
@@ -123,6 +142,25 @@ export class Home {
 	/** 登出前的小框選「先不要登出」。 */
 	stay() {
 		this.#unsentAtLogout = null;
+	}
+
+	/**
+	 * 伺服器說我沒登入了（401，#435）：帳號被停用、在別的地方登出、登入過期。跟登出一樣清掉這台的登入狀態
+	 * （離線副本、這台登入的是誰；還沒傳的紀錄留著），回到沒登入的首頁，最上面說原因（滿 30 天的照登入頁那樣說）。
+	 * 伺服器停用帳號時把登入狀態刪了，分不出是被停用還是在別的地方登出，所以兩個都說、叫他找管理員。
+	 */
+	async signedOut() {
+		const { server, offline } = this.#editor.adapters;
+		this.#account = null;
+		this.#myFlows = null;
+		this.#signedOutWhy = m.cloud_signed_out();
+		await offline.clearCopies();
+		if (await server.loginExpired()) this.#signedOutWhy = m.login_expired();
+	}
+
+	/** 「你已經登出了」那條按 ×。 */
+	dismissSignedOut() {
+		this.#signedOutWhy = '';
 	}
 
 	/** 登出這台裝置（discard：先丟掉這台沒傳的紀錄）。連不上伺服器時還是登入著（選單留著，可以再按一次）。 */

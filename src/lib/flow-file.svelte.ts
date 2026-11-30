@@ -28,12 +28,12 @@ import {
 import { reasonText, whyText } from '#lib/reason-text.js';
 import { CloudSteps, withUnsent } from '#lib/cloud-steps.svelte.js';
 import { joinNotes, joinSentences } from '#lib/editor-session.svelte.js';
-import type { DraftInfo } from '#lib/file/draft.js';
+import { musicKey, withMusic, type Draft, type DraftInfo, type DraftMusic } from '#lib/file/draft.js';
 import { flowFileName, type FileSaver, type PickedFile, type SaveOutcome } from '#lib/file/save.js';
 import type { Editor } from '#lib/editor.svelte.js';
 import { MAX_CLOUD_AUDIO_BYTES, type MusicLibrary } from '#lib/music-library.svelte.js';
 import { copiesToDrop, isEmptyUnsent, mergeUnsent, unsentCount, type OfflineCopy } from '#lib/offline-store.js';
-import type { CloudFlow } from '#lib/server-api.js';
+import { cloudFailText, signedOutError, type CloudFlow } from '#lib/server-api.js';
 import { LOCAL, whatCanDo, type Abilities, type FlowSource } from '#lib/flow-source.js';
 import type { DroppedRecord } from '#lib/practice-rights.js';
 import type { TabChannel } from '#lib/tab-channel.js';
@@ -92,6 +92,11 @@ export class FlowFile {
 	#draftId = newDraftId();
 	/** 存過這份草稿、看過草稿有沒有超過 5 支了（每份草稿第一次存時看一次）。 */
 	#countedDraftId: string | null = null;
+	/**
+	 * 草稿另外存了哪些音樂（哪支流程的草稿、音樂的代號，見 musicKey）：音樂沒變就只寫流程，關分頁時才寫得完（B02）。
+	 * 不知道（還沒存過、存失敗、清掉了）是 null，下次連音樂一起寫。
+	 */
+	#storedMusic: { id: string; key: string } | null = null;
 	/** 這支流程在檔案裡時，那個檔的位元組（從檔案開的、存好的）：沒改過時草稿就存它，重新整理後從最近的流程打開還是那個檔。 */
 	#fileBytes: Uint8Array | null = null;
 	/** 首頁列的最近的流程（有草稿的那幾支，最近的在前）。 */
@@ -333,7 +338,7 @@ export class FlowFile {
 				this.#draftAsk = null;
 				if (choice === 'cancel') return;
 				// 救回修改：App 裡存檔照樣蓋回這個檔（殼給的書籤，#385）；電腦上的 Chrome、Edge 照舊第一次存檔問存到哪
-				if (choice === 'draft') return this.#openBytes(changed.bytes, null, saver?.remembered ? saver : null, draftId, blocked);
+				if (choice === 'draft') return this.#openBytes(withMusic(changed.bytes, changed.music), null, saver?.remembered ? saver : null, draftId, blocked);
 			}
 		}
 		// 檔案裡的音樂解碼好（這個瀏覽器解不開的標成壞的），換流程時換上
@@ -348,7 +353,7 @@ export class FlowFile {
 			// 從檔案開的：當下就把這個檔存成草稿，重新整理後首頁的最近的流程裡有它
 			if (fileName !== null) {
 				this.#fileBytes = bytes;
-				if (this.#draftChecked) void this.#saveDraft(bytes);
+				if (this.#draftChecked) void this.#saveDraft(bytes, {});
 			}
 			// 開好了寫檔名（草稿救回來的不是檔，不寫）；缺音樂的提示本來就有檔名。開檔時拿掉的書籤、排好的站位（手改過的檔）接在後面說
 			const parts: (string | false)[] = r.missingSegmentIds.length
@@ -371,7 +376,7 @@ export class FlowFile {
 	/** 新建流程表單建好了：換上它。剛建好的當下就存一次草稿，不等停手 1 秒：手機上建好不能編，按「回首頁」也不會丟。 */
 	create(flow: Flow) {
 		this.#start(flow, 'new', newDraftId());
-		if (this.#draftChecked) this.#saveDraft(writeFlowFile(flow, {}));
+		if (this.#draftChecked) this.#saveDraft(writeFlowFile(flow, {}), {});
 	}
 
 	/** 開著的流程從哪來（本機流程、雲端流程、分享連結、離線副本）；在首頁是本機。 */
@@ -406,8 +411,10 @@ export class FlowFile {
 		let made;
 		try {
 			made = await this.#editor.adapters.server.createFlow({ name: flow.name, field: flow.field });
-		} catch {
-			this.#openError = m.file_cloud_create_unreachable();
+		} catch (e) {
+			// 伺服器說我沒登入了（帳號被停用、在別的地方登出）：回到沒登入的首頁說原因（#435）
+			if (signedOutError(e)) return void this.#editor.home.signedOut();
+			this.#openError = cloudFailText(e, m.file_cloud_create_unreachable());
 			return;
 		}
 		await this.openCloud(made.id);
@@ -422,19 +429,27 @@ export class FlowFile {
 	 */
 	async openCloud(id: string, refresh = false, still = () => true, first: OfflineCopy | null = null) {
 		const { server, offline: store } = this.#editor.adapters;
-		let found: CloudFlow | null = null;
+		let found: CloudFlow | null | 'deleted' = null;
 		let copy: OfflineCopy | null = first;
 		try {
 			if (!copy) found = await server.cloudFlow(id);
-		} catch {
+		} catch (e) {
 			copy = (await store.copies()).find((c) => c.flowId === id) ?? null;
 			if (!copy) {
-				if (!refresh && still()) this.#openError = m.file_cloud_open_unreachable();
+				if (refresh || !still()) return;
+				// 伺服器說我沒登入了（帳號被停用、在別的地方登出）：回到沒登入的首頁說原因（#435）
+				if (signedOutError(e)) return void this.#editor.home.signedOut();
+				this.#openError = cloudFailText(e, m.file_cloud_open_unreachable());
 				return;
 			}
 		}
 		if (copy) found = { id, flow: copy.flow, step: copy.step, updatedAt: '', role: copy.role, records: copy.records };
-		if (!found) {
+		// 從首頁點的、被擁有者刪掉了（410，#437）：跟重新整理首頁一樣，從清單拿掉、這台的那份刪掉，最上面黃的說被刪掉了
+		if (found === 'deleted' && !refresh) {
+			if (still()) await this.#deletedOnOpen(id);
+			return;
+		}
+		if (!found || found === 'deleted') {
 			if (still()) this.#openError = m.file_cloud_gone();
 			return;
 		}
@@ -586,8 +601,8 @@ export class FlowFile {
 		let found;
 		try {
 			found = await server.linkedFlow(token);
-		} catch {
-			this.#openError = m.file_link_unreachable();
+		} catch (e) {
+			this.#openError = cloudFailText(e, m.file_link_unreachable());
 			return;
 		}
 		if (!found) {
@@ -598,7 +613,7 @@ export class FlowFile {
 		const flow = found.flow as Flow;
 		const music = await this.#editor.readMusic(await this.#cloudAudio(flow, (audioId) => server.linkAudioBytes(token, audioId)));
 		this.#start(flow, 'cloud', newDraftId(), music);
-		this.#source = { kind: 'link', id: found.id };
+		this.#source = { kind: 'link', id: found.id, openedAt: Date.now() };
 		this.#rememberLast();
 		this.#editor.session.readOnly = m.cloud_only_view();
 	}
@@ -660,6 +675,23 @@ export class FlowFile {
 			}
 		}
 		next();
+	}
+
+	/**
+	 * 打開時伺服器說被擁有者刪了（410，#437）：首頁清單拿掉那支；這台有離線副本照 dropGoneCopies 刪掉、說被刪了
+	 * （還有沒傳的先擋住列出來）；沒有離線副本就直接說。不知道名字（不在清單裡）照舊寫打不開了。
+	 */
+	async #deletedOnOpen(id: string) {
+		const store = this.#editor.adapters.offline;
+		const name = this.#editor.home.forget(id);
+		const copies = await store.copies();
+		if (copies.some((c) => c.flowId === id)) {
+			await this.dropGoneCopies(
+				copies.map((c) => c.flowId).filter((f) => f !== id),
+				[id]
+			);
+		} else if (name) this.#revoked = deletedText(name);
+		else this.#openError = m.file_cloud_gone();
 	}
 
 	/** 被收回、被刪掉回首頁時，首頁最上面黃的那條（「你已經不能打開「…」。」）；沒有是空字串。 */
@@ -742,8 +774,8 @@ export class FlowFile {
 					return void server.deleteFlow(id).catch(() => {});
 				}
 			}
-		} catch {
-			session.notice = m.file_upload_unreachable();
+		} catch (e) {
+			session.notice = cloudFailText(e, m.file_upload_unreachable());
 			if (id) void server.deleteFlow(id).catch(() => {});
 			return;
 		} finally {
@@ -788,10 +820,11 @@ export class FlowFile {
 		let found;
 		try {
 			found = await adapters.server.cloudFlow(id);
-		} catch {
-			found = null;
+		} catch (e) {
+			return void (session.notice = cloudFailText(e, m.file_download_unreachable()));
 		}
-		if (!found) return void (session.notice = m.file_download_unreachable());
+		// 被刪了（410）、不再分享給我（404）：不是連不上（#435）
+		if (!found || found === 'deleted') return void (session.notice = m.file_download_gone());
 		const records = found.records.map((r) => ({ actionId: r.actionId, attempt: r.attempt as Attempt }));
 		const flow = putRecords(found.flow as Flow, records);
 		const audio = { ...music.bytes(flow) };
@@ -801,8 +834,8 @@ export class FlowFile {
 				const bytes = await adapters.server.audioBytes(id, a.id);
 				if (bytes) audio[a.id] = bytes;
 			}
-		} catch {
-			return void (session.notice = m.file_download_unreachable());
+		} catch (e) {
+			return void (session.notice = cloudFailText(e, m.file_download_unreachable()));
 		}
 		try {
 			const outcome = await adapters.download(writeFlowFile(flow, audio), fileName);
@@ -855,9 +888,9 @@ export class FlowFile {
 		const { session, music } = this.#editor;
 		if (session.unsavedOrAsking) return this.startNew();
 		const f = session.flow;
-		const bytes = f && this.ownsDraft ? writeFlowFile(f, music.bytes(f)) : null;
+		const draft = f && this.ownsDraft ? ([writeFlowFile(f, {}), draftMusic(f, music.bytes(f))] as const) : null;
 		session.open(null);
-		if (bytes) await this.#saveDraft(bytes);
+		if (draft) await this.#saveDraft(...draft);
 	}
 
 	/**
@@ -1011,12 +1044,16 @@ export class FlowFile {
 		} catch {
 			// 讀不到就當作沒有
 		}
-		const r = draft && readFlowFile(draft.bytes);
-		if (!draft || !r || r.kind !== 'ok') return false;
-		const unchanged = isFileDraftId(draft.bytes, id);
+		if (!draft) return false;
+		// 音樂另外存的放回去（跟檔案一樣的草稿是整包存的，位元組不變）
+		const bytes = withMusic(draft.bytes, draft.music);
+		const r = readFlowFile(bytes);
+		if (r.kind !== 'ok') return false;
+		this.#knowMusic(draft);
+		const unchanged = isFileDraftId(bytes, id);
 		// App 裡記著存到哪（#385）：存檔照樣蓋回那個檔
 		const target = loadSaveTarget(id);
-		await this.#openBytes(draft.bytes, unchanged ? flowFileName(r.flow.name) : null, target ? this.#editor.adapters.createSaver(target) : null, id, undefined, r, musicLater);
+		await this.#openBytes(bytes, unchanged ? flowFileName(r.flow.name) : null, target ? this.#editor.adapters.createSaver(target) : null, id, undefined, r, musicLater);
 		return true;
 	}
 
@@ -1129,6 +1166,7 @@ export class FlowFile {
 			this.#recent = this.#recent.map((f) => (f.id === id ? { ...f, busy: true } : f));
 			return 'busy';
 		}
+		this.#forgetMusic(id);
 		try {
 			await this.#editor.adapters.draftStore.clear(id);
 		} catch {
@@ -1203,15 +1241,29 @@ export class FlowFile {
 	}
 
 	/**
-	 * 編輯時自動存草稿：停手 1 秒才存（整個 zip 含音樂，不要每一下都存）。剛建好、還沒改的流程也存，重新整理救得回來。
+	 * 編輯時自動存草稿：停手 1 秒才存（不要每一下都存）。剛建好、還沒改的流程也存，重新整理救得回來。
 	 * 在檔案裡、沒有未存的修改（存好了、改回原樣）：草稿換回那個檔，首頁的最近的流程打開是沒改過的。
 	 * 流程換了（session 叫）、存好了、讀過草稿了都從頭算 1 秒。
+	 * 草稿裡還沒有另外存這些音樂（剛開檔、剛存檔後第一次改、舊格式的草稿、換了音樂）：現在就連音樂一起存，
+	 * 之後馬上關頁時只要寫流程（B02）。等換流程做完（#start 裡 session 先叫，音樂、在不在檔案裡還是上一支的）才看。
 	 */
 	#saveDraftLater() {
 		clearTimeout(this.#draftTimer);
 		this.#draftTimer = undefined;
 		if (!this.#draftChecked || !this.#editor.session.flow) return;
 		this.#draftTimer = setTimeout(() => this.#saveDraftNow(), DRAFT_DELAY_MS);
+		queueMicrotask(() => {
+			if (this.#draftTimer !== undefined && this.#musicNotStored()) this.#saveDraftNow();
+		});
+	}
+
+	/** 這支流程要放在草稿裡，草稿裡另外存的音樂又跟現在的不一樣（要連音樂一起寫）。 */
+	#musicNotStored(): boolean {
+		const { session, music } = this.#editor;
+		const f = session.flow;
+		if (!f || this.#source.kind !== 'local' || !this.ownsDraft) return false;
+		const stored = this.#storedMusic;
+		return !(stored?.id === this.#draftId && stored.key === musicKey(draftMusic(f, music.bytes(f))));
 	}
 
 	/**
@@ -1224,8 +1276,9 @@ export class FlowFile {
 		this.#draftTimer = undefined;
 		const f = session.flow;
 		if (!f || this.#source.kind !== 'local') return;
-		if (this.ownsDraft) void this.#saveDraft(writeFlowFile(f, music.bytes(f)));
-		else if (this.#fileBytes) void this.#saveDraft(this.#fileBytes);
+		// 音樂另外存：音樂沒變就只寫流程（幾 KB），關分頁時寫得完（B02）
+		if (this.ownsDraft) void this.#saveDraft(writeFlowFile(f, {}), draftMusic(f, music.bytes(f)));
+		else if (this.#fileBytes) void this.#saveDraft(this.#fileBytes, {});
 	}
 
 	/** 跟別的分頁說現在正在編哪支流程：跟上次說的不一樣，先說上一支「不編了」。 */
@@ -1259,13 +1312,24 @@ export class FlowFile {
 
 	/**
 	 * 存這支流程的草稿。存不了（例：私密視窗）就算了，草稿只是保險。
+	 * bytes 是流程檔，music 是另外存的音樂（整包存的、沒有音樂是 {}）：音樂跟這份草稿已經存的一樣就不再寫（B02）。
 	 * 這份草稿第一次存：草稿超過 5 支流程的，丟跟檔案一樣（沒改過）的、舊的先丟；改過沒存的不丟（首頁提醒，教練自己丟）。
 	 */
-	async #saveDraft(bytes: Uint8Array): Promise<void> {
+	async #saveDraft(bytes: Uint8Array, music: DraftMusic): Promise<void> {
 		const id = this.#draftId;
 		const store = this.#editor.adapters.draftStore;
+		// 呼叫當下就記：音樂還在寫時又要存（關分頁），不再寫一次音樂（同一個資料庫照順序寫）
+		const key = musicKey(music);
+		const same = this.#storedMusic?.id === id && this.#storedMusic.key === key;
+		this.#storedMusic = { id, key };
 		try {
-			await store.save(id, bytes);
+			await (same ? store.save(id, bytes) : store.save(id, bytes, music));
+		} catch {
+			// 沒存進去：不知道草稿裡有什麼音樂了，下次連音樂一起寫
+			this.#forgetMusic(id);
+			return;
+		}
+		try {
 			this.#draftsChanged();
 			if (this.#countedDraftId === id) return;
 			this.#countedDraftId = id;
@@ -1285,11 +1349,24 @@ export class FlowFile {
 	async #changedDraft(id: string) {
 		try {
 			const d = await this.#editor.adapters.draftStore.load(id);
-			if (d && fileDraftId(d.bytes) !== id && readFlowFile(d.bytes).kind === 'ok') return d;
+			if (d && fileDraftId(d.bytes) !== id && readFlowFile(d.bytes).kind === 'ok') {
+				this.#knowMusic(d);
+				return d;
+			}
 		} catch {
 			// 草稿只是保險
 		}
 		return null;
+	}
+
+	/** 讀到一份草稿（要打開它）：記下它另外存了哪些音樂，打開後沒換音樂就不再寫（重新整理後馬上改、馬上再重新整理也寫得完，B02）。 */
+	#knowMusic(d: Draft) {
+		this.#storedMusic = { id: d.id, key: musicKey(d.music) };
+	}
+
+	/** 清掉了這支流程的草稿：它另外存的音樂也沒了。 */
+	#forgetMusic(id: string) {
+		if (this.#storedMusic?.id === id) this.#storedMusic = null;
 	}
 
 	/** 丟掉一支流程的草稿：先問別的分頁，有分頁正在編它就不丟。 */
@@ -1299,6 +1376,7 @@ export class FlowFile {
 
 	/** 清掉一支流程的草稿（不問）。清不了就算了。 */
 	#clearDraft(id: string) {
+		this.#forgetMusic(id);
 		this.#editor.adapters.draftStore
 			.clear(id)
 			.then(() => {
@@ -1383,6 +1461,11 @@ function missingAudioText(name: string, files: string[]): string {
 /** 有這個瀏覽器（App）解不開的音樂檔：播放時那一段沒聲音。 */
 function brokenAudioText(): string {
 	return host().shell.inApp ? m.file_broken_audio_app() : m.file_broken_audio();
+}
+
+/** 流程用到的音樂，照草稿另外存的樣子：流程檔裡的路徑 → 位元組。 */
+function draftMusic(flow: Flow, audio: AudioBytes): DraftMusic {
+	return Object.fromEntries(flow.audio.filter((a) => audio[a.id]).map((a) => [a.file, audio[a.id]]));
 }
 
 /** 剛建好的流程的草稿 id：每次都不一樣。 */

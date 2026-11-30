@@ -312,6 +312,8 @@ describe('在場上拖人', () => {
 	it('鍵盤：Tab 停得到人，Enter 跟點一下一樣（Shift 加選、拿掉），空白鍵不選（留給播放）；方向鍵移 1/4 格、Shift 移一格，連續移算一步', async () => {
 		const { session, dot } = setup();
 		expect(dot.getAttribute('tabindex')).toBe('0');
+		// 用鍵盤停到他（不是滑鼠點的）：方向鍵才移他
+		(dot as SVGGElement).focus();
 		await fireEvent.keyDown(dot, { key: 'Enter' });
 		expect(session.selectedMemberIds).toEqual(['m1']);
 		await fireEvent.keyDown(dot, { key: 'Enter', shiftKey: true });
@@ -502,6 +504,7 @@ describe('在場上選人、整組拖', () => {
 
 	it('鍵盤：選了好幾個人時，在其中一個上按方向鍵整組一起移', async () => {
 		const { session, dot } = setup(['m1', 'm2']);
+		(dot('m1') as SVGGElement).focus();
 		await fireEvent.keyDown(dot('m1'), { key: 'ArrowLeft' });
 		expect(posOf(session, 'm1')[0]).toBeCloseTo(-0.4572, 4);
 		expect(posOf(session, 'm2')[0]).toBeCloseTo(1 - 0.4572, 4);

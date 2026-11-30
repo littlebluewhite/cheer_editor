@@ -2,7 +2,7 @@
 // 房間連不上時分得出被收回、被刪掉（不一直重連）；App 裡的雲端音樂經過殼（#382）。
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FORMAT_VERSION, type Flow } from '#lib/core';
-import { ServerUnreachable, httpServer } from '#lib/server-api.js';
+import { CloudError, ServerUnreachable, httpServer } from '#lib/server-api.js';
 import { m } from '#lib/paraglide/messages.js';
 import { appShell } from '#lib/app-shell.js';
 import { scenarioShell } from '#lib/scenario-shell.js';
@@ -159,8 +159,10 @@ describe('房間問網路 adapter：有沒有網路', () => {
 });
 
 describe('拿一支雲端流程', () => {
-	it('被擁有者刪了（410）：跟打不開一樣是 null，不說連不上', async () => {
+	it('被擁有者刪了（410）：是 deleted，不說連不上（#437）；沒有這支、沒權限（404）是 null', async () => {
 		vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 410 })));
+		expect(await httpServer().cloudFlow('c1')).toBe('deleted');
+		vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 404 })));
 		expect(await httpServer().cloudFlow('c1')).toBeNull();
 	});
 });
@@ -172,10 +174,17 @@ describe('登出', () => {
 	});
 
 	// 403 是擋 CSRF 的 middleware（server/src/csrf.rs）擋下的：沒走到登出，伺服器上還登入著。
-	for (const status of [403, 503]) {
-		it(`伺服器回 ${status}：沒登出成，說連不上（畫面別當作登出了）`, async () => {
+	// 不是連不上（#435）：403 是被拒絕、503 是伺服器回錯，帶狀態碼
+	for (const [status, kind] of [
+		[403, 'refused'],
+		[503, 'server']
+	] as const) {
+		it(`伺服器回 ${status}：沒登出成，丟 ${kind}（畫面別當作登出了）`, async () => {
 			vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status })));
-			await expect(httpServer().logout()).rejects.toThrow(ServerUnreachable);
+			const failed = await httpServer().logout().catch((e: unknown) => e);
+			expect(failed).toBeInstanceOf(CloudError);
+			expect(failed).not.toBeInstanceOf(ServerUnreachable);
+			expect(failed).toMatchObject({ kind, status });
 		});
 	}
 });

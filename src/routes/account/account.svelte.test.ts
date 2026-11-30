@@ -98,6 +98,34 @@ describe('我的帳號頁', () => {
 		expect(state.users[0].password).toBe(lin.password);
 	});
 
+	it('新密碼太短被擋：紅字在新密碼下面、那一格標紅；再打新密碼就收掉（B44）', async () => {
+		await accountPage();
+		const form = section('改密碼');
+		await changePassword(lin.password, 'abc');
+		const next = within(form).getByLabelText('新密碼');
+		const alert = within(form).getByRole('alert');
+		expect(alert.textContent).toBe('還差 12 個字。');
+		expect(next.getAttribute('aria-invalid')).toBe('true');
+		expect(next.getAttribute('aria-errormessage')).toBe(alert.id);
+		// 改現在的密碼不收：錯的不是那一格
+		await fireEvent.input(within(form).getByLabelText('現在的密碼'), { target: { value: lin.password + ' ' } });
+		expect(within(form).getByRole('alert')).toBeTruthy();
+		await fireEvent.input(next, { target: { value: NEWER } });
+		expect(within(form).queryByRole('alert')).toBeNull();
+		expect(next.getAttribute('aria-invalid')).toBeNull();
+	});
+
+	it('現在的密碼不對：紅字在現在的密碼下面、那一格標紅；再打那一格就收掉', async () => {
+		await accountPage();
+		const form = section('改密碼');
+		await changePassword('不對的密碼不對的密碼不對的密碼', NEWER);
+		const current = within(form).getByLabelText('現在的密碼');
+		expect(current.getAttribute('aria-invalid')).toBe('true');
+		expect(within(form).getByLabelText('新密碼').getAttribute('aria-invalid')).toBeNull();
+		await fireEvent.input(current, { target: { value: lin.password } });
+		expect(within(form).queryByRole('alert')).toBeNull();
+	});
+
 	it('「登出這台裝置」：登出，回首頁；這台的離線副本清掉（#261）', async () => {
 		const { state, went, offline } = await accountPage();
 		await offline.store.saveCopy({ flowId: 'c1', name: '流程', savedAt: 1, openedAt: 1, role: 'owner', step: 0, flow: {}, records: [] });

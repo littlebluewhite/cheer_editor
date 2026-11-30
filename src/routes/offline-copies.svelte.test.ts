@@ -317,6 +317,30 @@ describe('登出、被收回、被刪掉', () => {
 		expect(o.offline.copyIds()).toEqual(['c1']);
 		expect(screen.getByRole('alert').textContent).toContain('你已經不能打開「王教練的流程」。這台留著的那份也刪掉了。');
 	});
+
+	it('首頁沒重新整理，點擁有者刪掉的那支（410）：從清單拿掉、那份刪掉，最上面黃的說被擁有者刪掉了，不寫「打不開了」（#437 U157）', async () => {
+		const s = await openedTwo();
+		expect(within(screen.getByRole('list', { name: '分享給我的' })).getByText('離線可開')).toBeTruthy();
+		s.deleteFlow('c2');
+		await openFromHome('王教練的流程');
+		expect(s.page.session.flow).toBeNull();
+		expect(screen.getByRole('list', { name: '分享給我的' }).textContent).not.toContain('王教練的流程');
+		expect(s.offline.copyIds()).toEqual(['c1']);
+		expect(screen.getByRole('alert').textContent).toContain('「王教練的流程」被擁有者刪掉了。這台留著的那份也刪掉了。');
+		expect(screen.queryByText('這支流程打不開了')).toBeNull();
+	});
+
+	it('沒有離線副本的也一樣：從清單拿掉，黃的說被擁有者刪掉了（#437 U157）', async () => {
+		const s = home([cloudFlow('c1', '流程1'), cloudFlow('c2', '王教練的流程', 'recorder')]);
+		await settle();
+		s.deleteFlow('c2');
+		await openFromHome('王教練的流程');
+		expect(s.page.session.flow).toBeNull();
+		expect(screen.getByRole('list', { name: '分享給我的' }).textContent).not.toContain('王教練的流程');
+		expect(screen.getByRole('list', { name: '我的流程' }).textContent).toContain('流程1');
+		expect(screen.getByRole('alert').textContent!.trim()).toBe('「王教練的流程」被擁有者刪掉了。');
+		expect(screen.queryByText('這支流程打不開了')).toBeNull();
+	});
 });
 
 describe('記的人刪除帳號了（#369）：這台的離線副本下次連上就不寫他的名字', () => {

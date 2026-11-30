@@ -10,7 +10,9 @@
 		memberMarkers,
 		MAX_STRIPS,
 		MIN_STRIPS,
+		readNumber,
 		type FieldLayout,
+		type Flow,
 		type MarkerStyle,
 		type TimeRules
 	} from '#lib/core';
@@ -21,6 +23,7 @@
 	import Modal from './Modal.svelte';
 	import { isLongMarker } from '#lib/marker.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { invalid } from './field-error';
 	import { revealAlert } from './reveal';
 
 	interface Props {
@@ -45,8 +48,14 @@
 		(Object.keys(DEFAULT_TIME_RULES) as (keyof TimeRules)[]).every((k) => flow.timeRules[k] === DEFAULT_TIME_RULES[k])
 	);
 
+	const uid = $props.id();
+	/** 按鈕、選單、角色名字送的被擋時，原因寫在哪（U03）：哪個角色那一列（角色 id）、新增角色、規則警告、標記。null：對話框最下面。 */
+	let errorAt = $state<string | null>(null);
+	const ADD_ROLE = 'add-role';
+
 	function addRole(e: SubmitEvent) {
 		e.preventDefault();
+		errorAt = ADD_ROLE;
 		ask.send({ name: 'addCustomRole', args: [{ name: roleName, meaning: '' }] }, { done: () => (roleName = '') });
 	}
 
@@ -60,15 +69,17 @@
 	/** 調整好了的提醒：吸附會丟掉原本的位置，再調回原本的場地也回不去（N31）。對話框裡寫一次，也接在「已調整場地」的提示後面（旁邊有復原）。 */
 	const SNAPPED_NOTE = m.flow_settings_snapped_note();
 	const SNAPPED = m.flow_settings_snapped();
-	let fieldNote = $state('');
+	/** 調整好、大家吸附了的那份流程：還是它（沒復原、沒再改）才寫「要回原狀請按復原」（B42）。 */
+	let snappedFlow = $state.raw<Flow | null>(null);
+	const fieldNote = $derived(snappedFlow && session.flow === snappedFlow ? SNAPPED : '');
 
 	/** 調整場地；被擋或取消就把兩個欄位退回現在的場地。 */
 	function applyField() {
-		fieldNote = '';
+		snappedFlow = null;
 		return fieldAsk.send({ name: 'adjustField', args: [{ strips, layout }] }, {
 			done: () => {
 				if (!flow.members.length) return;
-				fieldNote = SNAPPED;
+				snappedFlow = session.flow;
 				session.noteChange(SNAPPED_NOTE);
 			},
 			revert: () => {
@@ -96,14 +107,22 @@
 	}
 
 	function update(patch: Partial<TimeRules>) {
+		errorAt = 'rules';
 		ask.send({ name: 'updateTimeRules', args: [patch] });
 	}
 
-	/** 一個秒數；被擋就把那一格還原成實際的值，原因記在那一格（空白、看不懂是 NaN，交給流程核心擋）。 */
+	/**
+	 * 一個秒數：打的字先由核心讀（全形當半形；空白、不是數字各有原因），範圍交給流程核心擋。
+	 * 被擋就把那一格還原成實際的值，原因記在那一格；收下了欄位改顯示正規的數字。
+	 */
 	function secondsField(key: (typeof fields)[number][0], label: string) {
 		return commitField(ask, label, {
-			send: (text) => ({ name: 'updateTimeRules', args: [{ [key]: parseFloat(text) }] }),
-			actual: () => String(flow.timeRules[key])
+			send: (text) => {
+				const read = readNumber(text, {});
+				return read.kind === 'blocked' ? { blocked: read } : { name: 'updateTimeRules', args: [{ [key]: read.value }] };
+			},
+			actual: () => String(flow.timeRules[key]),
+			normalize: true
 		});
 	}
 
@@ -123,6 +142,16 @@
 	] as const;
 </script>
 
+<!-- 一格被擋的原因：寫在那一格下面（U03） -->
+{#snippet fieldError(field: string, id: string)}
+	{#if ask.fieldErrors[field]}<p class="error" {id} {@attach revealAlert(ask.failures)}>{ask.fieldErrors[field]}</p>{/if}
+{/snippet}
+
+<!-- 按鈕、選單、角色名字被擋的原因：寫在送出的地方下面 -->
+{#snippet errorAtSpot(at: string | null, id?: string)}
+	{#if ask.error && errorAt === at}<p class="error" {id} {@attach revealAlert(ask.failures)}>{ask.error}</p>{/if}
+{/snippet}
+
 <Modal label={m.flow_settings_title()} class="dialog flow-dialog" {ask} confirms={[fieldAsk]} {onclose} {beforeclose}>
 	{#snippet children(close)}
 		<header class="dialog-head">
@@ -135,10 +164,12 @@
 				aria-label={m.text_length_flow_name()}
 				value={flow.name}
 				bind:this={nameInput}
+				{...invalid(ask.fieldErrors[m.text_length_flow_name()], `${uid}-name-error`)}
 				{@attach nameField}
 				onkeydown={onenter}
 			/>
 		</label>
+		{@render fieldError(m.text_length_flow_name(), `${uid}-name-error`)}
 		<section class="rules field">
 			<b
 				>{m.flow_settings_field()}<span class="now"
@@ -161,11 +192,13 @@
 						step="1"
 						data-strips
 						bind:value={strips}
+						{...invalid(fieldAsk.error, `${uid}-strips-error`)}
+						oninput={() => fieldAsk.edited()}
 						onkeydown={onenter}
 					/>
 				</label>
-				<label class="radio"><input type="radio" name="layout" value="vertical" bind:group={layout} />{m.flow_settings_vertical()}</label>
-				<label class="radio"><input type="radio" name="layout" value="horizontal" bind:group={layout} />{m.flow_settings_horizontal()}</label>
+				<label class="radio"><input type="radio" name="layout" value="vertical" bind:group={layout} onchange={() => fieldAsk.edited()} />{m.flow_settings_vertical()}</label>
+				<label class="radio"><input type="radio" name="layout" value="horizontal" bind:group={layout} onchange={() => fieldAsk.edited()} />{m.flow_settings_horizontal()}</label>
 				<button
 					type="button"
 					class="adjust"
@@ -175,7 +208,7 @@
 			</div>
 			<span class="note">{m.flow_settings_field_note()}</span>
 			{#if fieldAsk.question}<ConfirmList ask={fieldAsk} />{/if}
-			{#if fieldAsk.error}<p class="error" {@attach revealAlert(fieldAsk.failures)}>{fieldAsk.error}</p>{/if}
+			{#if fieldAsk.error}<p class="error" id="{uid}-strips-error" {@attach revealAlert(fieldAsk.failures)}>{fieldAsk.error}</p>{/if}
 			{#if fieldNote}<p class="note" role="status">{fieldNote}</p>{/if}
 		</section>
 		<section class="rules" class:off={!flow.timeRules.on}>
@@ -196,18 +229,21 @@
 			{#if !flow.timeRules.on}
 				<span class="note">{m.flow_settings_rules_off()}</span>
 			{/if}
+			{@render errorAtSpot('rules')}
 			{#each fields as [key, label] (key)}
 				<label class="num">
 					{label}
 					<input
-						type="number"
-						min="1"
+						type="text"
+						inputmode="decimal"
 						data-autofocus={focus === key || undefined}
 						value={flow.timeRules[key]}
+						{...invalid(ask.fieldErrors[label], `${uid}-${key}-error`)}
 						{@attach secondsField(key, label)}
 						onkeydown={onenter}
 					/>
 				</label>
+				{@render fieldError(label, `${uid}-${key}-error`)}
 			{/each}
 		</section>
 		<section class="rules markers">
@@ -218,11 +254,15 @@
 						type="radio"
 						name="markers"
 						checked={(flow.markers ?? 'number') === s.key}
-						onchange={() => ask.send({ name: 'setMarkers', args: [s.key] })}
+						onchange={() => {
+							errorAt = 'markers';
+							ask.send({ name: 'setMarkers', args: [s.key] });
+						}}
 					/>
 					{s.label}
 				</label>
 			{/each}
+			{@render errorAtSpot('markers')}
 			{#if flow.markers === 'initial'}
 				<span class="note">{m.flow_settings_initial_note()}</span>
 			{/if}
@@ -248,16 +288,22 @@
 								aria-label={m.flow_settings_role_name({ name: role.name })}
 								value={role.name}
 								bind:this={roleInputs[role.id]}
+								{...invalid(ask.error && errorAt === role.id, `${uid}-role-error`)}
 								{@attach customRoleNameField(ask, role)}
+								onchange={() => (errorAt = role.id)}
 								onkeydown={onenter}
 							/><CharCount field="roleName" input={roleInputs[role.id]} value={role.name} quiet />
 							<button
 								type="button"
 								class="ghost icon"
 								aria-label={m.flow_settings_delete_role({ name: role.name })}
-								onclick={() => ask.send({ name: 'deleteCustomRole', args: [role.id] })}
+								onclick={() => {
+									errorAt = role.id;
+									ask.send({ name: 'deleteCustomRole', args: [role.id] });
+								}}
 								><Icon name="trash" size={14} /></button
 							>
+							{@render errorAtSpot(role.id, `${uid}-role-error`)}
 						</li>
 					{/each}
 				</ul>
@@ -272,13 +318,17 @@
 					placeholder={m.text_length_role_name()}
 					bind:value={roleName}
 					bind:this={roleNameInput}
+					{...invalid(ask.error && errorAt === ADD_ROLE, `${uid}-add-role-error`)}
+					oninput={() => {
+						if (errorAt === ADD_ROLE) ask.edited();
+					}}
 				/><CharCount field="roleName" input={roleNameInput} value={roleName} />
 				<button type="submit">{m.flow_settings_add_role()}</button>
 			</form>
+			{@render errorAtSpot(ADD_ROLE, `${uid}-add-role-error`)}
 			<span class="note">{m.flow_settings_roles_note()}</span>
 		</section>
-		{#each Object.values(ask.fieldErrors) as error (error)}<p class="error" {@attach revealAlert(ask.failures)}>{error}</p>{/each}
-		{#if ask.error}<p class="error" {@attach revealAlert(ask.failures)}>{ask.error}</p>{/if}
+		{@render errorAtSpot(null)}
 	{/snippet}
 </Modal>
 
@@ -357,9 +407,23 @@
 		gap: 6px;
 		align-items: center;
 	}
+	/* 那個角色被擋的原因寫在那一列下面（換一行） */
+	.role-list li {
+		flex-wrap: wrap;
+	}
+	.role-list .error {
+		flex-basis: 100%;
+	}
+	/* 名字框佔滿那一排剩下的寬度：8 個字放得下（U91） */
 	.role-list input,
 	.add-role input {
-		width: 9em;
+		flex: 1;
+		min-width: 9em;
+	}
+	/* 字數只在名字框有焦點時看得到，但一直佔著位置：離開名字框時垃圾桶不跳，點下去不會點空（B41） */
+	.role-list :global(.char-count[hidden]) {
+		display: inline;
+		visibility: hidden;
 	}
 	.num {
 		display: flex;
@@ -370,7 +434,8 @@
 	.rules.off .num {
 		opacity: 0.5;
 	}
-	input[type='number'] {
+	input[type='number'],
+	.num input {
 		width: 6em;
 		text-align: right;
 		font-variant-numeric: tabular-nums;

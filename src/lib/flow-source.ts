@@ -19,8 +19,8 @@ export type FlowSource =
 	| { readonly kind: 'cloud'; readonly id: string; readonly steps: CloudSteps }
 	/** 斷網時從這台的離線副本打開的雲端流程（#261）：savedAt 是那份是什麼時候的樣子（毫秒）；連上了就換成雲端流程。 */
 	| { readonly kind: 'offline'; readonly id: string; readonly steps: CloudSteps; readonly savedAt: number }
-	/** 用分享連結看的（沒有權限，#251）：只拿到編排，檢視模式，不連房間。 */
-	| { readonly kind: 'link'; readonly id: string };
+	/** 用分享連結看的（沒有權限，#251）：只拿到編排，檢視模式，不連房間；openedAt 是什麼時候打開的（毫秒，不會自動更新，#437）。 */
+	| { readonly kind: 'link'; readonly id: string; readonly openedAt: number };
 
 /** 本機流程（也是在首頁時）的來源。 */
 export const LOCAL: FlowSource = Object.freeze({ kind: 'local' });

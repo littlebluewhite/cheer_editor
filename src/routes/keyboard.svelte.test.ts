@@ -1,4 +1,6 @@
 // 編輯畫面的鍵盤（#95）：空白鍵照一般網頁、輸入框裡的 ⌘Z 退回流程、方向鍵移人合成一步、Home／End、分頁。
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { describe, expect, it } from 'vitest';
@@ -233,11 +235,150 @@ describe('輸入框裡的 ⌘Z／Ctrl+Z', () => {
 	});
 });
 
+/** 按一下鍵（keydown、keyup 都送到焦點所在的地方）；回傳 keydown 有沒有被 preventDefault（被攔下來是 false）。 */
+async function press(key: string, init: KeyboardEventInit = {}) {
+	const el = document.activeElement ?? document.body;
+	const sent = await fireEvent.keyDown(el, { key, ...init });
+	await fireEvent.keyUp(document.activeElement ?? document.body, { key, ...init });
+	return sent;
+}
+
+/**
+ * 從上方列的「八拍表」按 Tab 進到場地：瀏覽器把焦點放到 SVG 裡畫在最前面的人（jsdom 沒有 Tab 的預設動作，這裡代做），
+ * 再照名單一直按 Tab 到 id。
+ */
+async function tabTo(id: string) {
+	const before = screen.getByRole('button', { name: '八拍表' });
+	before.focus();
+	await fireEvent.keyDown(before, { key: 'Tab' });
+	document.querySelector<SVGGElement>('.dot[data-member-id]')!.focus();
+	await fireEvent.keyUp(document.activeElement!, { key: 'Tab' });
+	for (let i = 0; i < 10 && document.activeElement !== dot(id); i++) await press('Tab');
+	expect(document.activeElement).toBe(dot(id));
+}
+
+/** 滑鼠點場上的人：按下時瀏覽器把焦點放到他身上（jsdom 不會，這裡代做），放開才算點。 */
+async function clickDot(id: string, shiftKey = false) {
+	await fireEvent.pointerDown(dot(id), { clientX: 0, clientY: 0, button: 0, shiftKey });
+	dot(id).focus();
+	await fireEvent.pointerUp(dot(id), { clientX: 0, clientY: 0, shiftKey });
+}
+
+describe('場地的焦點和選取（#415）', () => {
+	const at = (id: string) => dot(id).getAttribute('transform');
+	const where = () => Object.fromEntries(['m1', 'm2', 'm3', 'm4'].map((id) => [id, at(id)]));
+
+	it('滑鼠點一個人只是選他：方向鍵移播放頭，人不動；拖完人再按 Shift＋→ 也一樣（B03-A）', async () => {
+		const session = setup();
+		const before = where();
+		await clickDot('m2');
+		expect(session.selectedMemberIds).toEqual(['m2']);
+		await press('ArrowRight');
+		expect(position()).toBe('音樂 1 1-2');
+		await press('ArrowRight', { shiftKey: true });
+		expect(position()).toBe('音樂 1 2-1');
+		expect(where()).toEqual(before);
+		expect(session.canUndo).toBe(false);
+	});
+
+	it('Tab 停到人身上才移人；移的是他，播放頭不動（B03-A）', async () => {
+		setup();
+		const before = where();
+		await tabTo('m2');
+		expect(await press('ArrowRight')).toBe(false);
+		expect(position()).toBe('音樂 1 1-1');
+		expect(at('m2')).not.toBe(before.m2);
+		expect({ ...where(), m2: before.m2 }).toEqual(before);
+	});
+
+	it('鍵盤 Shift＋Enter 拿掉某人：焦點移到還選著的人，方向鍵移還選著的那幾個（B03-B）', async () => {
+		setup();
+		const before = where();
+		await tabTo('m1');
+		await press('Enter');
+		await press('Tab');
+		await press('Enter', { shiftKey: true });
+		await press('Tab');
+		await press('Enter', { shiftKey: true });
+		await press('Enter', { shiftKey: true });
+		expect(['m1', 'm2']).toContain(document.activeElement?.getAttribute('data-member-id'));
+		await press('ArrowUp');
+		expect(at('m1')).not.toBe(before.m1);
+		expect(at('m2')).not.toBe(before.m2);
+		expect(at('m3')).toBe(before.m3);
+		expect(position()).toBe('音樂 1 1-1');
+	});
+
+	it('滑鼠 Shift＋點拿掉某人：方向鍵移還選著的那幾個，不移剛拿掉的（B03-B）', async () => {
+		const session = setup();
+		const before = where();
+		await clickDot('m1');
+		await clickDot('m2', true);
+		await clickDot('m3', true);
+		await clickDot('m3', true);
+		expect(session.selectedMemberIds).toEqual(['m1', 'm2']);
+		await press('ArrowUp');
+		expect(at('m1')).not.toBe(before.m1);
+		expect(at('m2')).not.toBe(before.m2);
+		expect(at('m3')).toBe(before.m3);
+	});
+
+	it('框選幾個人後按方向鍵：移的是這整組人，播放頭不動（B03-C）', async () => {
+		const session = setup();
+		const before = where();
+		const svg = document.querySelector('svg.field')!;
+		await fireEvent.pointerDown(svg, { clientX: -5000, clientY: -5000, button: 0 });
+		await fireEvent.pointerMove(svg, { clientX: 5000, clientY: 5000 });
+		await fireEvent.pointerUp(svg, { clientX: 5000, clientY: 5000 });
+		expect(session.selectedMemberIds).toEqual(['m1', 'm2', 'm3', 'm4']);
+		expect(await press('ArrowRight')).toBe(false);
+		expect(position()).toBe('音樂 1 1-1');
+		for (const id of ['m1', 'm2', 'm3', 'm4']) expect(at(id), id).not.toBe(before[id]);
+		// 合成復原的一步
+		await fireEvent.keyDown(window, { key: 'z', metaKey: true });
+		expect(where()).toEqual(before);
+		expect(session.canUndo).toBe(false);
+	});
+
+	it('Tab 到場上的人照名單號碼走；最後一個再按 Tab、第一個按 Shift＋Tab 就出場地（U113）', async () => {
+		setup();
+		// 播放頭在 1-1 時小美、小芳在上面（畫在最後）：畫的順序是小A、小B、小美、小芳
+		expect([...document.querySelectorAll('.dot[data-member-id]')].map((g) => g.getAttribute('data-member-id'))).toEqual([
+			'm2',
+			'm3',
+			'm1',
+			'm4'
+		]);
+		await tabTo('m1');
+		const seen = ['m1'];
+		for (let i = 0; i < 3; i++) {
+			expect(await press('Tab')).toBe(false);
+			seen.push(document.activeElement!.getAttribute('data-member-id')!);
+		}
+		expect(seen).toEqual(['m1', 'm2', 'm3', 'm4']);
+		// 最後一個：不攔，瀏覽器從畫在最後的人往外走
+		expect(await press('Tab')).toBe(true);
+		expect(document.activeElement).toBe(dot('m4'));
+		// 往回到第一個，再 Shift＋Tab：不攔，焦點先放到畫在最前面的人，瀏覽器從那裡往場地外面走
+		for (let i = 0; i < 3; i++) expect(await press('Tab', { shiftKey: true })).toBe(false);
+		expect(document.activeElement).toBe(dot('m1'));
+		expect(await press('Tab', { shiftKey: true })).toBe(true);
+		expect(document.activeElement).toBe(dot('m2'));
+	});
+
+	it('焦點外圈是虛線，選取外圈不是：兩個看得出不一樣（B03）', () => {
+		const src = readFileSync(join(import.meta.dirname, '..', 'lib', 'components', 'Field.svelte'), 'utf8');
+		const block = (selector: string) => src.match(new RegExp(`\\n\\t+${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
+		expect(block('.dot .focus-ring')).toMatch(/stroke-dasharray:/);
+		expect(block('.dot.selected .ring')).not.toMatch(/stroke-dasharray:/);
+	});
+});
+
 describe('方向鍵移人', () => {
 	it('連續移同一批人算一步；中間做了別的操作就斷開', async () => {
 		const session = setup();
 		const start = dot('m1').getAttribute('transform');
-		dot('m1').focus();
+		await tabTo('m1');
 		await fireEvent.keyDown(dot('m1'), { key: 'ArrowRight' });
 		await fireEvent.keyDown(dot('m1'), { key: 'ArrowRight' });
 		await fireEvent.keyDown(dot('m1'), { key: 'ArrowDown' });
@@ -250,12 +391,15 @@ describe('方向鍵移人', () => {
 		expect(dot('m1').getAttribute('transform')).toBe(moved);
 
 		// 換一批人：斷開
+		await tabTo('m2');
 		await fireEvent.keyDown(dot('m2'), { key: 'ArrowLeft' });
+		await tabTo('m1');
 		await fireEvent.keyDown(dot('m1'), { key: 'ArrowLeft' });
 		// 中間改了別的：斷開
 		await fireEvent.click(tab('隊員'));
 		const name = screen.getByLabelText('第 4 位隊員的名字') as HTMLInputElement;
 		await fireEvent.change(name, { target: { value: '芳芳' } });
+		await tabTo('m1');
 		await fireEvent.keyDown(dot('m1'), { key: 'ArrowLeft' });
 		const steps = [];
 		while (session.undo()) steps.push(1);
