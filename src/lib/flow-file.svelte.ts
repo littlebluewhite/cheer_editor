@@ -429,7 +429,7 @@ export class FlowFile {
 	 */
 	async openCloud(id: string, refresh = false, still = () => true, first: OfflineCopy | null = null) {
 		const { server, offline: store } = this.#editor.adapters;
-		let found: CloudFlow | null = null;
+		let found: CloudFlow | null | 'deleted' = null;
 		let copy: OfflineCopy | null = first;
 		try {
 			if (!copy) found = await server.cloudFlow(id);
@@ -444,7 +444,12 @@ export class FlowFile {
 			}
 		}
 		if (copy) found = { id, flow: copy.flow, step: copy.step, updatedAt: '', role: copy.role, records: copy.records };
-		if (!found) {
+		// 從首頁點的、被擁有者刪掉了（410，#437）：跟重新整理首頁一樣，從清單拿掉、這台的那份刪掉，最上面黃的說被刪掉了
+		if (found === 'deleted' && !refresh) {
+			if (still()) await this.#deletedOnOpen(id);
+			return;
+		}
+		if (!found || found === 'deleted') {
 			if (still()) this.#openError = m.file_cloud_gone();
 			return;
 		}
@@ -608,7 +613,7 @@ export class FlowFile {
 		const flow = found.flow as Flow;
 		const music = await this.#editor.readMusic(await this.#cloudAudio(flow, (audioId) => server.linkAudioBytes(token, audioId)));
 		this.#start(flow, 'cloud', newDraftId(), music);
-		this.#source = { kind: 'link', id: found.id };
+		this.#source = { kind: 'link', id: found.id, openedAt: Date.now() };
 		this.#rememberLast();
 		this.#editor.session.readOnly = m.cloud_only_view();
 	}
@@ -670,6 +675,23 @@ export class FlowFile {
 			}
 		}
 		next();
+	}
+
+	/**
+	 * 打開時伺服器說被擁有者刪了（410，#437）：首頁清單拿掉那支；這台有離線副本照 dropGoneCopies 刪掉、說被刪了
+	 * （還有沒傳的先擋住列出來）；沒有離線副本就直接說。不知道名字（不在清單裡）照舊寫打不開了。
+	 */
+	async #deletedOnOpen(id: string) {
+		const store = this.#editor.adapters.offline;
+		const name = this.#editor.home.forget(id);
+		const copies = await store.copies();
+		if (copies.some((c) => c.flowId === id)) {
+			await this.dropGoneCopies(
+				copies.map((c) => c.flowId).filter((f) => f !== id),
+				[id]
+			);
+		} else if (name) this.#revoked = deletedText(name);
+		else this.#openError = m.file_cloud_gone();
 	}
 
 	/** 被收回、被刪掉回首頁時，首頁最上面黃的那條（「你已經不能打開「…」。」）；沒有是空字串。 */
@@ -802,7 +824,7 @@ export class FlowFile {
 			return void (session.notice = cloudFailText(e, m.file_download_unreachable()));
 		}
 		// 被刪了（410）、不再分享給我（404）：不是連不上（#435）
-		if (!found) return void (session.notice = m.file_download_gone());
+		if (!found || found === 'deleted') return void (session.notice = m.file_download_gone());
 		const records = found.records.map((r) => ({ actionId: r.actionId, attempt: r.attempt as Attempt }));
 		const flow = putRecords(found.flow as Flow, records);
 		const audio = { ...music.bytes(flow) };

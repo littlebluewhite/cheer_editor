@@ -46,6 +46,7 @@
 	import { tellShellScreen } from '#lib/shell-screen.svelte.js';
 	import { ROLE_NAMES } from '#lib/role-names.js';
 	import { shareTokenIn } from '#lib/share-link.js';
+	import { faceLetters } from '#lib/face-letters.js';
 	import { localDate } from '#lib/local-date.js';
 	import { NEW_SITE_URL, OLD_SITE } from '#lib/old-site.js';
 	import AccountMenu from '#lib/components/AccountMenu.svelte';
@@ -283,6 +284,8 @@
 	/** 誰開著的頭像顏色：照使用者 id 一人一個（同一個人換分頁、重新整理還是同一個顏色）。 */
 	const FACE_COLORS = ['#1d4ed8', '#be185d', '#047857', '#b45309', '#6d28d9', '#0e7490', '#b91c1c', '#4d7c0f'];
 	const faceColor = (userId: number) => FACE_COLORS[userId % FACE_COLORS.length];
+	/** 誰開著的頭像上的字：第一個字撞了寫第一個不一樣的字（#437）。 */
+	const presentLetters = $derived(faceLetters(cloud?.present.map((p) => p.name) ?? []));
 	// 換編輯、檢視模式：告訴伺服器（別人的在場名單寫「編輯中」「檢視中」，#253）
 	$effect(() => {
 		cloud?.setEditing(!session.viewing);
@@ -1016,9 +1019,9 @@
 							<!-- 誰開著（#253）：上方列放不下頭像，一人一行寫名字和在編輯還是檢視；自己不列 -->
 							{#if cloud?.present.length}
 								<ul class="present-rows" aria-label={m.editor_present()}>
-									{#each cloud.present as p (p.userId)}
+									{#each cloud.present as p, i (p.userId)}
 										<li>
-											<span class="present-face" style:--face={faceColor(p.userId)} aria-hidden="true">{p.name.slice(0, 1)}</span>
+											<span class="present-face" style:--face={faceColor(p.userId)} aria-hidden="true">{presentLetters[i]}</span>
 											{p.editing ? m.editor_present_editing({ name: p.name }) : m.editor_present_viewing({ name: p.name })}
 										</li>
 									{/each}
@@ -1150,10 +1153,10 @@
 					<!-- 誰開著（#253）：別人的頭像放在「分享」左邊，一人一個顏色，右下小圖示是在編輯（筆）還是檢視（眼睛）；自己不列 -->
 					{#if cloud?.present.length}
 						<ul class="present" aria-label={m.editor_present()}>
-							{#each cloud.present as p (p.userId)}
+							{#each cloud.present as p, i (p.userId)}
 								{@const doing = p.editing ? m.editor_present_editing({ name: p.name }) : m.editor_present_viewing({ name: p.name })}
 								<li class="present-face" style:--face={faceColor(p.userId)} title={doing} aria-label={doing}>
-									<span aria-hidden="true">{p.name.slice(0, 1)}</span>
+									<span aria-hidden="true">{presentLetters[i]}</span>
 									<span class="present-mode" aria-hidden="true"><Icon name={p.editing ? 'pencil' : 'eye'} size={10} /></span>
 								</li>
 							{/each}
@@ -1179,6 +1182,10 @@
 				<p class="copy-bar" role="status" aria-label={m.editor_offline()}>
 					{m.editor_offline_copy({ time: draftTime(new Date(editor.file.source.savedAt)) })}
 				</p>
+			{/if}
+			<!-- 用分享連結看的（#437）：不連房間、不會自動更新，同一個位置寫是幾點打開時的樣子、要重新整理 -->
+			{#if editor.file.source.kind === 'link'}
+				<p class="copy-bar" role="status">{m.editor_link_view({ time: draftTime(new Date(editor.file.source.openedAt)) })}</p>
 			{/if}
 		</header>
 

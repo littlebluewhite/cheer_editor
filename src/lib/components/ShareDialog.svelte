@@ -3,11 +3,13 @@
 	// 擁有者：最上面 email、權限（預設編輯者）、「加入」（Enter 也算）；每個人右邊一個選單改權限、「收回」（不用確認）。
 	// 不是擁有者：只看得到名字、權限（沒有 email），最下面「離開這支流程」（要確認）。右下「完成」。
 	// 「分享連結」一段（#251）：擁有者有開關，開著時連結加「複製」；不是擁有者看得到開著沒、開著時也能複製。
+	// 關掉要先問（舊連結會永遠失效，#437）。連結開著時收回某人，提醒他拿過連結還看得到，給「關掉連結換一條」（也先問）。
 	// 移交（#252）：選單裡「設為擁有者（移交）」（被停用的人選不到），要確認；擁有者最下面「刪掉這支流程」，問一次。
 	import { onMount } from 'svelte';
 	import { getEditor } from '#lib/editor.svelte.js';
 	import { ROLE_NAMES } from '#lib/role-names.js';
 	import { shareUrl } from '#lib/share-link.js';
+	import { faceLetters } from '#lib/face-letters.js';
 	import { cloudFailText, type Person, type Role, type ShareProblem } from '#lib/server-api.js';
 	import ConfirmList from './ConfirmList.svelte';
 	import Icon from './Icon.svelte';
@@ -42,11 +44,15 @@
 	const emailErrorId = `${uid}-email-error`;
 	/** 做好了什麼（綠字，例：收回了王教練的權限。）。 */
 	let done = $state('');
+	/** 剛收回權限的人（連結開著時）：提醒他拿過連結還看得到；沒有是空字串。 */
+	let stillSees = $state('');
 	/** 分享連結：開著是連結的那串字，關著 null；還沒拿到是 undefined。 */
 	let link = $state<string | null | undefined>(undefined);
 	/** 在問的事：離開、刪掉這支流程、移交給誰。 */
-	let asking = $state.raw<{ kind: 'leave' } | { kind: 'delete' } | { kind: 'handOver'; to: Person } | null>(null);
+	let asking = $state.raw<{ kind: 'leave' } | { kind: 'delete' } | { kind: 'handOver'; to: Person } | { kind: 'linkOff' } | { kind: 'renewLink' } | null>(null);
 
+	/** 名單頭像上的字：第一個字撞了寫第一個不一樣的字（#437）。 */
+	const letters = $derived(faceLetters((people ?? []).map((p) => p.name)));
 	const amOwner = $derived(people?.some((p) => p.me && p.role === 'owner') ?? false);
 
 	onMount(() => {
@@ -62,8 +68,10 @@
 
 	/** 擁有者開、關分享連結（關掉再打開，伺服器換一條新的）。 */
 	async function switchLink(on: boolean) {
+		asking = null;
 		error = '';
 		done = '';
+		stillSees = '';
 		try {
 			link = await server.switchShareLink(flowId, on);
 		} catch (e) {
@@ -71,9 +79,35 @@
 		}
 	}
 
+	/** 關掉連結換一條（問過了）：關掉再打開，伺服器換一條新的；打開時出錯就是關著。 */
+	async function renewLink() {
+		asking = null;
+		error = '';
+		done = '';
+		stillSees = '';
+		try {
+			link = await server.switchShareLink(flowId, false);
+			link = await server.switchShareLink(flowId, true);
+			done = m.share_link_renewed();
+		} catch (e) {
+			error = failed(e);
+		}
+	}
+
+	/** 開關：打開直接開；關掉先問（舊連結會永遠失效），開關先留在開著，答了才變。 */
+	function toggleLink(box: HTMLInputElement) {
+		if (box.checked) return void switchLink(true);
+		box.checked = true;
+		error = '';
+		done = '';
+		stillSees = '';
+		asking = { kind: 'linkOff' };
+	}
+
 	async function copy(url: string) {
 		error = '';
 		done = '';
+		stillSees = '';
 		try {
 			await navigator.clipboard.writeText(url);
 			done = m.share_copied();
@@ -100,6 +134,7 @@
 		if (!email.trim()) return;
 		error = emailError = '';
 		done = '';
+		stillSees = '';
 		try {
 			const r = await server.share(flowId, email.trim(), role);
 			if (Array.isArray(r)) {
@@ -116,6 +151,7 @@
 		const value = menu.value;
 		error = '';
 		done = '';
+		stillSees = '';
 		if (value === 'owner') {
 			menu.value = p.role;
 			asking = { kind: 'handOver', to: p };
@@ -125,6 +161,7 @@
 			if (value === 'revoke') {
 				people = await server.revoke(flowId, p.userId);
 				done = m.share_revoked({ name: p.name });
+				if (link) stillSees = p.name;
 			} else {
 				people = await server.setRole(flowId, p.userId, value as Role);
 			}
@@ -178,6 +215,12 @@
 		if (asking.kind === 'delete') {
 			return { message: m.share_delete_confirm({ flow: flowName }), label: m.share_delete(), run: deleteFlow };
 		}
+		if (asking.kind === 'linkOff') {
+			return { message: m.share_link_off_confirm(), label: m.share_link_off_button(), run: () => switchLink(false) };
+		}
+		if (asking.kind === 'renewLink') {
+			return { message: m.share_link_renew_confirm(), label: m.share_link_renew_button(), run: renewLink };
+		}
 		const { to } = asking;
 		return {
 			message: m.share_hand_over_confirm({ flow: flowName, name: to.name }),
@@ -212,11 +255,17 @@
 		{#if emailError}<p class="error" id={emailErrorId} {@attach revealAlert(emailError)}>{emailError}</p>{/if}
 		{#if error}<p class="error" {@attach revealAlert()}>{error}</p>{/if}
 		{#if done}<p class="done" role="status">{done}</p>{/if}
+		{#if stillSees && link}
+			<p class="still-sees">
+				<span>{m.share_revoked_link_on({ name: stillSees })}</span>
+				<button type="button" onclick={() => (asking = { kind: 'renewLink' })}>{m.share_link_renew()}</button>
+			</p>
+		{/if}
 		<h3 id="share-people">{m.share_people()}</h3>
 		<ul class="people" aria-labelledby="share-people">
-			{#each people ?? [] as p (p.userId)}
+			{#each people ?? [] as p, i (p.userId)}
 				<li>
-					<span class="avatar" aria-hidden="true">{p.name.slice(0, 1)}</span>
+					<span class="avatar" aria-hidden="true">{letters[i]}</span>
 					<span class="who">
 						<span class="name"
 							>{p.me ? m.share_name_you({ name: p.name }) : p.name}{#if p.disabled}<span class="off">{m.users_status_disabled()}</span>{/if}</span
@@ -241,7 +290,7 @@
 				<h3 id="share-link">{m.share_link()}</h3>
 				{#if amOwner}
 					<label class="switch"
-						><input type="checkbox" role="switch" checked={link !== null} onchange={(e) => switchLink(e.currentTarget.checked)} />{link
+						><input type="checkbox" role="switch" checked={link !== null} onchange={(e) => toggleLink(e.currentTarget)} />{link
 							? m.share_link_on_owner()
 							: m.share_link_off()}</label
 					>
@@ -336,6 +385,14 @@
 	}
 	.done {
 		color: var(--new-line);
+	}
+	.still-sees {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px 8px;
+		margin: 0;
+		color: var(--warn-text);
 	}
 	.link-part {
 		display: grid;

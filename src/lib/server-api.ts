@@ -205,8 +205,8 @@ export interface ServerAdapter {
 	 * 不收回原因（超過 16 MB 也是，share_flow_too_big）。音樂檔另外用 uploadAudio 傳。
 	 */
 	uploadFlow(doc: FlowDocument): Promise<CloudFlowSummary | FlowBlocked>;
-	/** 拿一支雲端流程（帶我的權限）；沒有這支、沒有權限、被刪了是 null。 */
-	cloudFlow(id: string): Promise<CloudFlow | null>;
+	/** 拿一支雲端流程（帶我的權限）；沒有這支、沒有權限是 null；被擁有者刪了（刪的時候我有權限，410）是 'deleted'（#437）。 */
+	cloudFlow(id: string): Promise<CloudFlow | null | 'deleted'>;
 
 	// 分享（#250）：分享、改權限、收回只有擁有者能做；離開只有不是擁有者的能做。
 	/** 有權限的人（擁有者在最前面）；只有擁有者拿得到別人的 email。沒有權限是 null。 */
@@ -440,8 +440,9 @@ export function httpServer(base = '', network: NetworkAdapter = browserNetwork()
 		async cloudFlow(id) {
 			const res = await get(`flows/${encodeURIComponent(id)}`);
 			if (res.ok) return (await res.json()) as CloudFlow;
-			// 410：被擁有者刪了
-			if (res.status === 404 || res.status === 410) return null;
+			// 410：被擁有者刪了（#437：首頁點了要從清單拿掉、說被刪了）
+			if (res.status === 410) return 'deleted';
+			if (res.status === 404) return null;
 			throw await failureOf(res);
 		},
 		async people(flowId) {

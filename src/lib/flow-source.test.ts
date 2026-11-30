@@ -89,8 +89,8 @@ describe('流程來源', () => {
 		expect(s.editor.file.source).toHaveProperty('steps', s.editor.file.cloud);
 	});
 
-	it('分享連結：只有 id', async () => {
-		expect((await linkOnly()).editor.file.source).toEqual({ kind: 'link', id: 'c1' });
+	it('分享連結：id 和什麼時候打開的（#437）', async () => {
+		expect((await linkOnly()).editor.file.source).toEqual({ kind: 'link', id: 'c1', openedAt: expect.any(Number) });
 	});
 
 	it('離線副本：帶那份是什麼時候的樣子', async () => {
