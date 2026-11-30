@@ -8,6 +8,7 @@
 	import AccountCard from '#lib/components/AccountCard.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import { httpServer, type LinkInfo, type PasswordProblem, type ServerAdapter } from '#lib/server-api.js';
+	import { invalid } from '#lib/components/field-error.js';
 	import { revealAlert } from '#lib/components/reveal.js';
 	import { host } from '#lib/host.js';
 	import { appDevice } from '#lib/app-shell.js';
@@ -32,6 +33,10 @@
 	let problem = $state.raw<PasswordProblem | 'unreachable' | null>(null);
 	let busy = $state(false);
 	const count = $derived(charCount(password));
+	/** 密碼那一格的錯誤（太短、外洩過）：寫在密碼下面，再打密碼就收掉（B44）；連不上伺服器不是那一格的錯。 */
+	const passwordProblem = $derived(problem && problem !== 'unreachable' ? problem : null);
+	const uid = $props.id();
+	const errorId = `${uid}-password-error`;
 
 	onMount(() => {
 		token = location.hash.slice(1);
@@ -78,17 +83,27 @@
 			</label>
 			<label class="field" for="new-password">{m.account_password()}</label>
 			<span class="with-show">
-				<input id="new-password" type={show ? 'text' : 'password'} autocomplete="new-password" required bind:value={password} />
+				<input
+					id="new-password"
+					type={show ? 'text' : 'password'}
+					autocomplete="new-password"
+					required
+					bind:value={password}
+					{...invalid(passwordProblem, errorId)}
+					oninput={() => {
+						if (passwordProblem) problem = null;
+					}}
+				/>
 				<button type="button" class="btn ghost" aria-pressed={show} onclick={() => (show = !show)}><Icon name="eye" size={14} />{m.account_show()}</button>
 			</span>
-			<p class="count" class:enough={count >= MIN}>{m.account_password_count({ count, min: MIN })}</p>
-			{#if problem && problem !== 'unreachable'}
-				<p class="error" {@attach revealAlert()}>
-					{problem.kind === 'breached'
+			{#if passwordProblem}
+				<p class="error" id={errorId} {@attach revealAlert()}>
+					{passwordProblem.kind === 'breached'
 						? m.account_password_breached()
-						: (problem.missing === 1 ? m.account_password_short_one : m.account_password_short)({ n: problem.missing })}
+						: (passwordProblem.missing === 1 ? m.account_password_short_one : m.account_password_short)({ n: passwordProblem.missing })}
 				</p>
 			{/if}
+			<p class="count" class:enough={count >= MIN}>{m.account_password_count({ count, min: MIN })}</p>
 			{#if problem === 'unreachable'}<p class="error" {@attach revealAlert()}>{m.server_unreachable()}</p>{/if}
 			<p class="hint">{m.account_password_any()}</p>
 			<button type="submit" class="btn primary wide" disabled={busy}>{m.account_save_password()}</button>

@@ -46,6 +46,7 @@
 	import CharCount from './CharCount.svelte';
 	import ConfirmList from './ConfirmList.svelte';
 	import CueGrid from './CueGrid.svelte';
+	import { invalid } from './field-error';
 	import { reveal, revealAlert, stickyBottom } from './reveal';
 	import Icon from './Icon.svelte';
 	import RoleGlossary from './RoleGlossary.svelte';
@@ -191,6 +192,9 @@
 	type Spot = 'name' | 'category' | 'color' | 'start' | 'length' | 'people' | 'note' | 'add';
 	/** 被擋的原因寫在哪：教練剛改的那一格、按 Enter 的那一格、或「新增動作」鈕旁邊，右邊欄不用自己捲過去。null：表單最下面。 */
 	let errorAt = $state<Spot | null>(null);
+	const uid = $props.id();
+	/** 被擋的原因寫在這一格下面時，這一格標紅（#412）。 */
+	const invalidAt = (at: Spot) => invalid(ask.error && errorAt === at, `${uid}-${at}-error`);
 
 	/** 改了表單（at：改的是哪一格）：改選到的動作就馬上送出（草稿的 update）；新增時什麼都不做（等按「新增動作」）。 */
 	function changed(at: Spot) {
@@ -376,7 +380,7 @@
 
 <!-- 被擋的原因寫在教練剛改的那一格（或按的鈕）旁邊：不用捲去找。在看得到的範圍外、或在黏底的「新增動作」後面，就捲出來（N03）。 -->
 {#snippet errorAtSpot(at: Spot, wide = false)}
-	{#if ask.error && errorAt === at}<p class="error" class:wide {@attach revealAlert(ask.failures)}>{ask.error}</p>{/if}
+	{#if ask.error && errorAt === at}<p class="error" class:wide id="{uid}-{at}-error" {@attach revealAlert(ask.failures)}>{ask.error}</p>{/if}
 {/snippet}
 
 <!-- 新動作表單裡按 Esc 不往上傳：編輯頁的 Esc 會取消選人，連帶清掉表單裡選好的人和任務角色。 -->
@@ -398,6 +402,7 @@
 			aria-label={msg.action_form_name()}
 			bind:value={draft.name}
 			bind:this={nameInput}
+			{...invalidAt('name')}
 			onchange={() => changed('name')}
 			onkeydown={(e) => addOnEnter(e, 'name')}
 			placeholder={action ? msg.action_form_name_placeholder() : msg.action_form_new_name_placeholder()}
@@ -462,6 +467,7 @@
 				<input
 						aria-label={msg.action_form_start()}
 						bind:value={draft.startText}
+						{...invalidAt('start')}
 						onchange={() => changed('start')}
 						onkeydown={(e) => addOnEnter(e, 'start')}
 						onfocus={() => draft.focusSlotField('startText')}
@@ -480,6 +486,7 @@
 				<input
 						aria-label={msg.action_form_length()}
 						bind:value={draft.lengthText}
+						{...invalidAt('length')}
 						onchange={lengthChanged}
 						onkeydown={(e) => addOnEnter(e, 'length')}
 						onfocus={() => draft.focusSlotField('lengthText')}
@@ -632,7 +639,14 @@
 
 		<label class="note">
 			<span class="cap note-cap">{msg.text_length_note()}<CharCount field="note" input={noteInput} value={draft.note} /></span>
-			<textarea aria-label={msg.text_length_note()} rows="2" bind:value={draft.note} bind:this={noteInput} onchange={() => changed('note')}></textarea>
+			<textarea
+				aria-label={msg.text_length_note()}
+				rows="2"
+				bind:value={draft.note}
+				bind:this={noteInput}
+				{...invalidAt('note')}
+				onchange={() => changed('note')}
+			></textarea>
 			{@render errorAtSpot('note')}
 		</label>
 

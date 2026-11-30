@@ -99,4 +99,24 @@ describe('插入八拍', () => {
 		await fireEvent.click(screen.getByRole('button', { name: '插入' }));
 		expect(screen.getByRole('alert').textContent).toBe('「騰翻」會超過這段的結尾，最多插 12 拍');
 	});
+
+	it('被擋之後改了數字或單位：舊的紅字收掉、那一格不再標紅（U89）', async () => {
+		const { editor } = setup();
+		editor.playback.seek(16 * 0.2);
+		await fireEvent.click(screen.getByRole('button', { name: '插入八拍' }));
+		const count = screen.getByLabelText('插入幾個');
+		await fireEvent.input(count, { target: { value: '2' } });
+		await fireEvent.click(screen.getByRole('button', { name: '插入' }));
+		expect(screen.getByRole('alert')).toBeTruthy();
+		expect(count.getAttribute('aria-invalid')).toBe('true');
+		await fireEvent.change(screen.getByLabelText('單位'), { target: { value: 'beat' } });
+		expect(screen.queryByRole('alert')).toBeNull();
+		expect(count.getAttribute('aria-invalid')).toBeNull();
+
+		await fireEvent.input(count, { target: { value: '99' } });
+		await fireEvent.click(screen.getByRole('button', { name: '插入' }));
+		expect(screen.getByRole('alert')).toBeTruthy();
+		await fireEvent.input(count, { target: { value: '1' } });
+		expect(screen.queryByRole('alert')).toBeNull();
+	});
 });

@@ -143,6 +143,20 @@ describe('調整場地（#169）', () => {
 		expect(within(dialog).getByRole('status').textContent).toBe(SNAPPED);
 	});
 
+	it('調整好了在對話框裡按 ⌘Z：場地回來，「要回原狀請按復原」那行收掉（B42）', async () => {
+		const page = editorPage(teamFlow());
+		render(Page, page.props);
+		const dialog = await openSettings();
+		const input = within(dialog).getByLabelText('條數');
+		await fireEvent.input(input, { target: { value: '7' } });
+		await fireEvent.keyDown(input, { key: 'Enter' });
+		expect(page.session.flow!.field.strips).toBe(7);
+		expect(within(dialog).getByRole('status').textContent).toBe(SNAPPED);
+		await fireEvent.keyDown(dialog, { key: 'z', metaKey: true });
+		expect(page.session.flow!.field.strips).toBe(9);
+		expect(within(dialog).queryByRole('status')).toBeNull();
+	});
+
 	it('改了場地直接關（關掉就套用）：關掉後提示一樣說改回去不會回原位（N31）', async () => {
 		const page = editorPage(teamFlow());
 		render(Page, page.props);
@@ -302,5 +316,44 @@ describe('點規則警告帶到出問題的地方、關掉的警告看得出來�
 		const dialog = screen.getByRole('dialog', { name: '流程設定' });
 		expect(document.activeElement).toBe(within(dialog).getByRole('checkbox', { name: /規則警告/ }));
 		expect(dialog.textContent).toContain('關著');
+	});
+});
+
+/** a 在 b 前面（文件順序）。 */
+const before = (a: Node, b: Node) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+describe('流程設定的錯誤寫在那一格旁邊（U03）', () => {
+	it('口號段最少打 200 按 Enter：原因寫在那一格下面（下一格前面），那一格標紅；再打就收掉', async () => {
+		render(Page, editorPage(teamFlow()).props);
+		const dialog = within(await openSettings());
+		const min = dialog.getByLabelText('口號段加起來最少（秒）');
+		await fireEvent.input(min, { target: { value: '200' } });
+		await fireEvent.change(min, { target: { value: '200' } });
+		const alert = dialog.getByRole('alert');
+		expect(min.getAttribute('aria-invalid')).toBe('true');
+		expect(min.getAttribute('aria-errormessage')).toBe(alert.id);
+		expect(before(min, alert) && before(alert, dialog.getByLabelText('音樂段加起來最多（秒）'))).toBe(true);
+		await fireEvent.input(min, { target: { value: '20' } });
+		expect(dialog.queryByRole('alert')).toBeNull();
+		expect(min.getAttribute('aria-invalid')).toBeNull();
+	});
+
+	it('流程名字清空被擋：原因寫在名字下面（場地前面），名字標紅', async () => {
+		render(Page, editorPage(teamFlow()).props);
+		const dialog = within(await openSettings());
+		const name = dialog.getByLabelText('流程名字');
+		await fireEvent.change(name, { target: { value: '   ' } });
+		const alert = dialog.getByRole('alert');
+		expect(name.getAttribute('aria-invalid')).toBe('true');
+		expect(before(name, alert) && before(alert, dialog.getByLabelText('條數'))).toBe(true);
+	});
+
+	it('任務角色名字被擋：原因寫在那個角色下面（新增角色那一格前面）', async () => {
+		render(Page, editorPage(withCustomRole()).props);
+		const dialog = within(await openSettings());
+		const role = dialog.getByDisplayValue('中心');
+		await fireEvent.change(role, { target: { value: '' } });
+		const alert = dialog.getByRole('alert');
+		expect(before(role, alert) && before(alert, dialog.getByLabelText('新的自訂任務角色'))).toBe(true);
 	});
 });

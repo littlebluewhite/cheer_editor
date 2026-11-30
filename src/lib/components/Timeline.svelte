@@ -38,6 +38,7 @@
 	import Icon from './Icon.svelte';
 	import Lanes from './Lanes.svelte';
 	import { followPointer } from './pointer';
+	import { invalid } from './field-error';
 	import { revealAlert } from './reveal';
 
 	interface Props {
@@ -232,8 +233,10 @@
 	let inserting = $state<{ anchor: HTMLElement } | null>(null);
 	let insertCount = $state('1');
 	let insertUnit = $state<'eight' | 'beat'>('eight');
-	/** 插入八拍被擋的原因畫在小窗裡。 */
+	/** 插入八拍被擋的原因畫在小窗裡；改了數字或單位就收掉（U89）。 */
 	const insertAsk = session.changeAsk({ label: m.timeline_insert() });
+	const uid = $props.id();
+	const insertErrorId = `${uid}-insert-error`;
 	/** 播放頭在哪一段的哪一格（插在這裡）。 */
 	const insertAt = $derived(toPosition(flow, playback.sec));
 	const insertSpan = $derived(spans.find((s) => s.segment.id === insertAt?.segmentId));
@@ -521,9 +524,15 @@
 			})}</span
 		>
 		<div class="insert-row">
-			<input aria-label={m.timeline_insert_count()} inputmode="decimal" bind:value={insertCount} />
+			<input
+				aria-label={m.timeline_insert_count()}
+				inputmode="decimal"
+				bind:value={insertCount}
+				{...invalid(insertAsk.error, insertErrorId)}
+				oninput={() => insertAsk.edited()}
+			/>
 			{#if music}
-				<select aria-label={m.timeline_unit()} bind:value={insertUnit}>
+				<select aria-label={m.timeline_unit()} bind:value={insertUnit} onchange={() => insertAsk.edited()}>
 					<option value="eight">{m.timeline_unit_eights()}</option>
 					<option value="beat">{m.timeline_unit_beats()}</option>
 				</select>
@@ -532,7 +541,7 @@
 			{/if}
 			<button type="submit" class="primary">{m.timeline_insert_button()}</button>
 		</div>
-		{#if insertAsk.error}<p class="error" {@attach revealAlert(insertAsk.failures)}>{insertAsk.error}</p>{/if}
+		{#if insertAsk.error}<p class="error" id={insertErrorId} {@attach revealAlert(insertAsk.failures)}>{insertAsk.error}</p>{/if}
 	</form>
 {/if}
 
