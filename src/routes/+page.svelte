@@ -536,6 +536,9 @@
 	session.segmentOpen = () => openSegmentId;
 	session.onswap = ({ switched, lostSegments }) => {
 		if (openSegmentId && lostSegments.includes(openSegmentId)) {
+			// 先離開那一段的編輯狀態：裡面打到一半的字不送（段已經沒了）。不然拆掉欄位時 Chrome 發 change，
+			// 在畫面更新中送出指令、改狀態（state_unsafe_mutation，#436 B45）
+			editor.adapters.pendingInput.settle();
 			playback.stopPreview();
 			openSegmentId = null;
 		}
