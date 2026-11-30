@@ -159,8 +159,10 @@ describe('房間問網路 adapter：有沒有網路', () => {
 });
 
 describe('拿一支雲端流程', () => {
-	it('被擁有者刪了（410）：跟打不開一樣是 null，不說連不上', async () => {
+	it('被擁有者刪了（410）：是 deleted，不說連不上（#437）；沒有這支、沒權限（404）是 null', async () => {
 		vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 410 })));
+		expect(await httpServer().cloudFlow('c1')).toBe('deleted');
+		vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 404 })));
 		expect(await httpServer().cloudFlow('c1')).toBeNull();
 	});
 });
