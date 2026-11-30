@@ -27,7 +27,7 @@
 		labelWhy,
 		musicLength,
 		musicOverrunSec,
-		readSegmentNumber,
+		readNumber,
 		said,
 		segmentSpans,
 		tapBpm,
@@ -140,19 +140,20 @@
 	const invalidAt = (key: SegmentNumberField) => invalid(ask.fieldErrors[LABELS[key]], errorId(key));
 
 	/**
-	 * 一格數字欄位（key 是改段的哪個欄位）：送出時打的字先由核心讀，讀得懂才改段。
-	 * 看不懂或被擋就把那一格還原成實際的值（actual 照那時候的流程算），原因記在那一格下面；再打字就收掉。
+	 * 一格數字欄位（key 是改段的哪個欄位）：送出時打的字先由核心讀（全形當半形；空白、不是數字各有原因），讀得懂才改段，範圍交給改段擋。
+	 * 看不懂或被擋就把那一格還原成實際的值（actual 照那時候的流程算），原因記在那一格下面；再打字就收掉。收下了欄位改顯示正規的數字。
 	 */
 	function numberField(key: SegmentNumberField, actual: () => number | undefined) {
 		return commitField(ask, LABELS[key], {
 			send: (text) => {
-				const value = readSegmentNumber(key, text);
+				const value = readNumber(text, {});
 				return value.kind === 'blocked'
 					? { blocked: value }
 					: { name: 'updateSegment', args: [segmentId, { [key]: value.value }, editor.music.lengths] };
 			},
 			actual: () => String(actual() ?? ''),
-			cancel: () => (fieldsKey += 1)
+			cancel: () => (fieldsKey += 1),
+			normalize: true
 		});
 	}
 

@@ -8,7 +8,7 @@ import {
 	loadSegmentAudio,
 	fitSegmentToAudio,
 	musicLength,
-	readSegmentNumber,
+	readNumber,
 	updateSegment,
 	type AudioLengths,
 	type MusicSegment
@@ -141,26 +141,6 @@ describe('改音樂段', () => {
 	});
 });
 
-describe('段設定欄位裡打的數字', () => {
-	it('全形當成半形；負的、超出範圍的照讀（交給指令擋下、說範圍）', () => {
-		expect(readSegmentNumber('bpm', ' １２．５ ')).toEqual({ kind: 'ok', value: 12.5 });
-		expect(readSegmentNumber('seconds', '－３')).toEqual({ kind: 'ok', value: -3 });
-		expect(readSegmentNumber('eights', '200')).toEqual({ kind: 'ok', value: 200 });
-		expect(readSegmentNumber('lastBeats', '9')).toEqual({ kind: 'ok', value: 9 });
-	});
-
-	it.each([
-		['bpm', 'BPM 要在 60 到 170 之間', { code: 'segment_bpm_range', min: 60, max: 170 }],
-		['firstBeatSec', '第一拍要是 0 秒以上', { code: 'segment_first_beat_range' }],
-		['eights', '八拍數要在 1 到 200 之間', { code: 'segment_eights_range', max: 200 }],
-		['lastBeats', '最後一個八拍的拍數要在 1 到 8 之間', { code: 'segment_last_beats_range' }],
-		['seconds', '口號段長度要在 0.1 到 300 秒之間', { code: 'segment_seconds_range', max: 300 }]
-	] as const)('%s 空白、看不懂就擋下，訊息跟超出範圍一樣寫能填的範圍', (field, message, why) => {
-		expect(readSegmentNumber(field, '')).toEqual({ kind: 'blocked', message, why });
-		expect(readSegmentNumber(field, 'abc')).toEqual({ kind: 'blocked', message, why });
-	});
-});
-
 /** 音樂 1 載入了歌.mp3（a1），第一拍、BPM 照給的。 */
 const withMusic = (firstBeatSec = 0, bpm = 150) =>
 	flowOf(updateSegment(flowOf(loadSegmentAudio(flowOf(addSegment(newFlow(), 'music')), 's1', '歌.mp3')), 's1', { firstBeatSec, bpm }));
@@ -235,9 +215,9 @@ describe('第一拍要在音樂結束之前（音樂多長由音樂檔庫給）'
 		});
 	});
 
-	it('第一拍打了大到算不出來的數（1e309、1e308）：還是說要在音樂結束之前，不說要 0 秒以上', () => {
-		for (const text of ['1e309', '1e308']) {
-			const value = readSegmentNumber('firstBeatSec', text);
+	it('第一拍打了大到算不出來的數（309 位、1 後面 308 個 0）：還是說要在音樂結束之前，不說要 0 秒以上', () => {
+		for (const text of ['9'.repeat(309), '1' + '0'.repeat(308)]) {
+			const value = readNumber(text, {});
 			expect(value.kind).toBe('ok');
 			if (value.kind !== 'ok') continue;
 			expect(updateSegment(withMusic(), 's1', { firstBeatSec: value.value }, {}, { a1: 30 })).toEqual(pastEnd('30.0'));

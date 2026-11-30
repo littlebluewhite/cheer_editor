@@ -4342,6 +4342,36 @@ await check('390×844（觸控）檢視畫面：站在場地正中心的人身�
 	return { ok: !!r && !r.露出來, value: r ?? '正中心沒有人' };
 });
 
+// ---------- 流程設定的自訂任務角色（#410） ----------
+
+/** 開一份有自訂任務角色 name（沒人用）的流程，打開流程設定，等名字框出來。 */
+async function openRoleSettings(name) {
+	await setViewport(1440, 900);
+	await openPracticeFlow(`flow = core.addCustomRole(flow, { name: ${JSON.stringify(name)}, meaning: '' }).flow;`);
+	await fromMenu('流程設定');
+	await waitFor(() => js(`return !!document.querySelector('.flow-dialog .role-list input')`));
+}
+
+await check('流程設定：點進任務角色名字框，再直接點垃圾桶，一次就刪掉（垃圾桶不會在點下時跳走，B41）', async () => {
+	await openRoleSettings('中心');
+	const box = await rectOf('.flow-dialog .role-list input');
+	await click(box.x, box.y);
+	const focused = await js(`return document.activeElement === document.querySelector('.flow-dialog .role-list input')`);
+	const trash = await rectOf('.flow-dialog .role-list button');
+	await click(trash.x, trash.y);
+	await sleep(200);
+	const left = await js(`return document.querySelectorAll('.flow-dialog .role-list li').length`);
+	const after = await js(`const b = document.querySelector('.flow-dialog .role-list button'); return b ? Math.round(b.getBoundingClientRect().left) : null;`);
+	return { ok: focused && left === 0, value: { 名字框有焦點: focused, 還剩幾個角色: left, 點下前垃圾桶左邊: Math.round(trash.left), 之後: after } };
+});
+
+await check('流程設定：任務角色的名字框放得下 8 個字（U91）', async () => {
+	await openRoleSettings('八個中文字的角色');
+	const r = await js(`const i = document.querySelector('.flow-dialog .role-list input');
+		return { 字寬: i.scrollWidth, 框寬: i.clientWidth };`);
+	return { ok: r.字寬 <= r.框寬, value: r };
+});
+
 if (pageErrors.length) {
 	console.log(`失敗  整個腳本跑完，頁面沒丟過例外`);
 	for (const e of pageErrors) console.log(`      在「${e.check}」時：${e.error.replaceAll('\n', '\n        ')}`);

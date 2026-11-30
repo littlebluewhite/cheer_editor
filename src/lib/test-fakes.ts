@@ -925,7 +925,7 @@ export function fakeServer(
 		},
 		async cloudFlow(id) {
 			const r = reach(id);
-			if (!r) return null;
+			if (!r) return deletedFor.get(id)?.some((e) => same(e, signedInEmail())) ? 'deleted' : null;
 			const records = (r.f.records ?? []).filter((x) => !x.gone).map((x) => cloudRecord(x, r.email));
 			return { id, flow: structuredClone(r.f.flow), step: r.f.step ?? 0, updatedAt: r.f.updatedAt, role: r.role, records };
 		},
