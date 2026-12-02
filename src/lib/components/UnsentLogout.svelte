@@ -1,6 +1,6 @@
 <script lang="ts">
 	// 登出時這台還有沒傳的成功率紀錄（#260、#191 的 A）：小框列每支流程幾筆，「先不要登出」（預設）、「丟掉，登出」。
-	// 首頁的帳號選單、我的帳號頁按登出時跳。首頁有網路時是傳過了還傳不上去（online，#436）：不叫人先連上網路。要求刪除帳號前傳不上去（#370）也跳這個，說明換成傳不上去那一句、丟掉的按鈕寫「丟掉，要求刪除帳號」（failed）。
+	// 首頁的帳號選單、我的帳號頁按登出時跳。首頁、我的帳號頁有網路時是傳過了還傳不上去（online，#436）：不叫人先連上網路。要求刪除帳號前傳不上去（#370）也跳這個，說明換成傳不上去那一句、丟掉的按鈕寫「丟掉，要求刪除帳號」（failed）。
 	import Modal from './Modal.svelte';
 	import { unsentCount, type UnsentRecords } from '#lib/offline-store.js';
 	import { m } from '#lib/paraglide/messages.js';

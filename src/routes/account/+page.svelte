@@ -1,6 +1,6 @@
 <script lang="ts">
 	// 我的帳號（#190）：名字（自己改）、Email 只顯示、改密碼（現在的密碼、新密碼）、「登出這台裝置」。
-	// 這台還有沒傳的成功率紀錄時，登出先跳小框（#260）。
+	// 這台還有沒傳的成功率紀錄時，登出先跳小框（#260）；有網路先傳一次，傳了還傳不上去的小框不叫人先連上網路（#436）。
 	// 「登出這台裝置」旁邊「要求刪除帳號」（#370）：要有網路；確認框寫會刪什麼、流程幾支幾支有分享。確認後帳號停用，
 	// 這台照登出做。這台還有沒傳的紀錄先傳上去；傳不上去（斷網、流程不在了）就先不送，跳登出那個小框說傳不上去（先不要、丟掉再送）。
 	// 管理員沒有這顆鈕，改寫一行怎麼辦。
@@ -15,6 +15,7 @@
 	import UnsentLogout from '#lib/components/UnsentLogout.svelte';
 	import { host } from '#lib/host.js';
 	import { appDevice } from '#lib/app-shell.js';
+	import { browserNetwork, type NetworkAdapter } from '#lib/network.js';
 	import { unsentFlows, type OfflineStore, type UnsentRecords } from '#lib/offline-store.js';
 	import { sendUnsent } from '#lib/send-unsent.js';
 	import {
@@ -37,8 +38,15 @@
 		go?: (url: string) => void;
 		/** 離線存放（#260）：登出前看這台還有沒有沒傳的紀錄；測試放假的。 */
 		offline?: OfflineStore;
+		/** 瀏覽器說有沒有網路：登出前有網路先傳沒傳的紀錄（#436）；測試放假的。 */
+		network?: NetworkAdapter;
 	}
-	let { server = httpServer(), go = (url) => location.assign(url), offline = host().createOfflineStore() }: Props = $props();
+	let {
+		server = httpServer(),
+		go = (url) => location.assign(url),
+		offline = host().createOfflineStore(),
+		network = browserNetwork()
+	}: Props = $props();
 
 	/** 跟伺服器一樣：至少 15 個看得到的字。 */
 	const MIN = 15;
@@ -114,8 +122,12 @@
 	let unsentAtLogout = $state.raw<UnsentRecords[] | null>(null);
 	/** 那個小框是要求刪除帳號跳的（#370）：「丟掉」之後送出要求，不是登出。 */
 	let unsentForDelete = $state(false);
-	/** 按登出：這台還有沒傳的紀錄就先問（小框），沒有就登出。 */
+	/** 登出前的小框是有網路時跳的：傳過了還傳不上去，不叫人先連上網路（#436）。 */
+	let unsentOnline = $state(false);
+	/** 按登出：有網路先傳一次（跟首頁一樣，#436）；這台還有沒傳的紀錄就先問（小框），沒有就登出。 */
 	async function logout() {
+		unsentOnline = network.online();
+		if (unsentOnline) await sendUnsent(server, offline);
 		const left = await unsentFlows(offline);
 		if (left.length) unsentAtLogout = left;
 		else await signOut();
@@ -302,6 +314,7 @@
 	<UnsentLogout
 		flows={unsentAtLogout}
 		failed={unsentForDelete}
+		online={unsentOnline}
 		onstay={() => {
 			unsentAtLogout = deleting = null;
 			unsentForDelete = false;

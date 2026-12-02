@@ -1227,6 +1227,11 @@ export function manualFrames() {
 /** 假伺服器帶著的假網路 adapter（testEditor 拿那個伺服器就用它）。 */
 const pairedNetwork = new WeakMap<ServerAdapter, NetworkAdapter>();
 
+/** 假伺服器帶著的假網路 adapter（沒有編輯器的頁面，例：我的帳號頁，拿這個）。 */
+export function networkOf(server: ServerAdapter): NetworkAdapter {
+	return pairedNetwork.get(server) ?? fakeNetwork().network;
+}
+
 /** 假的網路 adapter：一開始有沒有網路（預設有），set() 切（變了才通知）。 */
 export function fakeNetwork(online = true) {
 	let now = online;
