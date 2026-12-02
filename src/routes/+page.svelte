@@ -1120,6 +1120,11 @@
 							{/if}
 							<hr />
 							<button type="button" onclick={() => fromMenu(() => (printOpen = true))}><Icon name="print" />{m.editor_eight_sheet()}</button>
+							<!-- 電腦的視窗縮太小：「輸出影片」留著、是灰的，寫出原因（U105）。手機、iPad、App 放大視窗也做不了，照樣不出現；練習跟寬的一樣沒有 -->
+							{#if view === 'edit' && !touchScreen && !inApp}
+								<button type="button" disabled aria-describedby="menu-video-why"><Icon name="video" />{m.editor_export_video()}</button>
+								<p class="menu-why" id="menu-video-why">{m.editor_video_window_small()}</p>
+							{/if}
 						{:else}
 							<!-- 雲端流程每一步都存了：沒有開啟、新建，換成下載（擁有者、編輯者）（流程來源說的） -->
 							{#if can.download.ok}
@@ -1613,7 +1618,18 @@
 		/>
 	{/if}
 	{#if videoOpen}
-		<VideoExport {flow} {measure} onclose={() => (videoOpen = false)} />
+		<VideoExport
+			{flow}
+			{measure}
+			onclose={() => (videoOpen = false)}
+			onpickmusic={session.editable
+				? (id) => {
+						videoOpen = false;
+						openSegmentId = id;
+						openSegmentFile = null;
+					}
+				: undefined}
+		/>
 	{/if}
 	{#if shareOpen && editor.file.cloudId}
 		<ShareDialog flowId={editor.file.cloudId} flowName={flow.name} onclose={() => (shareOpen = false)} />
@@ -2777,6 +2793,15 @@
 	}
 	.menu-pop button:disabled {
 		color: #8b99b8;
+	}
+	/* 灰的那一項為什麼不能按（U105）：小字接在它下面；小窗是 max-content，字長（英文）就折行，不把小窗撐寬 */
+	.menu-why {
+		max-width: 220px;
+		margin: -2px 0 2px;
+		padding: 0 10px 0 36px;
+		color: #8b99b8;
+		font-size: 12px;
+		line-height: 1.4;
 	}
 	.menu-pop hr {
 		width: 100%;
