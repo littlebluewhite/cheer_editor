@@ -469,6 +469,35 @@ async fn reconnecting_catches_up_on_what_others_changed_meanwhile(db: sqlx::PgPo
     assert_eq!(heard[0]["step"], 3);
 }
 
+#[sqlx::test]
+async fn my_own_step_from_another_tab_is_marked_mine(db: sqlx::PgPool) {
+    // 同一個帳號開兩個分頁（或兩台裝置）：另一個分頁收到的改動帶 mine，畫面寫「你（另一個分頁）」（#436 U145）
+    let s = Server::new(db).await;
+    let lin = s.user("lin@example.com", "林教練").await;
+    let wang = s.user("wang@example.com", "王教練").await;
+    let id = s.create(&wang, "全國賽").await;
+    s.share(&wang, &id, lin.email, "editor").await;
+    let (mut a, _) = join_as(&s, &wang, &id, "tab-a", true).await;
+    let (mut a2, _) = join_as(&s, &wang, &id, "tab-a2", true).await;
+    let (mut b, _) = join_as(&s, &lin, &id, "tab-b", true).await;
+
+    let commands = json!([{ "name": "addSegment", "args": ["chant"] }]);
+    say(&mut a, json!({ "kind": "step", "stepId": "step-a", "seen": 0, "commands": commands })).await;
+    assert_eq!(reply(&mut a).await["kind"], "accepted");
+    let other_tab = reply(&mut a2).await;
+    assert_eq!((&other_tab["kind"], &other_tab["mine"]), (&json!("changed"), &json!(true)), "{other_tab}");
+    let someone_else = reply(&mut b).await;
+    assert_eq!((&someone_else["kind"], &someone_else["mine"]), (&json!("changed"), &json!(false)), "{someone_else}");
+
+    // 連回來補上的也一樣
+    drop(a2);
+    let (_, heard) = rejoin(&s, &wang, &id, "tab-a2", 0).await;
+    assert_eq!(heard[0]["kind"], "changed", "{heard:?}");
+    assert_eq!(heard[0]["mine"], true);
+    let (_, heard) = rejoin(&s, &lin, &id, "tab-b", 0).await;
+    assert_eq!(heard[0]["mine"], false, "{heard:?}");
+}
+
 /// 一直聽到房間關掉為止（在場名單、補上的改動跳過）；5 秒內沒關掉就失敗。
 async fn closed(socket: &mut Socket) {
     loop {

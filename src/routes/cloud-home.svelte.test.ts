@@ -62,8 +62,8 @@ describe('登入後的首頁', () => {
 		const cloud = screen.getByRole('region', { name: '雲端' });
 		const mine = within(cloud).getByRole('list', { name: '我的流程' });
 		expect([...mine.querySelectorAll('li')].map((li) => li.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
-			'校慶表演 11/6 15:20 改過',
-			'全國賽 11/5 09:03 改過'
+			'校慶表演 11/6 15:20 改過 ⋯',
+			'全國賽 11/5 09:03 改過 ⋯'
 		]);
 		const here = screen.getByRole('region', { name: '這台裝置' });
 		expect(within(here).getByRole('list', { name: '最近的流程' }).textContent).toContain('隊內練習');
@@ -184,5 +184,81 @@ describe('打開雲端流程', () => {
 		expect((screen.getByRole('button', { name: '編輯' }) as HTMLButtonElement).disabled).toBe(false);
 		await flush();
 		expect(s.drafts.all.size).toBe(0);
+	});
+});
+
+describe('清單每一列的「⋯」：改名、刪掉（#436 U147）', () => {
+	const flows = (): FakeCloudFlow[] => [
+		{ id: 'c1', owner: lin.email, flow: newFlowOf('全國賽'), updatedAt: at(11, 5, 9, 3) },
+		{ id: 'c2', owner: wang.email, flow: newFlowOf('王教練的流程'), updatedAt: at(11, 6, 16, 0), people: { [lin.email]: 'editor' } },
+		{ id: 'c3', owner: wang.email, flow: newFlowOf('只能看的'), updatedAt: at(11, 6, 17, 0), people: { [lin.email]: 'viewer' } }
+	];
+	const more = (name: string) => screen.queryByRole('button', { name: `「${name}」：更多` });
+	async function openMore(name: string) {
+		await fireEvent.click(more(name)!);
+		return within(screen.getByRole('menu'));
+	}
+
+	it('我的流程：改名、刪掉；分享給我改的：只有改名；只能看、只能記的：沒有「⋯」', async () => {
+		signedIn(flows());
+		await flush();
+		expect((await openMore('全國賽')).getAllByRole('menuitem').map((b) => b.textContent)).toEqual(['改名', '刪掉']);
+		await fireEvent.click(more('全國賽')!);
+		expect(screen.queryByRole('menu')).toBeNull();
+		expect((await openMore('王教練的流程')).getAllByRole('menuitem').map((b) => b.textContent)).toEqual(['改名']);
+		expect(more('只能看的')).toBeNull();
+	});
+
+	it('改名：打開那支、流程設定開著，焦點在流程名字；改了存到雲端', async () => {
+		const s = signedIn(flows());
+		await flush();
+		await fireEvent.click((await openMore('全國賽')).getByRole('menuitem', { name: '改名' }));
+		await flush();
+		await flush();
+		expect(s.page.editor.file.cloudId).toBe('c1');
+		const dialog = screen.getByRole('dialog', { name: /流程設定/ });
+		const name = within(dialog).getByLabelText('流程名字') as HTMLInputElement;
+		expect(document.activeElement).toBe(name);
+		await fireEvent.change(name, { target: { value: '全國賽 2027' } });
+		await flush();
+		expect(s.state.flows[0].flow.name).toBe('全國賽 2027');
+	});
+
+	it('刪掉：先問；確定後伺服器刪掉、清單拿掉那列、說刪掉了；這台的離線副本一起丟，不說「被擁有者刪掉了」', async () => {
+		const s = signedIn(flows());
+		await flush();
+		await fireEvent.click(screen.getByRole('button', { name: /^全國賽/ }));
+		await flush();
+		await fireEvent.click(screen.getByRole('button', { name: '首頁' }));
+		await flush();
+		expect(screen.getByRole('button', { name: /^全國賽/ }).textContent).toContain('離線可開');
+
+		await fireEvent.click((await openMore('全國賽')).getByRole('menuitem', { name: '刪掉' }));
+		const ask = screen.getByRole('dialog', { name: /^刪掉「全國賽」？/ });
+		expect(ask.textContent).toContain('所有人都打不開，成功率紀錄一起刪，不能復原。');
+		await fireEvent.click(within(ask).getByRole('button', { name: '取消' }));
+		expect(s.state.flows).toHaveLength(3);
+
+		await fireEvent.click((await openMore('全國賽')).getByRole('menuitem', { name: '刪掉' }));
+		await fireEvent.click(within(screen.getByRole('dialog', { name: /^刪掉「全國賽」？/ })).getByRole('button', { name: '刪掉' }));
+		await flush();
+		await flush();
+		expect(s.state.flows.map((f) => f.id)).toEqual(['c2', 'c3']);
+		expect(screen.queryByRole('button', { name: /^全國賽/ })).toBeNull();
+		expect(screen.getByText('刪掉了「全國賽」。')).toBeTruthy();
+		expect(document.body.textContent).not.toContain('被擁有者刪掉了');
+		expect((await s.page.editor.adapters.offline.copies()).map((c) => c.flowId)).toEqual([]);
+	});
+
+	it('刪掉時連不上伺服器：說連不上，那一列還在', async () => {
+		const s = signedIn(flows());
+		await flush();
+		s.state.unreachable = true;
+		await fireEvent.click((await openMore('全國賽')).getByRole('menuitem', { name: '刪掉' }));
+		await fireEvent.click(within(screen.getByRole('dialog', { name: /^刪掉「全國賽」？/ })).getByRole('button', { name: '刪掉' }));
+		await flush();
+		expect(s.state.flows).toHaveLength(3);
+		expect(screen.getByRole('button', { name: /^全國賽/ })).toBeTruthy();
+		expect(screen.getByRole('alert').textContent).toContain('連不上伺服器');
 	});
 });

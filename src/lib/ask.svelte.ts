@@ -20,7 +20,7 @@ import {
 	type ConfirmOption,
 	type Flow
 } from '#lib/core';
-import type { Said } from '#lib/core';
+import type { Said, Why } from '#lib/core';
 import { m } from '#lib/paraglide/messages.js';
 import { reasonText, whyText } from '#lib/reason-text.js';
 
@@ -71,6 +71,8 @@ export class Ask {
 	fieldErrors = $state<Record<string, string>>({});
 	/** 沒成功（被擋、要問）幾次：同一句原因又出現一次時，畫面靠它知道要再捲過去。 */
 	failures = $state(0);
+	/** error 那一句的代號（指令被擋時給的）。 */
+	#errorWhy = $state.raw<{ text: string; why: Why } | null>(null);
 	/** 要確認時確定鈕的字（指令的結果自己帶了就用它的）。 */
 	readonly confirmLabel: string;
 	#onchange: (flow: Flow, step?: SentStep) => void;
@@ -104,6 +106,11 @@ export class Ask {
 		this.#locked = locked;
 		this.#flow = flow;
 		this.confirmLabel = confirmLabel;
+	}
+
+	/** error 那一句的代號：畫面照它多給一顆鈕（例：跨段被擋給「到段設定加長這一段」，U41）。error 收了、換了就是 null。 */
+	get errorWhy(): Why | null {
+		return this.error && this.#errorWhy?.text === this.error ? this.#errorWhy.why : null;
 	}
 
 	/** 送指令（名字＋參數，或一串指令）；回第一次送出的結果。 */
@@ -186,7 +193,10 @@ export class Ask {
 		} else if (r.kind === 'blocked') {
 			const reason = reasonText(r);
 			if (field !== undefined) this.fieldErrors[field] = m.session_field_reverted({ field, reason });
-			else this.error = handlers.revert ? m.session_reverted({ reason }) : reason;
+			else {
+				this.error = handlers.revert ? m.session_reverted({ reason }) : reason;
+				this.#errorWhy = r.why ? { text: this.error, why: r.why } : null;
+			}
 			handlers.revert?.();
 		} else {
 			// 要問了：舊的紅字收掉，確認框旁邊不留跟這次無關的原因。

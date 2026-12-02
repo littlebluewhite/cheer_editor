@@ -222,7 +222,7 @@ const kept: [string, (flow: Flow) => Flow, string, WhyCode?][] = [
 	[
 		'動作的時間',
 		(f) => ({ ...f, actions: f.actions.map((a) => (a.id === 'x2' ? { ...a, start: 56 } : a)) }),
-		'動作「騰翻」：超過這段的結尾，最多 4 拍',
+		'動作「騰翻」：超過這段的結尾（音樂 1 只到 4-8），最多 4 拍；要更長就加長這一段',
 		'flow_check_in_action'
 	],
 	[

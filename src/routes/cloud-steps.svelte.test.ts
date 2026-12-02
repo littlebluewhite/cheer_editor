@@ -149,7 +149,7 @@ describe('雲端流程按「＋」把段加在最後（B01）', () => {
 		const s = await openOnly(flowOf(createFlow({ name: '新流程', field: { strips: 9, layout: 'vertical' } })));
 		await addAtEnd('＋口號段');
 
-		expect(s.page.session.notice).toBe('已加第 1 段');
+		expect(s.page.session.notice).toBe('已加口號 1');
 		expect(s.state.flows[0].flow.segments.map((x) => x.kind)).toEqual(['chant']);
 		expect(s.page.session.flow!.segments).toEqual(s.state.flows[0].flow.segments);
 		expect(screen.getByRole('dialog').textContent).toContain('口號 1');
@@ -160,7 +160,7 @@ describe('雲端流程按「＋」把段加在最後（B01）', () => {
 		const s = await openOnly(libSample());
 		await addAtEnd('＋音樂段');
 
-		expect(s.page.session.notice).toBe('已加第 2 段');
+		expect(s.page.session.notice).toBe('已加音樂 2');
 		expect(s.state.flows[0].flow.segments.map((x) => x.kind)).toEqual(['music', 'music']);
 		expect(s.page.session.flow!.segments).toEqual(s.state.flows[0].flow.segments);
 	});

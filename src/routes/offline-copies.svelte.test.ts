@@ -174,7 +174,7 @@ describe('斷網的首頁', () => {
 
 	it('有網路時：有離線副本的那一列右邊「離線可開」', async () => {
 		await openedTwo();
-		expect(rows()).toEqual(['流程1 11/6 15:20 改過 離線可開', '流程3 11/6 15:20 改過', '王教練的流程 王教練的・記錄者・11/6 15:20 改過 離線可開']);
+		expect(rows()).toEqual(['流程1 11/6 15:20 改過 離線可開 ⋯', '流程3 11/6 15:20 改過 ⋯', '王教練的流程 王教練的・記錄者・11/6 15:20 改過 離線可開']);
 	});
 
 	it('斷網再打開網頁：雲端那塊上面一條灰的、只列離線副本（時間換成這台的樣子）、最下面還有幾支看不到', async () => {
@@ -224,11 +224,15 @@ describe('斷網打開離線副本', () => {
 		expect(o.page.editor.playback.playing).toBe(true);
 	});
 
-	it('練習頁也有灰條，能記（沒傳的存在這台）；連上網路換成最新的、傳上去，灰條不見', async () => {
+	it('練習頁只有記錄頁那一條（沒有網路），沒有灰條（#436 U148），能記（沒傳的存在這台）；連上網路換成最新的、傳上去', async () => {
 		const o = await reloadOffline(await openedTwo());
 		await openFromHome('王教練的流程');
-		await fireEvent.click(screen.getByRole('button', { name: '練習' }));
-		expect(greyBar()?.textContent).toBe(GREY);
+		const practice = screen.getByRole('button', { name: '練習' });
+		await fireEvent.pointerDown(practice);
+		await fireEvent.click(practice);
+		expect(greyBar()).toBeNull();
+		// 看得到的提示（編排區藏著）：只有記錄頁那一條
+		expect(screen.queryAllByRole('status').map((e) => e.textContent!.trim())).toEqual(['沒有網路：記的會先存在這台，連上網路自動傳。']);
 
 		const card = within(screen.getByRole('region', { name: '第 1 組 小美' }));
 		await fireEvent.click(screen.getByRole('button', { name: '第 1 組 小美 上法 成功' }));
@@ -288,8 +292,8 @@ describe('登出、被收回、被刪掉', () => {
 		render(Page, editorPage(null, { server: s.server, offline: s.offline.store }).props);
 		await settle();
 		expect(s.offline.copyIds()).toEqual([]);
-		// 被刪掉的說被刪掉，不說被收回
-		expect(screen.getByRole('alert').textContent).toContain('「流程1」被擁有者刪掉了。你已經不能打開「王教練的流程」。這台留著的那份也刪掉了。');
+		// 被刪掉的說被刪掉，不說被收回；是自己的（在另一個分頁、另一台裝置刪的）說你刪掉了（#436 U145）
+		expect(screen.getByRole('alert').textContent).toContain('你（另一個分頁）刪掉了「流程1」。你已經不能打開「王教練的流程」。這台留著的那份也刪掉了。');
 	});
 
 	it('被收回的那支這台還有沒傳的：先擋住列出來，按「知道了」才刪', async () => {
@@ -318,6 +322,17 @@ describe('登出、被收回、被刪掉', () => {
 		expect(screen.getByRole('alert').textContent).toContain('你已經不能打開「王教練的流程」。這台留著的那份也刪掉了。');
 	});
 
+	it('斷網打開的離線副本，連上後發現被擁有者刪掉了：那份刪掉，回首頁說被刪掉了，不寫「打不開了」', async () => {
+		const o = await reloadOffline(await openedTwo());
+		await openFromHome('王教練的流程');
+		o.deleteFlow('c2');
+		await network(o, 'online');
+		expect(o.page.session.flow).toBeNull();
+		expect(o.offline.copyIds()).toEqual(['c1']);
+		expect(screen.getByRole('alert').textContent).toContain('「王教練的流程」被擁有者刪掉了。這台留著的那份也刪掉了。');
+		expect(screen.queryByText('這支流程打不開了')).toBeNull();
+	});
+
 	it('首頁沒重新整理，點擁有者刪掉的那支（410）：從清單拿掉、那份刪掉，最上面黃的說被擁有者刪掉了，不寫「打不開了」（#437 U157）', async () => {
 		const s = await openedTwo();
 		expect(within(screen.getByRole('list', { name: '分享給我的' })).getByText('離線可開')).toBeTruthy();
@@ -340,6 +355,17 @@ describe('登出、被收回、被刪掉', () => {
 		expect(screen.getByRole('list', { name: '我的流程' }).textContent).toContain('流程1');
 		expect(screen.getByRole('alert').textContent!.trim()).toBe('「王教練的流程」被擁有者刪掉了。');
 		expect(screen.queryByText('這支流程打不開了')).toBeNull();
+	});
+});
+
+describe('自己在另一個分頁、另一台裝置刪的（#436 U145）', () => {
+	it('首頁沒重新整理，點自己在別處刪掉的那支：黃的說你（另一個分頁）刪掉了，不說被擁有者', async () => {
+		const s = home([cloudFlow('c1', '流程1'), cloudFlow('c2', '王教練的流程', 'recorder')]);
+		await settle();
+		s.deleteFlow('c1');
+		await openFromHome('流程1');
+		expect(s.page.session.flow).toBeNull();
+		expect(screen.getByRole('alert').textContent!.trim()).toBe('你（另一個分頁）刪掉了「流程1」。');
 	});
 });
 

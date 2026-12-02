@@ -99,6 +99,18 @@ describe('別人的改動', () => {
 		expect(screen.getByRole('status').textContent).toBe('王教練刪掉了你在改的段；王教練改了段：書籤「翻騰」也拿掉了');
 	});
 
+	it('同一個帳號在另一個分頁（另一台裝置）刪的：說「你（另一個分頁）」，不寫成別人（#436 U145）', async () => {
+		const s = await linOpens();
+		await fireEvent.click(screen.getByRole('button', { name: /^音樂 1/ }));
+		const other = s.joinAs('c1', lin.email);
+		await flush();
+		other.step({ name: 'deleteSegment', args: ['s1', { confirmed: true }] });
+		await flush();
+
+		expect(screen.queryByRole('dialog', { name: '音樂 1 設定' })).toBeNull();
+		expect(screen.getByRole('status').textContent).toBe('你（另一個分頁）刪掉了你在改的段');
+	});
+
 	it('選著的人被別人刪了：不再選著，不說什麼', async () => {
 		const s = await linOpens();
 		s.page.session.selectMembers(['m3', 'm4']);

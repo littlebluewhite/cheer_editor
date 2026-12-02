@@ -25,9 +25,10 @@ describe('原因寫成畫面的語言', () => {
 	it('清掉的紀錄：英文接在句子後面，前面有空格；刪環節的英文寫成小寫的一句', () => {
 		localStorage.setItem(localStorageKey, 'en');
 		const segment = { code: 'time_segment_music', n: 1 } as const;
-		const deleteSegment = { code: 'segment_order_delete_records', segment, count: 2, undoable: { code: 'records_undoable' } } as const;
+		const total = { code: 'segment_order_count_actions', n: 3 } as const;
+		const deleteSegment = { code: 'segment_order_delete_records', segment, total, count: 2, undoable: { code: 'records_undoable' } } as const;
 		expect(reasonText({ message: '', why: deleteSegment })).toBe(
-			'Deleting Music 1 also deletes these and clears 2 reps (Undo brings cleared reps back)'
+			'Deleting Music 1 also deletes these (3 skills) and clears 2 reps (Undo brings cleared reps back)'
 		);
 		const reps = { code: 'records_reps_one', n: 1 } as const;
 		const marks = { code: 'records_marks', n: 2 } as const;

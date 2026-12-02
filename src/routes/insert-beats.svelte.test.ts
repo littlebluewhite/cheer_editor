@@ -1,7 +1,7 @@
 // 插入八拍（#168）：時間軸「段」那一格的「插入八拍」，在播放頭空出時間，後面的色條往後；⌘Z 回來。
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
-import { addAction } from '#lib/core';
+import { addAction, addSegment, insertFormation, setPositions } from '#lib/core';
 import { editorPage } from '#lib/test-fakes.js';
 import { flowOf, libSample } from '#lib/test-flows.js';
 import Page from './+page.svelte';
@@ -43,6 +43,56 @@ describe('插入八拍', () => {
 		expect(screen.getByRole('status').textContent).toContain('插入了 1 個八拍');
 		await fireEvent.keyDown(document.activeElement ?? window, { key: 'z', metaKey: true });
 		expect(left('x2')).toBe(`${32 * 3.2}px`);
+	});
+
+	it('插入後的提示旁邊有「復原」，按了就退回去（U94）', async () => {
+		const { editor } = setup();
+		editor.playback.seek(16 * 0.2);
+		await fireEvent.click(screen.getByRole('button', { name: '插入八拍' }));
+		await fireEvent.click(screen.getByRole('button', { name: '插入' }));
+		expect(screen.getByRole('status').textContent).toContain('插入了 1 個八拍');
+		await fireEvent.click(screen.getByRole('button', { name: '復原：插入八拍' }));
+		expect(left('x2')).toBe(`${32 * 3.2}px`);
+	});
+
+	it('插在動作中間：提示寫出跨過的動作留在原地（U88）', async () => {
+		const { editor } = setup();
+		editor.playback.seek(6 * 0.2);
+		await fireEvent.click(screen.getByRole('button', { name: '插入八拍' }));
+		await fireEvent.click(screen.getByRole('button', { name: '插入' }));
+		expect(left('x2')).toBe(`${48 * 3.2}px`);
+		expect(screen.getByRole('status').textContent).toContain('「技巧·Lib」（1-1 起）跨過插入點，留在原地');
+	});
+
+	it('插在動作中間、後面沒有東西：不說「後面沒有東西」，說跨過的動作留在原地（U88）', async () => {
+		const { editor, props } = editorPage(libSample());
+		render(Page, props);
+		editor.playback.seek(6 * 0.2);
+		await fireEvent.click(screen.getByRole('button', { name: '插入八拍' }));
+		await fireEvent.click(screen.getByRole('button', { name: '插入' }));
+		expect(screen.getByRole('status').textContent).toBe('「技巧·Lib」（1-1 起）跨過音樂 1 1-4，留在原地；後面沒有別的站位或動作要往後延');
+	});
+
+	it('插在走位中間：提示寫出誰的走位變長（U50）', async () => {
+		// 3-1 一張站位，小A 換位置：預設從 2-1 走到 3-1；在 2-5 插入 1 個八拍，走位變成 2-1 走到 4-1
+		const withB = flowOf(insertFormation(libSample(), 32 * 0.2));
+		const { editor, props } = editorPage(flowOf(setPositions(withB, withB.formations[1].id, { m2: [1, 1] })));
+		render(Page, props);
+		editor.playback.seek(24 * 0.2);
+		await fireEvent.click(screen.getByRole('button', { name: '插入八拍' }));
+		await fireEvent.click(screen.getByRole('button', { name: '插入' }));
+		expect(screen.getByRole('status').textContent).toContain('走位變長：小A');
+	});
+
+	it('插一段到走位中間：提示寫出誰的走位變長（U50）', async () => {
+		// 音樂 1 後面是口號 1，口號 1 的 5 秒有一張站位、小A 換位置：從開頭整段走（口號段裡）；在音樂 1 後面插一個音樂段，走位變長
+		const two = flowOf(addSegment(libSample(), 'chant'));
+		const withB = flowOf(insertFormation(two, 64 * 0.2 + 5));
+		const { props } = editorPage(flowOf(setPositions(withB, withB.formations[1].id, { m2: [1, 1] })));
+		render(Page, props);
+		await fireEvent.click(screen.getAllByRole('button', { name: '在這段後面加一段' })[0]);
+		await fireEvent.click(screen.getByRole('menuitem', { name: '＋音樂段' }));
+		expect(screen.getByRole('status').textContent).toContain('走位變長：小A');
 	});
 
 	it('⌘Z 復原的提示寫「插入八拍」', async () => {
@@ -106,6 +156,29 @@ describe('插入八拍', () => {
 			await fireEvent.keyDown(document.activeElement ?? window, { key: 'z', metaKey: true });
 			expect(left('x2')).toBe(`${32 * 3.2}px`);
 		}
+	});
+
+	it('段後面沒空間：小窗有「加長這段再插入」，按了段加長、後面的往後延，⌘Z 一次全回來；改了數字就收掉（U42）', async () => {
+		const { session, editor } = setup();
+		const before = session.flow;
+		editor.playback.seek(16 * 0.2);
+		await fireEvent.click(screen.getByRole('button', { name: '插入八拍' }));
+		const count = screen.getByLabelText('插入幾個');
+		await fireEvent.input(count, { target: { value: '2' } });
+		await fireEvent.click(screen.getByRole('button', { name: '插入' }));
+		expect(screen.getByRole('alert')).toBeTruthy();
+		// 改了數字：舊的原因和按鈕都收掉
+		await fireEvent.input(count, { target: { value: '3' } });
+		expect(screen.queryByRole('button', { name: '加長這段再插入' })).toBeNull();
+		await fireEvent.input(count, { target: { value: '2' } });
+		await fireEvent.click(screen.getByRole('button', { name: '插入' }));
+		await fireEvent.click(screen.getByRole('button', { name: '加長這段再插入' }));
+		expect(left('x2')).toBe(`${64 * 3.2}px`);
+		expect(session.flow!.segments[0]).toMatchObject({ halfBeats: 96 });
+		expect(screen.getByRole('status').textContent).toContain('音樂 1 加長了 2 個八拍');
+		expect(screen.queryByLabelText('插入幾個')).toBeNull();
+		await fireEvent.keyDown(document.activeElement ?? window, { key: 'z', metaKey: true });
+		expect(session.flow).toStrictEqual(before);
 	});
 
 	it('打 0、清空、不是數字：擋下，說是哪一種；流程不變', async () => {
