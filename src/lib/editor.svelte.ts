@@ -13,7 +13,7 @@ import { ActionDraft } from '#lib/action-draft.svelte.js';
 import { decodeAudio, type DecodedAudio } from '#lib/audio/decode.js';
 import { createWebAudioEngine, type AudioEngine } from '#lib/audio/engine.js';
 import type { DraftStore } from '#lib/file/draft.js';
-import { browserFilePicker, createBrowserSaver, downloadFile, saveVideo, type FileSaver, type PickedFile, type SaveOutcome } from '#lib/file/save.js';
+import { browserFilePicker, createBrowserSaver, downloadFile, saveVideo, type FileSaver, type PickedFile, type SaveOutcome, type SavedVideo } from '#lib/file/save.js';
 import { EditorSession, setEditorSession, type UpdateReason } from '#lib/editor-session.svelte.js';
 import { FlowFile } from '#lib/flow-file.svelte.js';
 import { Home } from '#lib/home.svelte.js';
@@ -59,7 +59,7 @@ export interface EditorAdapters {
 	/** 有沒有網路（瀏覽器說的）：編輯器 module 的 online 從這裡來。 */
 	network: NetworkAdapter;
 	/** 流程影片：編碼，和存成 流程名.mp4（跟流程檔的存檔是兩套）。 */
-	video: { encoder: VideoEncoderAdapter; save: (bytes: Uint8Array, fileName: string) => Promise<SaveOutcome> };
+	video: { encoder: VideoEncoderAdapter; save: (bytes: Uint8Array, fileName: string) => Promise<SavedVideo> };
 }
 
 /** 真的 adapter：Web Audio、File System Access（沒有就下載、iPad 分享）、IndexedDB（草稿、離線存放）、BroadcastChannel、焦點所在的欄位、requestAnimationFrame、fetch、navigator.onLine。 */

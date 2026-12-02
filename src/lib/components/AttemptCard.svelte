@@ -293,8 +293,6 @@
 
 <style>
 	.card {
-		--ok: #15803d;
-		--minor: #b45309;
 		position: relative;
 		display: grid;
 		align-content: start;

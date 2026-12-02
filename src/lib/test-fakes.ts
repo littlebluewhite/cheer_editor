@@ -1300,7 +1300,7 @@ export function testEditor(flow: Flow | null = null, adapters: Partial<EditorAda
 				encoder: videoEncoder,
 				save: async (bytes, fileName) => {
 					videoSaves.push({ bytes, fileName });
-					return 'saved';
+					return { outcome: 'saved', name: fileName };
 				}
 			},
 			...adapters

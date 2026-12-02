@@ -81,6 +81,17 @@ describe('記一次全上的表', () => {
 		expect(sheetRows('騰翻')[1]).toEqual(['翻法 騰翻', '', '']);
 	});
 
+	it('印出來有流程名字和日期；按了「這個沒做」的動作寫「這次沒做」，分得出沒做還是沒填（U20）', async () => {
+		setup();
+		// 畫面上的全形空白，比對時當成一般空白
+		expect(screen.getByText('測試 日期 2026-11-01')).toBeTruthy();
+		const tumbling = () => within(screen.getByRole('region', { name: '騰翻' }));
+		expect(tumbling().queryByText('這次沒做')).toBeNull();
+		await fireEvent.click(stopped('騰翻'));
+		expect(tumbling().getByText('這次沒做')).toBeTruthy();
+		expect(within(screen.getByRole('region', { name: '技巧·Lib' })).queryByText('這次沒做')).toBeNull();
+	});
+
 	it('第 2 組下法點成 ✗、騰翻沒做，存：session 的流程裡 Lib 每組多一次全上，騰翻沒有；表關掉；不算復原的一步', async () => {
 		const { session, onclose } = setup();
 		await fireEvent.click(slot('第 2 組 小芳', '下法'));
