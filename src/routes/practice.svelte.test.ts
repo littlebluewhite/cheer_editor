@@ -623,6 +623,27 @@ describe('練習：日期', () => {
 		await fireEvent.change(date(), { target: { value: '2026-11-01' } });
 		expect(date().value).toBe('2026-11-01');
 	});
+
+	it('補記以前的日期：一直標「補記：11/1」，有「回今天」；切到總表、編排再回來還在，按「回今天」就回到今天、標示不見（U23）', async () => {
+		await practice();
+		const date = () => screen.getByLabelText('日期') as HTMLInputElement;
+		const back = () => screen.queryByRole('button', { name: '回今天' });
+		expect(screen.queryByText(/補記/)).toBeNull();
+		expect(back()).toBeNull();
+
+		await fireEvent.change(date(), { target: { value: '2026-11-01' } });
+		expect(screen.getByText('補記：11/1')).toBeTruthy();
+		await fireEvent.click(screen.getByRole('button', { name: '總表' }));
+		expect(screen.getByText('補記：11/1')).toBeTruthy();
+		await toArrange();
+		await toPractice();
+		expect(screen.getByText('補記：11/1')).toBeTruthy();
+
+		await fireEvent.click(back()!);
+		expect(date().value).toBe(localDate());
+		expect(screen.queryByText(/補記/)).toBeNull();
+		expect(back()).toBeNull();
+	});
 });
 
 describe('練習：金字塔的環節佔同樣的拍', () => {

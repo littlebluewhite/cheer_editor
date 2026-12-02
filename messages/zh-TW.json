@@ -1261,6 +1261,8 @@
 	"home_drop_failed": "「{name}」的草稿刪不掉，沒有丟掉",
 	"practice_all": "全部",
 	"practice_date": "日期",
+	"practice_backfill": "補記：{day}",
+	"practice_back_today": "回今天",
 	"practice_phase": "環節",
 	"practice_total": "合計",
 	"practice_all_phases": "整次",

@@ -1261,6 +1261,8 @@
 	"home_drop_failed": "「{name}」の下書きを削除できなかったため、破棄していません",
 	"practice_all": "すべて",
 	"practice_date": "日付",
+	"practice_backfill": "過去の日付：{day}",
+	"practice_back_today": "今日に戻す",
 	"practice_phase": "フェーズ",
 	"practice_total": "合計",
 	"practice_all_phases": "全フェーズ",
