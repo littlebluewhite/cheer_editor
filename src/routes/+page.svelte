@@ -2794,9 +2794,9 @@
 	.menu-pop button:disabled {
 		color: #8b99b8;
 	}
-	/* 灰的那一項為什麼不能按（U105）：小字接在它下面；小窗是 max-content，字長就折行，不把小窗撐寬 */
+	/* 灰的那一項為什麼不能按（U105）：小字接在它下面；小窗是 max-content，字長（英文）就折行，不把小窗撐寬 */
 	.menu-why {
-		max-width: 200px;
+		max-width: 220px;
 		margin: -2px 0 2px;
 		padding: 0 10px 0 36px;
 		color: #8b99b8;

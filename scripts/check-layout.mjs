@@ -484,11 +484,11 @@ await check('1440×900 檢視模式：上方列整條是紫色（#280）', async
 await check('輸出影片：用 docs/samples/sample-flow.zip 做出來的檔，開頭是 ftyp，有 avc1 和 mp4a', async () => {
 	await setViewport(1440, 900);
 	await openSample();
-	// 不真的跳存檔對話框：換成假的，把寫進去的位元組留在 window.__videoBytes
+	// 不真的跳存檔對話框：換成假的，把寫進去的位元組留在 window.__videoBytes；存成的檔名是教練在存檔對話框改過的
 	await js(`window.__videoBytes = null;
 		window.showSaveFilePicker = async () => {
 			const parts = [];
-			return { createWritable: async () => ({ write: async (b) => { parts.push(new Uint8Array(b)); }, close: async () => {
+			return { name: '改過的名字.mp4', createWritable: async () => ({ write: async (b) => { parts.push(new Uint8Array(b)); }, close: async () => {
 				const all = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
 				let k = 0;
 				for (const p of parts) { all.set(p, k); k += p.length; }
@@ -508,9 +508,10 @@ await check('輸出影片：用 docs/samples/sample-flow.zip 做出來的檔，�
 	const r = await js(`const b = window.__videoBytes;
 		if (!b) return null;
 		const head = new TextDecoder('latin1').decode(b.subarray(0, 65536));
-		return { 大小: b.length, 開頭: head.slice(4, 8), avc1: head.includes('avc1'), mp4a: head.includes('mp4a'), 對話框關了: !document.querySelector('.video-dialog') };`);
+		return { 大小: b.length, 開頭: head.slice(4, 8), avc1: head.includes('avc1'), mp4a: head.includes('mp4a'), 對話框關了: !document.querySelector('.video-dialog'),
+			提示: document.body.innerText.match(/影片已存成[^\\n]*/)?.[0] ?? null };`);
 	if (!r) return { ok: false, value: { 對話框寫: said, 存檔: '沒拿到位元組' } };
-	return { ok: r.開頭 === 'ftyp' && r.avc1 && r.mp4a && r.對話框關了, value: { 對話框寫: said, ...r } };
+	return { ok: r.開頭 === 'ftyp' && r.avc1 && r.mp4a && r.對話框關了 && r.提示 === '影片已存成「改過的名字.mp4」', value: { 對話框寫: said, ...r } };
 });
 
 await check('輸出影片：影片工具載不下來（擋掉 mediabunny），放行後按「再試一次」走得到「開始」（瀏覽器沒記住上次失敗）', async () => {
@@ -5100,9 +5101,10 @@ await check('#423 1000×800（電腦的視窗縮小）選單：灰的「輸出�
 		const p = pop.getBoundingClientRect();
 		const inside = (r) => r.left >= p.left - 0.5 && r.right <= p.right + 0.5 && r.top >= p.top - 0.5 && r.bottom <= p.bottom + 0.5 && r.bottom <= innerHeight;
 		return { 停用: b.disabled, 原因: why.textContent.trim(), 按鈕在小窗裡: inside(b.getBoundingClientRect()), 原因在小窗裡: inside(why.getBoundingClientRect()),
-			原因字沒溢出: why.scrollWidth <= why.clientWidth + 1, 小窗寬: Math.round(p.width) };`);
+			原因字沒溢出: why.scrollWidth <= why.clientWidth + 1, 原因高: Math.round(why.getBoundingClientRect().height), 小窗寬: Math.round(p.width) };`);
 	await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
-	return { ok: !!r && r.停用 === true && r.按鈕在小窗裡 && r.原因在小窗裡 && r.原因字沒溢出 && r.小窗寬 <= 260, value: r };
+	// 中文的原因一行寫得下（不會折出只剩一個字的第二行）
+	return { ok: !!r && r.停用 === true && r.按鈕在小窗裡 && r.原因在小窗裡 && r.原因字沒溢出 && r.原因高 < 24 && r.小窗寬 <= 280, value: r };
 });
 
 await check('#423 1024×768 輸出影片對話框：開始前寫影片種類、大約多大，一行放得下（U104）', async () => {
