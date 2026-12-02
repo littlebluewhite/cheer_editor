@@ -5051,6 +5051,62 @@ await check('隊員名單：滿 40 人時加隊員的名字框和選單是灰底
 	return { ok: gray(r.名字框) && gray(r.選單), value: r };
 });
 
+// ---------- 動作表單捲進畫面（#426 U01）：LAYOUT_ONLY='#426' 只跑這幾條 ----------
+
+/** 動作表單上面那幾格（名稱、大類、開始、長度）：整個在右邊欄看得到的範圍裡、點得到（沒被黏底的「新增動作」蓋住）。 */
+const FORM_TOP_JS = `
+	const panel = document.querySelector('#panel-action').getBoundingClientRect();
+	const fields = { 名稱: '.action-form input.title', 大類: '.action-form .grid select', 開始: '.action-form input[aria-label="開始"]', 長度: '.action-form input[aria-label="長度"]' };
+	const out = { 右邊欄: [Math.round(panel.top), Math.round(panel.bottom)], 沒看到的: [] };
+	for (const [name, sel] of Object.entries(fields)) {
+		const el = document.querySelector(sel);
+		const r = el?.getBoundingClientRect();
+		const hit = r && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+		const ok = !!r && r.top >= panel.top - 0.5 && r.bottom <= panel.bottom + 0.5 && !!hit && el.contains(hit);
+		out[name] = r ? [Math.round(r.top), Math.round(r.bottom), hit?.closest('.add-bar') ? '被新增動作蓋住' : ''].join(' ') : '找不到';
+		if (!ok) out.沒看到的.push(name);
+	}
+	return out;`;
+
+/**
+ * 40 人的流程，第 3 個八拍多一張站位（小A 到小J 往右走 1 m），播放頭停在那張：右邊欄有「出發和到達」，把動作表單往下推。
+ * 右邊欄先捲回最上面。
+ */
+async function walkFlow(w, h) {
+	await setViewport(w, h);
+	await openBigFlow(`flow = of(c.insertFormation(flow, c.toSeconds(flow, { segmentId: 's1', at: 16 })));
+		const f2 = flow.formations[1];
+		flow = of(c.setPositions(flow, f2.id, Object.fromEntries(flow.members.slice(0, 10).map((m) => [m.id, [f2.pos[m.id][0] + 1, f2.pos[m.id][1]]]))));`);
+	await js(`document.querySelector('.field-toasts [aria-label="收起提示"]')?.click();
+		[...document.querySelectorAll('button[aria-label]')].find((b) => b.getAttribute('aria-label').startsWith('站位 2')).click()`);
+	await waitFor(() => js(`return !!document.querySelector('.walk-form')`));
+	await js(`document.querySelector('#panel-action').scrollTop = 0`);
+	await sleep(200);
+}
+
+for (const [w, h] of [[1440, 900], [1366, 1024], [1024, 768]]) {
+	await check(`${w}×${h} 選一個有走位的人：新動作表單的名稱、大類、開始、長度捲進畫面，不被「新增動作」蓋住（#426 U01）`, async () => {
+		await walkFlow(w, h);
+		const p = await rectOf('.field-host [data-member-id="m1"]');
+		await click(p.x, p.y);
+		await waitFor(() => js(`return !!document.querySelector('.action-form input[aria-label="開始"]')`));
+		await sleep(400);
+		const r = await js(FORM_TOP_JS);
+		await press('Escape');
+		return { ok: r.沒看到的.length === 0, value: r };
+	});
+
+	await check(`${w}×${h} 點時間軸上的動作色條：那個動作表單的名稱、大類、開始、長度捲進畫面（#426 U01）`, async () => {
+		await walkFlow(w, h);
+		await js(`document.querySelector('[data-lane="m1"] [data-action-id="x1"]').click()`);
+		await waitFor(() => js(`return !!document.querySelector('.action-form .remove')`));
+		await sleep(400);
+		const r = await js(FORM_TOP_JS);
+		await press('Escape');
+		return { ok: r.沒看到的.length === 0, value: r };
+	});
+}
+
 if (pageErrors.length) {
 	console.log(`失敗  整個腳本跑完，頁面沒丟過例外`);
 	for (const e of pageErrors) console.log(`      在「${e.check}」時：${e.error.replaceAll('\n', '\n        ')}`);

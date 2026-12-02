@@ -15,7 +15,7 @@
 	// 改動作時「開始」旁邊有「跳到開始」（播放頭跳到動作開始）。
 	// 改動作時有「接下一個動作」（開新表單接在結束拍，人、任務角色、組帶過去），下面是拍點格子（環節也在那裡加）；動作有環節時（騰翻、跳躍除外）每個人旁邊寫第幾組（唯讀；分組在場上的分組浮動列），勾「照組排」就照組號排。
 	// 表單上的草稿和它的規則（跟著選的人、播放頭、自訂任務角色，送出、紅字）在編輯器 module 的 actionDraft；這裡只畫它、接上欄位和按鈕。
-	import { flushSync, tick, type ComponentProps } from 'svelte';
+	import { flushSync, tick, untrack, type ComponentProps } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { getEditor } from '#lib/editor.svelte.js';
 	import { roleText, whyText, joinText } from '#lib/reason-text.js';
@@ -28,8 +28,10 @@
 	import {
 		ACTION_CATEGORIES,
 		actionHints,
+		actionSlotAt,
 		actionSeconds,
 		actionWhy,
+		atText,
 		categoryWhy,
 		groupsPeople,
 		labelWhy,
@@ -120,13 +122,29 @@
 	const grouped = $derived(!!action && groupsPeople(action));
 	/** 任務角色排第幾（名詞對照表的順序），沒有任務排最後。 */
 	const roleRank = $derived(new Map(roleGlossary(flow).map((r, k) => [r.name, k])));
+	/** 換了選到的動作（或回到新增）就加一：清單重新照任務角色排。 */
+	let listFor = $state(0);
+	/** 上次排好的清單（隊員 id）和那時是哪一次打開、有哪些人。 */
+	let listed = { key: '', ids: [] as string[] };
+	/**
+	 * 清單上的人照什麼順序排（隊員 id）：打開、換了選到的動作、有人加進來或移出時照任務角色排，一樣的照加進來的順序。
+	 * 只改了任務角色不重排：按快捷鍵一路往下設時，列不會在手底下跳，「下一個人」就是畫面上的下一列（B24）。
+	 */
+	const listOrder = $derived.by(() => {
+		const ids = draft.members.map((m) => m.memberId);
+		const key = `${listFor}|${ids.toSorted().join(',')}`;
+		if (listed.key !== key) {
+			const rank = (id: string) => roleRank.get(draft.members.find((m) => m.memberId === id)!.role ?? '') ?? Infinity;
+			listed = { key, ids: ids.toSorted((a, b) => rank(a) - rank(b)) };
+		}
+		return listed.ids;
+	});
 	/**
 	 * 清單分成卡片：分組的動作一組一張（照組號，沒分組的最後一張）；不分組就一張沒有標題的。
-	 * 卡片裡照任務角色排，一樣的照加進來的順序。rows 是 draft.members 的第幾個。
+	 * 卡片裡照 listOrder 排。rows 是 draft.members 的第幾個。
 	 */
 	const cards = $derived.by(() => {
-		const rank = (i: number) => roleRank.get(draft.members[i].role ?? '') ?? Infinity;
-		const rows = draft.members.map((_, i) => i).toSorted((a, b) => rank(a) - rank(b));
+		const rows = listOrder.map((id) => draft.members.findIndex((m) => m.memberId === id));
 		if (!grouped || !action) return [{ head: '', color: '', rows }];
 		const byNumber = new Map<number, { head: string; color: string; rows: number[] }>();
 		for (const i of rows) {
@@ -146,7 +164,7 @@
 
 	/**
 	 * 新動作表單沒選人時收起來，只有「＋ 新動作」（選了人就打開）。
-	 * 按「＋ 新動作」、從選到的動作按「開新的動作表單」：沒選人也打開；換了選到的動作就回到收起來。
+	 * 按「＋ 新動作」、從選到的動作按「再加一個動作」：沒選人也打開；換了選到的動作就回到收起來。
 	 */
 	let opened = $state(false);
 	$effect.pre(() => {
@@ -155,7 +173,33 @@
 	const open = $derived(!!action || opened || draft.members.length > 0);
 	let expandEl = $state<HTMLButtonElement>();
 
-	/** 「開新的動作表單」：回到新增，表單打開。 */
+	/**
+	 * 「再加一個動作」的新動作從哪裡開始：播放頭那一格（新增後播放頭停在剛加的動作結束，就是接在它後面，U48）。
+	 * 播放頭在流程結尾、沒有地方放時不寫。
+	 */
+	const nextAt = $derived.by(() => {
+		const slot = actionSlotAt(flow, editor.playback.sec);
+		const seg = slot && slot.length > 0 && flow.segments.find((s) => s.id === slot.segmentId);
+		return seg ? atText(seg, slot.start) : '';
+	});
+
+	/**
+	 * attachment：表單一打開、換了選到的動作（點色條、新增完；id 變了才算，改內容不算）：名稱到開始、長度那幾格捲進看得到的範圍，
+	 * 不用自己往下捲找（U01）。先捲開始、長度，再捲名稱：右邊欄太矮放不下時名稱優先。
+	 * 黏底的「新增動作」那一塊由 stickyBottom 的 scroll-padding 躲開，欄位不會停在它後面（N03，故事 67）。
+	 */
+	function revealTop(id: string | undefined) {
+		void id;
+		return (el: HTMLElement) => {
+			const frame = requestAnimationFrame(() => {
+				el.querySelector('.grid')?.scrollIntoView({ block: 'nearest' });
+				el.querySelector('header')?.scrollIntoView({ block: 'nearest' });
+			});
+			return () => cancelAnimationFrame(frame);
+		};
+	}
+
+	/** 「再加一個動作」：回到新增，表單打開。 */
 	function openNew() {
 		session.selectAction(null);
 		opened = true;
@@ -247,6 +291,7 @@
 	$effect.pre(() => {
 		void actionId;
 		rowPicked = [];
+		untrack(() => listFor++);
 	});
 	/** 選到、而且還在清單裡的人。 */
 	const together = $derived(
@@ -278,7 +323,7 @@
 	/** 選了任務角色；按快捷鍵選的就跳到下一個人。他在一起選到的人裡：那幾個人一起設，算一步。 */
 	function setRole(i: number, role: string | null, byKey: boolean) {
 		const all = together.length > 1 && together.includes(draft.members[i].memberId);
-		// 改了角色那一列會換位置：下一個人照改之前的順序找
+		// 只改任務角色清單不重排（listOrder）：下一個人就是畫面上的下一列
 		const next = order[order.indexOf(i) + 1];
 		// 一起選到的別人：只換成他自己選單裡有的（不是金字塔時，肩底、三層只留給本來就是的人）
 		const allowed = (m: (typeof draft.members)[number]) => role === null || rolesFor(m.role).some((r) => r.name === role);
@@ -286,7 +331,7 @@
 			if (k === i || (all && together.includes(m.memberId) && allowed(m))) draft.setRole(k, role);
 		});
 		changed('people');
-		// 先把列換好位置再給焦點：換位置時被搬動的列會掉焦點，接著按 Backspace 會刪掉整個動作
+		// 先畫好再給焦點：改動作時表單照送出後的動作重畫，焦點掉了接著按 Backspace 會刪掉整個動作
 		flushSync();
 		if (byKey && !all && next !== undefined) rolePickers[next]?.focus();
 		else if (document.activeElement === document.body) rolePickers[i]?.focus();
@@ -330,7 +375,8 @@
 		flushSync();
 		// 新動作移出最後一個人，表單收起來了：給「＋ 新動作」
 		if (!formEl) return expandEl?.focus();
-		const xs = formEl.querySelectorAll<HTMLElement>('button[data-remove-member]');
+		// 只剩一個人時他的 × 停用（U83），焦點給不了：給「加人」
+		const xs = formEl.querySelectorAll<HTMLElement>('button[data-remove-member]:not(:disabled)');
 		(xs[at] ?? xs[at - 1] ?? formEl.querySelector<HTMLElement>('select[data-add-member]'))?.focus();
 	}
 
@@ -370,12 +416,16 @@
 	}
 
 	const nameOf = (id: string) => memberName(flow, id);
+	/** 改動作時只剩一個人：他不能移出（動作至少要有 1 個人），× 停用，寫要刪整個動作（U83）。新動作移出最後一個人是收起表單，照樣可以。 */
+	const lastOne = $derived(!!action && draft.members.length === 1);
 	const memberOf = (id: string) => flow.members.find((m) => m.id === id);
 </script>
 
 <!-- 放在卡片外面：放裡面會看成是對這個動作做事 -->
 {#if action}
-	<button type="button" class="new" onclick={openNew}><Icon name="plus" size={14} />{msg.action_form_open_new()}</button>
+	<button type="button" class="new" onclick={openNew}
+		><Icon name="plus" size={14} />{nextAt ? msg.action_form_open_new_at({ at: nextAt }) : msg.action_form_open_new()}</button
+	>
 {/if}
 
 {#if !open}
@@ -410,6 +460,7 @@
 	bind:this={formEl}
 	tabindex="-1"
 	onkeydown={formKey}
+	{@attach revealTop(actionId)}
 >
 	<header>
 		<span class="dot"></span>
@@ -446,7 +497,8 @@
 			</label>
 			{#if draft.offerDefaultRoles}
 				<p class="wide roles-offer" role="note">
-					{msg.action_form_roles_not_default({ category: categoryLabel })}
+					<!-- 改已有的動作換大類，任務角色不會自動換（新動作沒改過的人會跟著換）：說清楚，免得以為壞了（U81） -->
+					{(action ? msg.action_form_roles_kept : msg.action_form_roles_not_default)({ category: categoryLabel })}
 					<button type="button" class="link" onclick={useDefaultRoles}>{msg.action_form_use_default_roles({ category: categoryLabel })}</button>
 				</p>
 			{/if}
@@ -498,8 +550,7 @@
 				>
 				{@render errorAtSpot('start')}
 			</div>
-			<!-- 新動作表單一打開，就把開始、長度捲出來，不停在黏底的「新增動作」後面（N03，故事 67） -->
-			<div class="field" {@attach !action && reveal()}>
+			<div class="field">
 				<span class="cap" aria-hidden="true">{msg.action_form_length()}</span>
 				<input
 						aria-label={msg.action_form_length()}
@@ -610,6 +661,9 @@
 											class="ghost icon"
 											data-remove-member
 											aria-label={msg.action_form_remove_member({ name: nameOf(m.memberId) })}
+											disabled={lastOne}
+											aria-describedby={lastOne ? `${uid}-last` : undefined}
+											title={lastOne ? msg.action_form_last_member({ name: nameOf(m.memberId) }) : undefined}
 											onclick={() => removeMember(i)}><Icon name="close" size={14} /></button
 										>
 									</li>
@@ -618,6 +672,9 @@
 						</section>
 					{/each}
 				</div>
+				{#if lastOne}
+					<p class="muted none" id="{uid}-last">{msg.action_form_last_member({ name: nameOf(draft.members[0].memberId) })}</p>
+				{/if}
 			{:else}
 				<p class="muted none">{msg.action_form_no_members()}</p>
 			{/if}

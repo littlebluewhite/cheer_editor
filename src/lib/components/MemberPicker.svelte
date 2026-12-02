@@ -57,6 +57,8 @@
 	const names = $derived(selected.map((id) => memberName(flow, id)).filter(Boolean));
 	/** 選到的人的名字接成一串（「、」或「, 」照語言）。 */
 	const nameList = $derived(names.length ? joinText(names) : '');
+	/** 沒選人、下面的表單在改一個動作（例：剛新增完）：寫正在改哪個動作，不寫「選了 0 人」，免得跟下面的表單對不起來（U48）。 */
+	const editing = $derived(session.selectedAction);
 
 	function previous() {
 		const candidates = previousActions(flow, playback.sec);
@@ -86,7 +88,11 @@
 	<!-- 說明和選人摘要各固定一行（太長用…，滑鼠移上去看全部）：按了鈕不會把下面的表單往下推 -->
 	<div class="said">{#if message}<p class="muted" role="status" title={message}>{message}</p>{/if}</div>
 	<p class="picked" class:none={!names.length} title={nameList}>
-		{names.length ? m.selection_count_names({ n: names.length, names: nameList }) : m.selection_count({ n: 0 })}
+		{names.length
+			? m.selection_count_names({ n: names.length, names: nameList })
+			: editing
+				? m.selection_editing({ action: whyText(actionWhy(editing)), n: editing.members.length })
+				: m.selection_count({ n: 0 })}
 	</p>
 	<p class="muted">
 		{touchScreen ? m.selection_hint_touch() : m.selection_hint_mouse()}
