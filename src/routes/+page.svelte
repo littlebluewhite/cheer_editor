@@ -2050,10 +2050,14 @@
 		color: var(--warn-text);
 		font-size: 13px;
 	}
+	/* 場地下面一行寫站位名稱、點到的人（.formation-now）：不疊在場地上，才不蓋到人、格號、「正面／裁判」（#416，B12） */
 	.phone-field {
 		position: relative;
 		min-height: 0;
 		padding: 8px;
+		display: grid;
+		grid-template-rows: minmax(0, 1fr) auto;
+		gap: 4px;
 	}
 	/* 手機的提示：畫面最下面置中，整個寬都能用（一行放得下就一行）；橫拿時在右邊那一欄（.phone-view > * 的 grid-column） */
 	.phone-toasts {
@@ -2949,22 +2953,19 @@
 		text-overflow: ellipsis;
 		pointer-events: none;
 	}
-	/* 手機：上面是條號，放左下角（「正面／裁判」在中間） */
+	/* 手機：場地下面那一行（.phone-field 的第二列），靠左 */
 	.phone-field .formation-now {
-		top: auto;
-		bottom: 8px;
-		left: 8px;
-		max-width: calc(100% - 24px);
+		position: static;
+		grid-row: 2;
+		justify-self: start;
+		max-width: 100%;
+		box-sizing: border-box;
 		padding: 4px 10px;
 		font-size: 13px;
 		/* 名字很長、手機很窄：換行，動作和角色才不會被「…」藏起來 */
 		white-space: normal;
 		overflow-wrap: anywhere;
 		border-radius: 12px;
-	}
-	/* 右下角有「整個場地」（沒放大時同一顆是「只看有人的地方」）：字只寫到它左邊 */
-	.phone-field:has(:global(.fit), :global(.people)) .formation-now {
-		max-width: calc(100% - 140px);
 	}
 	.view-badge {
 		position: absolute;
@@ -2990,7 +2991,8 @@
 		transform: translate(-50%, -50%);
 		display: grid;
 		gap: 4px;
-		max-width: 300px;
+		/* 不比場地寬（--field-w 是 Field 量到的外圍框寬）：自訂 1 條直放時才不蓋到兩邊的格號（#416，U65） */
+		max-width: min(300px, var(--field-w, 300px));
 		padding: 14px 18px;
 		text-align: center;
 		background: rgba(255, 255, 255, 0.94);

@@ -1741,6 +1741,8 @@ const fitSpot = (host) =>
 		const r = b.getBoundingClientRect(); const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
 		return { x: r.left + r.width / 2, y: r.top + r.height / 2, h: Math.round(r.height), left: r.left,
 			self: !!t && b.contains(t) && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth };`);
+/** 下面那一行的字（rectOf）和右下角的鈕（fitSpot）不疊：在鈕的左邊，或在鈕的下面（#416 起字在場地下面那一行）。 */
+const apart = (corner, button) => corner.right <= button.left || corner.top >= button.y + button.h / 2;
 /** 四個人的位置：小A、小B 左右隔 0.9 公尺（技巧的兩個底層大概這麼近），場地正中心沒有人。 */
 const NEAR_BASES = `flow = core.setPositions(flow, flow.formations[0].id, { m1: [-4, -3], m2: [-0.45, 2], m3: [0.45, 2], m4: [4, -3] }).flow;`;
 
@@ -1833,7 +1835,7 @@ await check('390×664（觸控）手機的檢視畫面放大場地：點兩下�
 	const blank = await fieldPoint(host, 0, 0);
 	await doubleTap(blank.x, blank.y);
 	const zoomed = { ...(await fieldNow(host)), 兩人隔: await dotsApart(host, 'm2', 'm3'), 整個場地鈕: await fitSpot(host) };
-	const cornerRight = await js(`return document.querySelector('.phone-field .formation-now').getBoundingClientRect().right`);
+	const corner = await rectOf('.phone-field .formation-now');
 	const mid = await rectOf('.phone-field svg.field');
 	await swipe({ x: mid.x, y: mid.y }, { x: mid.x + 60, y: mid.y });
 	const panned = await fieldNow(host);
@@ -1846,13 +1848,13 @@ await check('390×664（觸控）手機的檢視畫面放大場地：點兩下�
 	const near = (a, b, by = 0.05) => Math.abs(a - b) <= by;
 	const ok = before.整個場地鈕 === null && before.兩人隔 < before.圓點直徑
 		&& near(zoomed.範圍[2], before.範圍[2] / 2) && near(zoomed.圓點直徑, 22, 1) && zoomed.兩人隔 >= zoomed.圓點直徑
-		&& !!zoomed.整個場地鈕?.self && zoomed.整個場地鈕.h >= 40 && cornerRight <= zoomed.整個場地鈕.left
+		&& !!zoomed.整個場地鈕?.self && zoomed.整個場地鈕.h >= 40 && apart(corner, zoomed.整個場地鈕)
 		// 手指往右拖 60 px：畫面跟著手指走，看到的範圍往左移
 		&& near(panned.範圍[2], zoomed.範圍[2]) && panned.範圍[0] < zoomed.範圍[0] - 1
 		&& pinched.範圍[2] < panned.範圍[2] - 1 && near(pinched.圓點直徑, 22, 1)
 		&& page.捲動.join() === '0,0' && page.頁面縮放 === 1
 		&& !!fit?.self && after.整個場地鈕 === null && String(after.範圍) === String(before.範圍);
-	return { ok, value: { 放大前: before, 點兩下後: zoomed, 左下角的字右緣: Math.round(cornerRight), 拖了之後: panned, 張開之後: pinched, 頁面: page, 按整個場地後: after } };
+	return { ok, value: { 放大前: before, 點兩下後: zoomed, 左下角的字: corner, 拖了之後: panned, 張開之後: pinched, 頁面: page, 按整個場地後: after } };
 });
 
 for (const [w, h] of [[320, 640], [390, 664]]) {
@@ -1871,7 +1873,7 @@ for (const [w, h] of [[320, 640], [390, 664]]) {
 		// 點小芳：左下角寫很長的「歐陽小芳…　技巧·Lib 上層」，也不蓋到這顆
 		const m4 = await rectOf(`${host} [data-member-id="m4"] :is(circle, rect):is(.base, .top)`);
 		await tap(m4.x, m4.y);
-		const cornerRight = await js(`return document.querySelector('${host} .formation-now').getBoundingClientRect().right`);
+		const corner = await rectOf(`${host} .formation-now`);
 		// 下面正中間的「正面／裁判」也不能蓋到（N52）
 		const frontRight = await js(`return document.querySelector('${host} text.front').getBoundingClientRect().right`);
 		const people = before.只看有人的地方鈕;
@@ -1883,10 +1885,10 @@ for (const [w, h] of [[320, 640], [390, 664]]) {
 		// NEAR_BASES：x −4～4、y −3～2，四周留 1 公尺
 		const [vx, vy, vw, vh] = fitted.範圍;
 		const covers = vx <= -5 + 0.01 && vy <= -4 + 0.01 && vx + vw >= 5 - 0.01 && vy + vh >= 3 - 0.01;
-		const ok = !!people?.self && people.h >= 40 && cornerRight <= people.left && frontRight <= people.left && before.整個場地鈕 === null
+		const ok = !!people?.self && people.h >= 40 && apart(corner, people) && frontRight <= people.left && before.整個場地鈕 === null
 			&& covers && vw < before.範圍[2] - 1 && fitted.只看有人的地方鈕 === null && !!fit?.self
 			&& String(after.範圍) === String(before.範圍) && !!after.只看有人的地方鈕;
-		return { ok, value: { 沒放大: before, 左下角的字右緣: Math.round(cornerRight), 正面裁判右緣: Math.round(frontRight), 按了之後: fitted, 按整個場地後: after } };
+		return { ok, value: { 沒放大: before, 左下角的字: corner, 正面裁判右緣: Math.round(frontRight), 按了之後: fitted, 按整個場地後: after } };
 	});
 }
 
@@ -4526,6 +4528,146 @@ await check('流程設定：任務角色的名字框放得下 8 個字（U91）'
 	const r = await js(`const i = document.querySelector('.flow-dialog .role-list input');
 		return { 字寬: i.scrollWidth, 框寬: i.clientWidth };`);
 	return { ok: r.字寬 <= r.框寬, value: r };
+});
+
+// ---------- 場地上的說明框、提示不蓋到人（#416） ----------
+// 遮擋掃描（occlusion）只看中心和四個角，圓點的角落不在圓上會跳過，蓋到半個人量不出來；這裡直接比外框有沒有交疊。
+// 浮在場地上的框：左下角選到誰（.picked）、手機左下角的字（.formation-now）、「場上還沒有人」、場地上的提示和確認框。
+// 不能蓋到的：場上每個人的圓點（不含選取框、焦點框）、條號、格號（行號）、「正面／裁判」、分組工具列。
+
+/** host 裡浮在場地上的框和它們蓋到的東西（外框交疊超過 1 px）；都沒蓋到是 []。 */
+const fieldCovers = (host) =>
+	js(`const host = document.querySelector(${JSON.stringify(host)});
+		const shown = (e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility === 'visible';
+		const boxes = [...host.querySelectorAll('.picked, .formation-now, .field-empty, .field-toasts > *, .phone-toasts .toast')].filter(shown);
+		const what = [
+			...[...host.querySelectorAll('svg.field [data-member-id]')].map((d) => [d.querySelector(':scope > g > :is(circle, rect):not(.focus-ring):not(.ring)'), '圓點 ' + d.getAttribute('aria-label')]),
+			...[...host.querySelectorAll('[data-strip-number]')].map((t) => [t, '條號 ' + t.textContent]),
+			...[...host.querySelectorAll('[data-cell-number]')].map((t) => [t, '格號 ' + t.textContent]),
+			...[...host.querySelectorAll('svg.field .front')].map((t) => [t, '正面／裁判']),
+			...[...host.querySelectorAll('.squad-bar')].map((t) => [t, '分組工具列'])
+		];
+		// 場地 SVG 裡的東西放大後跑到畫面外面就被裁掉、看不到（例：放大後的「正面／裁判」），只算 SVG 裡看得到的那一塊
+		const svg = host.querySelector('svg.field').getBoundingClientRect();
+		const r = (e) => {
+			const b = e.getBoundingClientRect();
+			if (!(e instanceof SVGElement)) return b;
+			return { left: Math.max(b.left, svg.left), right: Math.min(b.right, svg.right), top: Math.max(b.top, svg.top), bottom: Math.min(b.bottom, svg.bottom) };
+		};
+		const cut = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+		const out = [];
+		for (const b of boxes) for (const [e, name] of what) if (e && shown(e) && cut(r(b), r(e)))
+			out.push((b.className.split(' ')[0] || b.tagName) + '「' + b.textContent.trim().slice(0, 16) + '」蓋到' + name);
+		return out;`);
+
+/** 把 m 號擺到 (x, y) 公尺（在頁面裡跑，c 是 core、flow 是流程）的程式碼。 */
+const placeAt = (id, x, y) => `{ const g = c.fieldGeometry(flow.field); const r = c.setPositions(flow, 'f1', { ${id}: [${x}, ${y}] }); if (r.kind !== 'ok') throw new Error(JSON.stringify(r)); flow = r.flow; }`;
+/** 第 1 條、正面起第 1 格（場地左下角那一格）的中間。 */
+const STRIP1_CELL1 = ['g.strips[0].rect.x + c.CELL_M / 2', 'g.strips[0].rect.y + g.strips[0].rect.height - c.CELL_M / 2'];
+/** 場地外左下角（外圍框的左下角往內 0.3 公尺）。 */
+const OUT_BOTTOM_LEFT = ['g.outer.x + 0.3', 'g.outer.y + g.outer.height - 0.3'];
+
+/**
+ * 開一份 4 人的流程（小美、小A、小B、小芳），more 改位置；c 是 core。
+ * 跟 openPracticeFlow 一樣，但頁面還沒接好事件時放的檔沒人收（機器忙時），沒打開就再放一次（同 openSample）。
+ */
+async function openFour(more) {
+	await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` });
+	await waitFor(() => js(`return !!window.__svelte && !!document.querySelector('.home-open input[type=file]')`));
+	await waitFor(async () => {
+		await js(`const { libSample } = await import('/src/lib/test-flows.ts');
+			const c = await import('/src/lib/core/index.ts');
+			let flow = libSample();
+			${more}
+			const input = document.querySelector('.home-open input[type=file]');
+			if (!input) return;
+			const dt = new DataTransfer();
+			dt.items.add(new File([c.writeFlowFile(flow, {})], '練習用.zip', { type: 'application/zip' }));
+			input.files = dt.files;
+			input.dispatchEvent(new Event('change', { bubbles: true }));`);
+		await sleep(500);
+		return js(`return !!document.querySelector('.rail, .phone-view')`);
+	}, 30);
+	await sleep(300);
+}
+
+/** 選到人按 Delete：跳「要刪動作，先點動作」的提示。 */
+async function pressDelete() {
+	await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Delete', code: 'Delete', windowsVirtualKeyCode: 46 });
+	await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Delete', code: 'Delete', windowsVirtualKeyCode: 46 });
+	await sleep(400);
+}
+
+/** 點 id 的人（觸控用手指），等說明框出來，做 then（放大、拖分界…，選了人之後才改版面），再按 Delete 跳提示；回傳每一步的蓋到清單。 */
+async function pickAndToast(id, touch, then = async () => {}) {
+	await js(`document.querySelector('.field-toasts [aria-label="收起提示"]')?.click()`);
+	await sleep(200);
+	const p = await rectOf(`.field-host [data-member-id="${id}"]`);
+	await (touch ? tap(p.x, p.y) : click(p.x, p.y));
+	await sleep(400);
+	await then();
+	await sleep(400);
+	const picked = await js(`return document.querySelector('.field-host .picked')?.textContent.trim() ?? null`);
+	const 只有說明框 = await fieldCovers('.field-host');
+	await pressDelete();
+	const toast = await js(`return document.querySelector('.field-toasts .toast')?.textContent.trim() ?? null`);
+	const 加上提示 = await fieldCovers('.field-host');
+	// 放到場地框外（時間軸上面）時也要整個看得到、「收起提示」點得到：沒被裁掉，也沒被時間軸蓋住
+	const 收起點得到 = await js(`const b = document.querySelector('.field-toasts [aria-label="收起提示"]'); if (!b) return false;
+		const r = b.getBoundingClientRect(), t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+		return !!t && b.contains(t) && r.top >= 0 && r.bottom <= innerHeight;`);
+	const 在哪 = await js(`const t = document.querySelector('.field-toasts').getBoundingClientRect(), s = document.querySelector('.field-host .stage').getBoundingClientRect();
+		return t.top >= s.bottom ? '場地框外' : '場地裡';`);
+	return { picked, toast, 只有說明框, 加上提示, 收起點得到, 在哪, ok: !!picked && !!toast && !只有說明框.length && !加上提示.length && 收起點得到 };
+}
+
+await check('1440×900 選到場外左下角的人；選最下排第 1 格的人再放大到 ×1.3：左下的說明框和提示都不蓋到人、條號、格號、「正面／裁判」（#416，B12、U33）', async () => {
+	await setViewport(1440, 900);
+	await openFour(placeAt('m2', ...OUT_BOTTOM_LEFT) + placeAt('m3', ...STRIP1_CELL1));
+	const outside = await pickAndToast('m2', false);
+	await press('Escape');
+	const zoomed = await pickAndToast('m3', false, () => hitAndClick('.rail button[aria-label="放大"]'));
+	await press('Escape');
+	return { ok: outside.ok && zoomed.ok, value: { 場外左下: outside, 放大後第1格: { 倍率: await zoomText(), ...zoomed } } };
+});
+
+await check('1024×768（觸控）選第 1 條第 1 格的人，再把場地和時間軸的分界往上拖到底：左下的說明框和提示都不蓋到人、條號、格號、「正面／裁判」（#416，B12、U33）', async () => {
+	await setTouchViewport(1024, 768);
+	await openFour(placeAt('m2', ...STRIP1_CELL1));
+	const res = await pickAndToast('m2', true, () =>
+		js(`const s = document.querySelector('[aria-label="場地和時間軸的分界"]');
+			for (let i = 0; i < 60; i++) s.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));`));
+	const size = await js(`const r = document.querySelector('.field-host .picked')?.getBoundingClientRect(); return r ? Math.round(r.width) + '×' + Math.round(r.height) : null`);
+	await js(`document.querySelector('[aria-label="場地和時間軸的分界"]').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
+	await clearTouch();
+	return { ok: res.ok, value: { ...res, 說明框: size } };
+});
+
+for (const [w, h] of [[375, 667], [320, 640]]) {
+	await check(`${w}×${h}（觸控）手機的檢視畫面點動作名字很長的人：左下角的字和提示不蓋到人、條號、格號、「正面／裁判」（#416，B12）`, async () => {
+		await setTouchViewport(w, h);
+		await openFour(`flow = c.updateAction(flow, 'x1', { name: '跳躍A接後空翻再接托舉' }).flow;` + placeAt('m2', ...STRIP1_CELL1));
+		await sleep(300);
+		const p = await rectOf('.phone-field [data-member-id="m1"]');
+		await tap(p.x, p.y);
+		await sleep(400);
+		const text = await js(`return document.querySelector('.phone-field .formation-now').textContent.trim()`);
+		const covers = await fieldCovers('.phone-view');
+		await clearTouch();
+		return { ok: text.startsWith('小美') && !covers.length, value: { 左下角: text, 蓋到: covers } };
+	});
+}
+
+await check('1440×900 自訂 1 條直放、還沒有人：「場上還沒有人」的框不比場地寬，不蓋到格號、條號、「正面／裁判」（#416，U65）', async () => {
+	await setViewport(1440, 900);
+	await openPracticeFlow(`flow = core.createFlow({ name: '一條', field: { strips: 1, layout: 'vertical' } }).flow;`);
+	await waitFor(() => js(`return !!document.querySelector('.field-empty')`));
+	await js(`document.querySelector('.field-toasts [aria-label="收起提示"]')?.click()`);
+	await sleep(400);
+	const m = await js(`const e = document.querySelector('.field-empty').getBoundingClientRect(), f = document.querySelector('.field-host svg.field .margin').getBoundingClientRect();
+		return { 框: [Math.round(e.left), Math.round(e.right)], 場地: [Math.round(f.left), Math.round(f.right)] };`);
+	const covers = await fieldCovers('.field-host');
+	return { ok: m.框[0] >= m.場地[0] && m.框[1] <= m.場地[1] && !covers.length, value: { ...m, 蓋到: covers } };
 });
 
 if (pageErrors.length) {
