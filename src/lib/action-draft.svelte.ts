@@ -76,8 +76,8 @@ export class ActionDraft {
 	#kept: Kept | null = null;
 	/** 換過大類的草稿（動作 id，新增是 ''）：換完還有人不是新大類的預設任務角色，就問要不要換（offerDefaultRoles）。 */
 	#categoryChanged = $state<string | null>(null);
-	/** 剛新增的動作和送出的草稿：復原掉這個動作、回到新增時拿回來。 */
-	#added: { id: string; kept: Kept } | null = null;
+	/** 剛新增的動作、送出的草稿和新增前的播放頭：復原掉這個動作、回到新增時拿回來，播放頭也回去（B08）。 */
+	#added: { id: string; kept: Kept; sec: number } | null = null;
 
 	/** 選到的動作；null = 新增。 */
 	readonly #action = $derived.by(() => this.#session.selectedAction);
@@ -264,6 +264,7 @@ export class ActionDraft {
 		if (this.#action || !segment) return;
 		const input = this.#read(segment);
 		const sent = this.#keep();
+		const sec = this.#playhead.sec;
 		if (input.kind === 'blocked') return void this.ask.block(input);
 		this.ask.send({ name: 'addAction', args: [input.value] }, {
 			done: (r) => {
@@ -272,7 +273,7 @@ export class ActionDraft {
 				const flow = this.#session.flow!;
 				this.#playhead.seek(actionSeconds(flow, flow.actions.find((a) => a.id === r.id)!).endSec);
 				this.#kept = null;
-				this.#added = { id: r.id, kept: sent };
+				this.#added = { id: r.id, kept: sent, sec };
 			}
 		});
 	}
@@ -322,7 +323,7 @@ export class ActionDraft {
 	/**
 	 * session 換了流程或選取、播放頭動了：草稿跟上。
 	 * 換了選到的動作（或回到新增）：草稿照動作重設；紅字和問題收掉。草稿在的那一段改了：紅字收掉。
-	 * 回到新增時拿回去選別的動作前收起來的草稿（復原掉剛新增的動作時，拿回送出的草稿），沒有就是空白的。
+	 * 回到新增時拿回去選別的動作前收起來的草稿（復原掉剛新增的動作時，拿回送出的草稿，播放頭回到新增前），沒有就是空白的。
 	 * reason：session 為什麼叫（播放頭動了是沒給）。只有復原（undo）才算「復原掉剛新增的動作」；
 	 * 按刪除、段縮短刪掉它不算，表單不帶它的字（N20）。
 	 * 新增時：自訂任務角色改名、刪掉，草稿裡的人跟著換名字、變成沒有任務；人跟著選的人；
@@ -351,6 +352,8 @@ export class ActionDraft {
 			// 復原掉剛新增的動作：新增時清掉的人也選回來（草稿的人跟著選取）
 			if (undone) this.#session.selectMembers(this.#added!.kept.draft.members.map((m) => m.memberId));
 			this.#reset(undone ? this.#added!.kept : this.#kept);
+			// 播放頭回到新增前：沒打過字的開始跟著它回到新增前那一拍（B08）
+			if (undone) this.#playhead.seek(this.#added!.sec);
 			this.ask.clear();
 			return;
 		}
