@@ -70,7 +70,7 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import LanguagePicker from '#lib/components/LanguagePicker.svelte';
 	import Modal from '#lib/components/Modal.svelte';
-	import { covered, covers, saveKey } from '#lib/overlay.svelte.js';
+	import { covered, covers, dialogOpen, saveKey } from '#lib/overlay.svelte.js';
 	import MemberPanel from '#lib/components/MemberPanel.svelte';
 	import MemberPicker from '#lib/components/MemberPicker.svelte';
 	import NewFlowForm from '#lib/components/NewFlowForm.svelte';
@@ -671,8 +671,8 @@
 
 	/** 編輯畫面：它外面的對話框（段設定、流程設定、八拍表、輸出影片、「還沒存」的問題…）蓋在上面時點不到、Tab 不到（#lib/overlay.svelte.ts 判斷）。 */
 	let editorEl = $state<HTMLElement>();
-	/** 編輯畫面被它外面的對話框蓋住（inert）：提示改放在對話框上層，看得到、「復原」按得到（U02）。 */
-	const editorCovered = $derived(!!editorEl && covers(editorEl));
+	/** 有對話框開著（段設定、八拍表、名詞對照表…）：提示改放在對話框上層，看得到、「復原」按得到（U02）。 */
+	const toastOnTop = $derived(dialogOpen());
 
 	/**
 	 * 下一個操作（按下滑鼠、手指、鍵盤）就收掉提示泡泡；按在泡泡上（「復原」、✕）不算。先收，操作自己的提示才放得上去。
@@ -829,7 +829,7 @@
 	<div
 		class="editor"
 		bind:this={editorEl}
-		inert={editorCovered}
+		inert={!!editorEl && covers(editorEl)}
 		class:practicing={view === 'practice'}
 		class:viewing={!session.editable && !narrow}
 		class:narrow
@@ -839,7 +839,7 @@
 	>
 		<!-- 提示（存檔、開檔的結果…）：編排時浮在場地上，練習時浮在練習畫面上；對話框開著時放到對話框上層（見 .dialog-toast） -->
 		{#snippet noticeToast()}
-			{#if !editorCovered}<NoticeToast onundo={undo} />{/if}
+			{#if !toastOnTop}<NoticeToast onundo={undo} />{/if}
 		{/snippet}
 		<!-- 「我」選單：手機的檢視畫面和電腦的檢視模式右邊欄共用（一次只出現一個） -->
 		{#snippet mePicker(hint: string)}
@@ -1638,7 +1638,7 @@
 			{/snippet}
 		</Modal>
 	{/if}
-	{#if editorCovered}
+	{#if toastOnTop}
 		<!-- 對話框（段設定、八拍表…）開著時，提示浮在對話框上層：⌘Z 退了對話框外的東西也看得到退了什麼（U02） -->
 		<div class="dialog-toast"><NoticeToast onundo={undo} /></div>
 	{/if}

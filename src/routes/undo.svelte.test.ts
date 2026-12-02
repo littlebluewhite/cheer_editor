@@ -129,6 +129,16 @@ describe('對話框開著時按 ⌘Z：「已復原」的提示在對話框上�
 		expect(session.flow!.segments[0]).toMatchObject({ bpm: 150 });
 	});
 
+	it('名詞對照表（在編輯畫面裡面的對話框）開著按 ⌘Z：提示也放到對話框上層', async () => {
+		const session = setup();
+		session.change(flowOf(updateAction(session.flow!, 'x1', { name: '新名字' })));
+		await fireEvent.click(document.querySelector('[data-action-id="x1"]')!);
+		await fireEvent.click(screen.getByRole('button', { name: '名詞對照表' }));
+		await undoKey(screen.getByRole('dialog', { name: '名詞對照表' }));
+		expect(shown()).toContain('已復原：');
+		expect(screen.getByRole('status').closest('.dialog-toast')).not.toBeNull();
+	});
+
 	it('八拍表開著按 ⌘Z：提示看得到', async () => {
 		const session = setup();
 		session.change(flowOf(updateAction(session.flow!, 'x1', { name: '新名字' })));

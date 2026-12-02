@@ -629,7 +629,7 @@ export class EditorSession {
 
 	/**
 	 * 復原、重做改到的站位或動作不在畫面上（U19）：播放頭跳到它（站位的時間、動作的開始），選起來。
-	 * 「在畫面上」：播放頭那時候場上是那張站位、播放頭在那個動作裡。改到的換上後不在了（例：復原插入、復原新增），
+	 * 「在畫面上」：播放頭那時候場上是那張站位；動作是選著它（表單畫它）或播放頭在它裡面。改到的換上後不在了（例：復原插入、復原新增），
 	 * 或改到站位、動作以外的東西（段、隊員、書籤…）就不動。
 	 */
 	#showChanged(before: Flow, after: Flow) {
@@ -641,6 +641,8 @@ export class EditorSession {
 			this.#playback.jump(formationTimes(after).find((t) => t.formation.id === spot.id)!.sec, false);
 			this.selectFormation(spot.id);
 		} else {
+			// 選著的動作：表單畫的就是它，看得到改了什麼（例：新增後播放頭停在它的結束，接著改名再復原）
+			if (this.#actionId === spot.id) return;
 			const { startSec, endSec } = actionSeconds(after, after.actions.find((a) => a.id === spot.id)!);
 			if (at >= startSec && at < endSec) return;
 			this.#playback.jump(startSec, false);

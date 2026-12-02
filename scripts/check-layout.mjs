@@ -4300,7 +4300,7 @@ for (const [w, h] of [[1440, 900], [1024, 768]]) {
 	});
 }
 
-await check('段設定開著：「已改 BPM・復原」和 ⌘⇧Z 的「已重做」提示浮在對話框上層，點得到（#420 U02）', async () => {
+await check('段設定開著：「已改 BPM・復原」和 ⌘⇧Z 的「已重做」、八拍表開著時 ⌘Z 的「已復原」提示浮在對話框上層，點得到（#420 U02）', async () => {
 	await openMusicSegment(1440, 900, false);
 	await typeSegField('BPM', '120');
 	await waitFor(() => js(`return !!document.querySelector('.toast .undo')`));
@@ -4314,8 +4314,20 @@ await check('段設定開著：「已改 BPM・復原」和 ⌘⇧Z 的「已重
 	const redo = await js(`const t = document.querySelector('.toast'); if (!t) return null;
 		const r = t.getBoundingClientRect(), el = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
 		return { 字: t.textContent.trim(), 在最上面: !!el && t.contains(el) };`);
-	const ok = undo.self && bpm === '150' && !!redo?.在最上面 && redo.字.includes('已重做');
-	return { ok, value: { 復原: undo, 按了復原的BPM: bpm, 重做: redo } };
+	// 關掉段設定、打開八拍表再按 ⌘Z：提示也在八拍表上面
+	await press('Escape');
+	await waitFor(() => js(`return !document.querySelector('.seg-dialog')`));
+	await js(`document.querySelector('.topbar button[title="八拍表"]').click()`);
+	await waitFor(() => js(`return !!document.querySelector('.print-sheet')`));
+	for (const type of ['keyDown', 'keyUp'])
+		await send('Input.dispatchKeyEvent', { type, key: 'z', code: 'KeyZ', windowsVirtualKeyCode: 90, modifiers: 4 });
+	await sleep(300);
+	const sheet = await js(`const t = document.querySelector('.toast'); if (!t) return null;
+		const r = t.getBoundingClientRect(), el = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+		return { 字: t.textContent.trim(), 在最上面: !!el && t.contains(el) };`);
+	await js(`[...document.querySelectorAll('.print-sheet button')].find((b) => b.textContent.trim() === '關閉')?.click()`);
+	const ok = undo.self && bpm === '150' && !!redo?.在最上面 && redo.字.includes('已重做') && !!sheet?.在最上面 && sheet.字.includes('已復原');
+	return { ok, value: { 復原: undo, 按了復原的BPM: bpm, 重做: redo, 八拍表: sheet } };
 });
 
 await check('1440×900 新流程加第一個音樂段、關掉段設定，真的點「還沒有口號段」：打開流程設定（#418 U52）', async () => {
