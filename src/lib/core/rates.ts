@@ -93,7 +93,8 @@ export function dailyTable(action: Action, who?: string): DailyTable {
 }
 
 /**
- * 最弱的環節：那天有記號的環節裡成功率最低的（比真正的比例，不比四捨五入後的數字），一樣低就取前面的。
+ * 最弱的環節：那天有記號的環節裡成功率最低的（比真正的比例，不比四捨五入後的數字）；
+ * 成功率一樣低就比完成率（掉下來過的比較弱），也一樣就取前面的。
  * 那天沒紀錄、或每個環節都全部成功（沒有哪個比較弱）就是 null。
  */
 export function weakestPhase(action: Action, date: string): { phase: Phase; tally: Tally } | null {
@@ -103,11 +104,16 @@ export function weakestPhase(action: Action, date: string): { phase: Phase; tall
 	for (const phase of phases) {
 		const tally = counts.phases[phase.id];
 		if (tally.marked === 0) continue;
-		if (!weakest || tally.success * weakest.tally.marked < weakest.tally.success * tally.marked) {
-			weakest = { phase, tally };
-		}
+		if (!weakest || lower(tally, weakest.tally)) weakest = { phase, tally };
 	}
 	return weakest && weakest.tally.success < weakest.tally.marked ? weakest : null;
+}
+
+/** a 比 b 弱：成功率比較低，一樣就比完成率。比交叉相乘，不比四捨五入後的 %。 */
+function lower(a: Tally, b: Tally): boolean {
+	const success = a.success * b.marked - b.success * a.marked;
+	if (success !== 0) return success < 0;
+	return (a.success + a.minor) * b.marked < (b.success + b.minor) * a.marked;
 }
 
 /** 總表的篩選：日期範圍（YYYY-MM-DD，兩頭都算；沒給就不限），練法（沒給就是全部）。 */

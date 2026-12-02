@@ -190,7 +190,12 @@ describe('最弱的環節', () => {
 		expect(r?.tally).toEqual(tally(1, 1, 0));
 	});
 
-	it('一樣低就取前面的：上法、中段都是 50%', () => {
+	it('成功率一樣時比完成率：上法 ✓△、下法 ✓✗ 都是 50%，真的掉下來過的下法比較弱', () => {
+		const r = weakestPhase(lib(attempt('✓·✓', { whole: false }), attempt('△·✗', { whole: false })), '2026-11-04');
+		expect(r?.phase.id).toBe('p3');
+	});
+
+	it('成功率、完成率都一樣低就取前面的：上法、中段都是 50%', () => {
 		const r = weakestPhase(lib(attempt('✓✗·'), attempt('✗··', { whole: false }), attempt('·✓·', { whole: false })), '2026-11-04');
 		expect(r?.phase.id).toBe('p1');
 	});

@@ -10,7 +10,7 @@
 	import { getEditor } from '#lib/editor.svelte.js';
 	import { droppedTexts } from '#lib/cloud-steps.svelte.js';
 	import { getEditorSession } from '#lib/editor-session.svelte.js';
-	import { localDate } from '#lib/local-date.js';
+	import { localDate, monthDay } from '#lib/local-date.js';
 	import { m as t } from '#lib/paraglide/messages.js';
 	import { appUpdateFor } from '#lib/app-update.svelte.js';
 	import { host } from '#lib/host.js';
@@ -55,6 +55,11 @@
 
 	/** 最晚選到今天（未來還沒練）。 */
 	const today = localDate();
+	/**
+	 * 記在以前的日子（補記）：日期旁邊一直寫「補記：11/25」，有「回今天」（U23），之後記的才不會不知不覺都記到舊日期。
+	 * 不能記的（雲端流程的檢視者）只看總表，沒有補記這回事，不寫。
+	 */
+	const backfill = $derived(date !== localDate() && !session.practice.cannotRecord);
 
 	/** 日期框清空了、打了未來的日子，就回到原來的日期（一次一定要有日期）。 */
 	function changeDate(input: HTMLInputElement) {
@@ -74,7 +79,15 @@
 				>
 			{/each}
 		</div>
-		<label class="date">{t.practice_date()}<input type="date" value={date} max={today} onchange={(e) => changeDate(e.currentTarget)} /></label>
+		<div class="day">
+			<label class="date"
+				>{t.practice_date()}<input type="date" class:past={backfill} value={date} max={today} onchange={(e) => changeDate(e.currentTarget)} /></label
+			>
+			{#if backfill}
+				<b class="backfill">{t.practice_backfill({ day: monthDay(date) })}</b>
+				<button type="button" onclick={() => ondate(localDate())}>{t.practice_back_today()}</button>
+			{/if}
+		</div>
 	</header>
 	{#if cloud && (!session.practice.cannotRecord || unsent)}
 		<!-- 連線狀態那一條一直佔一格（#417，U144）：斷網、連回來、傳完收掉時，下面的 ✓△✗ 不上下跳 -->
@@ -197,11 +210,25 @@
 		background: var(--ink);
 		color: #fff;
 	}
+	.day {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px 10px;
+	}
 	.date {
 		display: inline-flex;
 		align-items: center;
 		gap: 8px;
 		font-weight: 600;
+	}
+	/* 補記（不是今天）：日期框變黃，旁邊寫「補記：11/25」 */
+	.date input.past {
+		border-color: #f59e0b;
+		background: #fffbeb;
+	}
+	.backfill {
+		color: #92400e;
 	}
 	.empty {
 		color: var(--muted);
@@ -280,6 +307,34 @@
 	}
 	.dropped .note {
 		display: block;
+	}
+	/* 手機橫拿（矮的畫面）的記錄頁（U120）：頁、日期、連線狀態、記一次全上、選動作排在左邊一欄，卡片在右邊從最上面開始，
+	   一張卡不用上下捲就看得完；每天的表在下面整排。記錄頁那一塊拆開（display: contents），選動作才排得進左邊。
+	   最後一列 1fr：卡片比左邊高時多出來的高度都給它，左邊的東西不被撐開。1fr 要照卡片的高度算，練習畫面的高度就不能先定好
+	   （不撐滿、最高到整格，超過才捲），不然 1fr 只分到剩下的高度，每天的表疊到卡片上。 */
+	@media (orientation: landscape) and (max-height: 599px) {
+		.practice:has(> :global(.record.narrow)) {
+			grid-template-columns: minmax(0, 220px) minmax(0, 1fr);
+			grid-template-rows: repeat(6, auto) 1fr;
+			align-self: start;
+			max-height: 100%;
+		}
+		.practice:has(> :global(.record.narrow)) > :global(*) {
+			grid-column: 1;
+		}
+		.practice > :global(.record.narrow) {
+			display: contents;
+		}
+		.practice :global(.record.narrow > .pick) {
+			grid-column: 1;
+		}
+		.practice :global(.record.narrow > .cards) {
+			grid-column: 2;
+			grid-row: 1 / -1;
+		}
+		.practice :global(.record.narrow > .rates) {
+			grid-column: 1 / -1;
+		}
 	}
 	@media print {
 		.practice {

@@ -29,7 +29,7 @@
 	import { getEditorSession } from '#lib/editor-session.svelte.js';
 	import { whyText, joinText } from '#lib/reason-text.js';
 	import { m as t } from '#lib/paraglide/messages.js';
-	import { localDate } from '#lib/local-date.js';
+	import { localDate, monthDay } from '#lib/local-date.js';
 	import { printPage } from '#lib/print.js';
 	import { actionColor } from './category-colors';
 	import RunThroughSheet from './RunThroughSheet.svelte';
@@ -57,11 +57,6 @@
 		if (done) session.notice = t.practice_run_through_saved();
 	}
 
-	/** YYYY-MM-DD 寫成「11/4」。 */
-	function monthDay(day: string): string {
-		const [, m, d] = day.split('-').map(Number);
-		return `${m}/${d}`;
-	}
 	/** 選的那天寫成「11/4」；是今天才加「今天」（日期是右上角選的，不一定是今天）。 */
 	const dayLabel = $derived(date === localDate() ? t.summary_today({ day: monthDay(date) }) : monthDay(date));
 	/** 最近 7 天寫出是哪幾天，例：最近 7 天（10/29–11/4）。 */

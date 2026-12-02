@@ -76,7 +76,7 @@ describe('同時只有一則提示', () => {
 		// 騰翻只有一個環節：點了就存
 		await fireEvent.click(screen.getByRole('button', { name: /^騰翻/ }));
 		await fireEvent.click(screen.getByRole('button', { name: /^小美 .* 成功$/ }));
-		expect(screen.getAllByRole('status').map((s) => s.textContent)).toEqual(['已記下']);
+		expect(screen.getAllByRole('status').map((s) => s.textContent)).toEqual(['已記下 小美 ✓']);
 		await fireEvent.click(screen.getByRole('button', { name: /^小A .* 失敗$/ }));
 		await fireEvent.click(card('小美').getByRole('button', { name: '刪掉上一次' }));
 		expect(screen.getAllByRole('status').map((s) => s.textContent)).toEqual(['已刪掉 ✓（第 1 次）']);
@@ -106,7 +106,7 @@ describe('同時只有一則提示', () => {
 		await fireEvent.click(screen.getByRole('button', { name: '練習' }));
 		await fireEvent.click(screen.getByRole('button', { name: /^騰翻/ }));
 		await fireEvent.click(screen.getByRole('button', { name: /^小美 .* 成功$/ }));
-		expect(screen.getAllByRole('status').map((s) => s.textContent)).toEqual(['已記下']);
+		expect(screen.getAllByRole('status').map((s) => s.textContent)).toEqual(['已記下 小美 ✓']);
 	});
 
 	it('練習存好一次寫「已記下」，不寫「已存」：上方列這時寫「未存」（流程檔還沒存），兩句不打架（T07）', async () => {
@@ -114,7 +114,7 @@ describe('同時只有一則提示', () => {
 		await fireEvent.click(screen.getByRole('button', { name: '練習' }));
 		await fireEvent.click(screen.getByRole('button', { name: /^騰翻/ }));
 		await fireEvent.click(screen.getByRole('button', { name: /^小美 .* 成功$/ }));
-		expect(screen.getByRole('status').textContent).toBe('已記下');
+		expect(screen.getByRole('status').textContent).toBe('已記下 小美 ✓');
 		expect(document.querySelector('.unsaved')?.textContent).toBe('未存');
 	});
 });
