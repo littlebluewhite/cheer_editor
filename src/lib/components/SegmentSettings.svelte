@@ -44,9 +44,11 @@
 		onclose: () => void;
 		/** 滑鼠在波形上的位置換成音樂檔的秒數（波形畫 wave.startSec 起的 wave.lengthSec 秒，就是整個音樂檔）；測試換成假的（jsdom 不算版面）。 */
 		waveXToSec?: (e: MouseEvent, wave: { startSec: number; lengthSec: number }) => number;
+		/** 主畫面「放入音樂」選好的檔（U07）：段剛建好，打開就載入它（讀不出來的原因寫在音樂檔那一區）。 */
+		file?: File | null;
 	}
 
-	let { segmentId, onclose, waveXToSec = defaultWaveXToSec }: Props = $props();
+	let { segmentId, onclose, waveXToSec = defaultWaveXToSec, file = null }: Props = $props();
 
 	const session = getEditorSession();
 	const flow = $derived(session.flow!);
@@ -56,7 +58,7 @@
 	const editor = getEditor();
 	/**
 	 * 播放從編輯器 module 拿：「▶ 從第一拍聽 2 個八拍」試聽，響的時候按鈕換成「■ 停止試聽」；
-	 * 正在播放時段設定蓋住上方列的暫停鈕，所以這裡也放一顆。
+	 * 段設定蓋住上方列的播放鈕，所以這裡也放一顆播放／暫停，跟空白鍵一樣（U12、U72）。
 	 */
 	const { playback } = editor;
 
@@ -91,8 +93,21 @@
 	});
 	/** 這一段用到的那一截：音樂檔裡從第一拍到段尾（波形上標亮）。 */
 	const used = $derived({ startSec: music?.firstBeatSec ?? 0, endSec: (music?.firstBeatSec ?? 0) + (span?.durationSec ?? 0) });
-	/** 波形畫整個音樂檔（段比音樂長就畫到段尾），第一拍前面也點得到。 */
-	const wave = $derived({ startSec: 0, lengthSec: Math.max(audio?.durationSec ?? 0, used.endSec) });
+	/** 波形放大到第一拍附近（U13）：以第一拍為中心，前後各一個八拍（不畫 0 前面）。 */
+	let zoomed = $state(false);
+	/** 波形畫整個音樂檔（段比音樂長就畫到段尾），第一拍前面也點得到；放大時只畫第一拍附近。 */
+	const wave = $derived.by(() => {
+		if (!zoomed || !music) return { startSec: 0, lengthSec: Math.max(audio?.durationSec ?? 0, used.endSec) };
+		const eight = (8 * 60) / music.bpm;
+		return { startSec: Math.max(0, music.firstBeatSec - eight), lengthSec: 2 * eight };
+	});
+	/** 播放位置線（音樂檔的秒數）：試聽中，或播放頭在這一段裡播著；不然 null（U13）。 */
+	const nowSec = $derived.by(() => {
+		if (!music || !span) return null;
+		if (playback.previewAt !== null) return music.firstBeatSec + playback.previewAt;
+		const inSpan = playback.sec - span.startSec;
+		return playback.playing && inSpan >= 0 && inSpan < span.durationSec ? music.firstBeatSec + inSpan : null;
+	});
 	const lines = $derived(music ? beatLines({ bpm: music.bpm, firstBeatSec: music.firstBeatSec, windowSec: used.endSec }) : []);
 	const wavePath = $derived.by(() => {
 		const peaks = audio?.peaks ?? [];
@@ -192,8 +207,20 @@
 		if (file) void editor.music.pick(segmentId, file, ask);
 	}
 
+	// 主畫面「放入音樂」選好的檔：段建好、段設定一打開就載入（U07）
+	untrack(() => {
+		if (!file) return;
+		errorAt = 'audio';
+		void editor.music.pick(segmentId, file, ask);
+	});
+
 	function clickWave(e: MouseEvent) {
 		update({ firstBeatSec: waveXToSec(e, wave) }, 'tempo');
+	}
+
+	/** 第一拍 ±0.01 秒（U13）；核心照 0.01 秒取整。 */
+	function nudgeFirstBeat(d: number) {
+		if (music) update({ firstBeatSec: music.firstBeatSec + d }, 'tempo');
 	}
 
 	/** 敲擊測速：每點一下記下時間（秒）；停超過 TAP_RESET_SEC 再點就重新算。 */
@@ -280,15 +307,25 @@
 	</button>
 {/snippet}
 
-<Modal label={m.segment_settings_title({ segment: spanName })} class="dialog seg-dialog" {ask} {onclose} {readonly}>
+<!-- 確認框開著時不給空白鍵開始播：照一般對話框（確認框的按鈕用空白鍵按下） -->
+<Modal label={m.segment_settings_title({ segment: spanName })} class="dialog seg-dialog" {ask} {onclose} {readonly} spacePlays={ask.question ? null : segmentId}>
 	{#snippet head(close)}
+		{@const sounding = playback.playing || playback.previewing}
 		<header class="dialog-head">
 			<h2>{m.segment_settings_title({ segment: spanName })}</h2>
 			{#if span}<span class="hint">{(readonly ? m.segment_settings_total_view_only : m.segment_settings_total)({ sec: span.durationSec.toFixed(1) })}</span>{/if}
 			{#if readonly && music}{@render listen()}{/if}
-			{#if playback.playing}
-				<button type="button" class="pause" title={m.segment_settings_pause_hint()} onclick={() => playback.pause()}><Icon name="pause" size={14} />{m.segment_settings_pause()}</button>
-			{/if}
+			<!-- 播放／暫停：跟空白鍵同一條路（停下來回到起播點照開關）；停著時播放頭不在這一段就從段頭播（U12、U72）。兩句疊在同一格，換字時寬度不變 -->
+			<button
+				type="button"
+				class="play-pause"
+				title={m.segment_settings_pause_hint()}
+				aria-label={sounding ? m.segment_settings_pause() : m.segment_settings_play()}
+				onclick={() => playback.toggleIn(segmentId)}
+			>
+				<span class:off={sounding}><Icon name="play" size={14} />{m.segment_settings_play()}</span>
+				<span class:off={!sounding}><Icon name="pause" size={14} />{m.segment_settings_pause()}</span>
+			</button>
 			<button type="button" class="ghost icon close" aria-label={m.segment_settings_close()} onclick={close}><Icon name="close" /></button>
 		</header>
 	{/snippet}
@@ -355,13 +392,18 @@
 							{@attach numberField('firstBeatSec', () => music?.firstBeatSec)}
 						/>
 					</label>
+					<span class="nudge">
+						<button type="button" class="ghost" aria-label={m.segment_settings_first_beat_earlier()} disabled={audioLoading || music.firstBeatSec <= 0} onclick={() => nudgeFirstBeat(-0.01)}>−0.01</button>
+						<button type="button" class="ghost" aria-label={m.segment_settings_first_beat_later()} disabled={audioLoading} onclick={() => nudgeFirstBeat(0.01)}>+0.01</button>
+					</span>
 					{#if !readonly}{@render listen()}{/if}
 				</div>
 				{@render fieldErrors(['bpm', 'firstBeatSec'])}
 				{@render errorAtSpot('tempo')}
 				{#if fitNote}<p class="hint">{fitNote}</p>{/if}
 				<div class="row">
-					<button type="button" bind:this={tapButton} onclick={tap}>{m.segment_settings_tap()}</button>
+					<!-- 只有敲擊測速吃空白鍵（跟著拍子按）；段設定裡別的按鈕上空白鍵是播放／暫停（U73） -->
+					<button type="button" bind:this={tapButton} data-owns-space onclick={tap}>{m.segment_settings_tap()}</button>
 					<span class="hint" aria-live="polite">
 						{tapped !== null
 							? (tapOutOfRange ? m.segment_settings_tapped_out : m.segment_settings_tapped)({ n: taps.length, bpm: tapped, min: MIN_BPM, max: MAX_BPM })
@@ -389,7 +431,23 @@
 					{#each lines as line (line.sec)}
 						<line class={line.kind} x1={line.sec} x2={line.sec} y1="0" y2="2" />
 					{/each}
+					{#if nowSec !== null}<line class="now" x1={nowSec} x2={nowSec} y1="0" y2="2" />{/if}
 				</svg>
+				{#if audio}
+					<div class="row">
+						<!-- 兩句疊在同一格，按鈕照長的那句寬：換字時不變窄，再按一次還在原地 -->
+						<button
+							type="button"
+							class="ghost zoom"
+							aria-pressed={zoomed}
+							aria-label={zoomed ? m.segment_settings_wave_whole() : m.segment_settings_wave_zoom()}
+							onclick={() => (zoomed = !zoomed)}
+						>
+							<span class:off={zoomed}>{m.segment_settings_wave_zoom()}</span>
+							<span class:off={!zoomed}>{m.segment_settings_wave_whole()}</span>
+						</button>
+					</div>
+				{/if}
 				<p class="hint">
 					{audio || audioLoading ? m.segment_settings_wave_hint() : m.segment_settings_wave_hint_no_audio()}
 				</p>
@@ -487,12 +545,33 @@
 </Modal>
 
 <style>
-	/* 播放中才有的暫停鈕：靠右，緊挨著 × */
-	.pause {
+	/* 播放／暫停：靠右，緊挨著 × */
+	.play-pause {
 		margin-left: auto;
+		display: inline-grid;
 	}
-	.pause + .close {
+	.play-pause > span {
+		grid-area: 1 / 1;
+		display: inline-flex;
+		gap: 4px;
+		align-items: center;
+		justify-content: center;
+	}
+	.play-pause > .off {
+		visibility: hidden;
+	}
+	.listen + .play-pause {
 		margin-left: 0;
+	}
+	.play-pause + .close {
+		margin-left: 0;
+	}
+	.nudge {
+		display: inline-flex;
+		gap: 2px;
+	}
+	.nudge button {
+		font-variant-numeric: tabular-nums;
 	}
 	.order {
 		display: flex;
@@ -560,11 +639,17 @@
 		display: inline-grid;
 		justify-items: center;
 	}
-	.listen > span {
+	.listen > span,
+	.zoom > span {
 		grid-area: 1 / 1;
 	}
-	.listen > .off {
+	.listen > .off,
+	.zoom > .off {
 		visibility: hidden;
+	}
+	.zoom {
+		display: inline-grid;
+		justify-items: center;
 	}
 	/* BPM 改過、換了音樂：「照音樂長度算」換成警告色，邊框粗細、字重不變（大小不變） */
 	.attention {
@@ -608,6 +693,11 @@
 	}
 	line.first {
 		stroke: var(--now, #f2542d);
+		stroke-width: 2;
+	}
+	/* 播放位置線（試聽、播放中） */
+	line.now {
+		stroke: #fff;
 		stroke-width: 2;
 	}
 	.error {

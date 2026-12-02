@@ -32,6 +32,7 @@ export function isTextEntry(el: EventTarget | null): boolean {
  * - 自己做的選單（combobox、listbox、option、menuitem）：方向鍵、Home／End、空白鍵、數字鍵。
  * - 對話框、確認框裡按得下去的東西：空白鍵是按下、勾。
  * - checkbox、按鈕：編輯頁不讓它們吃空白鍵（空白鍵一律播放／暫停），其他鍵也不用。
+ * - 段設定裡的按鈕：只有敲擊測速吃空白鍵（spacePlays）。
  */
 export function ownsKey(el: EventTarget | null, key: string): boolean {
 	if (!(el instanceof Element)) return false;
@@ -43,5 +44,19 @@ export function ownsKey(el: EventTarget | null, key: string): boolean {
 	if (el.closest('[role="radiogroup"]') && (ARROWS.has(key) || homeEnd)) return true;
 	const menu = el.closest('[role="combobox"], [role="listbox"], [role="option"], [role="menuitem"]');
 	if (menu && (ARROWS.has(key) || homeEnd || key === ' ' || /^[0-9]$/.test(key))) return true;
+	if (key === ' ' && spacePlays(el)) return false;
 	return key === ' ' && !!el.closest(`${IN_DIALOG} :is(${NATIVE_KEYS})`);
+}
+
+/**
+ * 段設定（標了 data-space-plays 的對話框）裡的按鈕：空白鍵照樣播放／暫停，不再按一次剛點過的鈕（U73）。
+ * 標了 data-owns-space 的（敲擊測速）和確認框裡的按鈕照樣按下。打字的欄位、下拉選單、選檔照上面的規則。
+ */
+function spacePlays(el: Element): boolean {
+	return el instanceof HTMLButtonElement && !!el.closest('[data-space-plays]') && !el.closest('[data-owns-space], [role="alertdialog"]');
+}
+
+/** 焦點在段設定裡（沒有確認框開著）：空白鍵在這裡也能開始播（U12）。回傳那一段的 id。 */
+export function spacePlaysIn(el: EventTarget | null): string | null {
+	return el instanceof Element ? (el.closest('[data-space-plays]')?.getAttribute('data-space-plays') ?? null) : null;
 }

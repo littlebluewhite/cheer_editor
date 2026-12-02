@@ -4268,6 +4268,53 @@ await check('1440×900 新流程加第一個音樂段、關掉段設定，真的
 	return { ok: b.點得到 && opened, value: { ...b, 打開流程設定: opened } };
 });
 
+// ---------- 音樂段設定：放入音樂、設定裡播放、波形放大（#419）：LAYOUT_ONLY='#419' 只跑這幾條 ----------
+
+for (const [w, h] of [[1440, 900], [1024, 768]]) {
+	await check(`${w}×${h} 段設定按「播放這一段」：按鈕換成「暫停」，它、標題、× 都不跳（#419 U12、U72）`, async () => {
+		await openMusicSegment(w, h);
+		const pauseShown = `[...document.querySelectorAll('.seg-dialog .play-pause > span')].some((e) => e.textContent.includes('暫停') && e.checkVisibility({ visibilityProperty: true }))`;
+		const r = await staysPut(
+			{ 播放暫停: '.seg-dialog .play-pause', 標題: '.seg-dialog h2', 關閉: '.seg-dialog .close' },
+			() => js(`document.querySelector('.seg-dialog .play-pause').click();`),
+			pauseShown
+		);
+		await js(`document.querySelector('.seg-dialog .play-pause').click();`);
+		await press('Escape');
+		return r;
+	});
+
+	await check(`${w}×${h} 段設定按「放大第一拍附近」：波形、敲擊測速、照音樂長度算不跳（#419 U13）`, async () => {
+		await openMusicSegment(w, h);
+		const r = await staysPut(
+			{ 波形: '.seg-dialog .wave', 敲擊測速: '.lay-tap', 照音樂長度算: '.lay-fit', 放大: '.seg-dialog .zoom' },
+			() => js(`document.querySelector('.seg-dialog .zoom').click();`),
+			`document.querySelector('.seg-dialog .zoom[aria-pressed=true]')`
+		);
+		await press('Escape');
+		return r;
+	});
+
+	await check(`${w}×${h} 新流程還沒有段：「♪ 放入音樂」整顆在段列裡、點得到（#419 U07）`, async () => {
+		await setViewport(w, h);
+		await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` });
+		await waitFor(async () => {
+			await js(`const name = document.querySelector('.new-flow input[aria-label="流程名字"]');
+				if (!name) return;
+				name.value = '版面'; name.dispatchEvent(new Event('input', { bubbles: true }));
+				document.querySelector('.new-flow button[type=submit]').click();`);
+			await sleep(500);
+			return js(`return !!document.querySelector('.put-music')`);
+		});
+		const v = await js(`const b = document.querySelector('.put-music').getBoundingClientRect(), row = document.querySelector('.timeline .segs').getBoundingClientRect();
+			const x = b.left + b.width / 2, y = b.top + b.height / 2;
+			return { 按鈕: [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)], 段列: [Math.round(row.top), Math.round(row.bottom)],
+				在段列裡: b.top >= row.top - 0.5 && b.bottom <= row.bottom + 0.5 && b.right <= innerWidth,
+				點得到: document.querySelector('.put-music').contains(document.elementFromPoint(x, y)) };`);
+		return { ok: v.在段列裡 && v.點得到, value: v };
+	});
+}
+
 // ---------- 小螢幕的字太小、對比不夠、截短的字（I 群，#233） ----------
 // Apple HIG 最小字級 11 pt；WCAG 2.2 的 1.4.3 一般字至少 4.5:1。
 // 場地上的字用公尺當單位，場地畫得小字就跟著小：量螢幕上的字級（font-size 乘上 SVG 的縮放），不是公尺。
