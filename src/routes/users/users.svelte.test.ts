@@ -1,11 +1,14 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeServer, flush, type FakeCloudFlow, type FakeUser } from '#lib/test-fakes.js';
 import { libSample } from '#lib/test-flows.js';
 import Users from './+page.svelte';
 
 // jsdom 沒有 scrollIntoView（錯誤訊息出現時捲過去，reveal.ts）。
 Element.prototype.scrollIntoView = () => {};
+afterEach(() => {
+	vi.useRealTimers();
+});
 
 const PW = '我們這一隊今年一定會贏 go go';
 const lin: FakeUser = { email: 'lin@example.com', name: '林教練', isAdmin: true, password: PW };
@@ -145,6 +148,100 @@ describe('管理使用者頁', () => {
 		expect(green()).toBe('改好了：王教練的 email 是 wang2@example.com，新舊兩個信箱都寄了通知。');
 	});
 
+	it('改 email 填一樣的（大小寫不同也算）：什麼都不做，說沒改、沒寄信；邀請照樣能用（B16）', async () => {
+		const { state } = await usersPage();
+		await fireEvent.click(within(row('陳小美')).getByRole('button', { name: '改 email' }));
+		const dialog = screen.getByRole('dialog', { name: '改 email：陳小美' });
+		await fireEvent.input(within(dialog).getByLabelText('新的 email'), { target: { value: 'MEI@example.com' } });
+		await fireEvent.click(within(dialog).getByRole('button', { name: '改 email' }));
+		await flush();
+		expect(screen.queryByRole('dialog')).toBeNull();
+		expect(green()).toBe('陳小美的 email 本來就是 mei@example.com，沒改，也沒寄信。');
+		expect(state.links.invite1).toEqual({ email: mei.email, purpose: 'invite', hoursLeft: 5 });
+		expect(within(row('陳小美')).getByText('等他設密碼（邀請信 5 小時後過期）')).toBeTruthy();
+	});
+
+	it('改還沒設密碼的人的 email：對話框說會寄新的邀請；改好說已寄新的邀請（U32）', async () => {
+		await usersPage();
+		await fireEvent.click(within(row('李小芳')).getByRole('button', { name: '改 email' }));
+		const dialog = screen.getByRole('dialog', { name: '改 email：李小芳' });
+		expect(within(dialog).getByText('改好後舊信箱會收到通知，新的 email 會收到新的邀請（舊的連結不能用了）。不能跟別人重複。')).toBeTruthy();
+		await fireEvent.input(within(dialog).getByLabelText('新的 email'), { target: { value: 'fang2@example.com' } });
+		await fireEvent.click(within(dialog).getByRole('button', { name: '改 email' }));
+		await flush();
+		expect(screen.queryByRole('dialog')).toBeNull();
+		expect(green()).toBe('改好了：李小芳的 email 是 fang2@example.com，已寄新的邀請到這個信箱。');
+		expect(within(row('李小芳')).getByText('等他設密碼（邀請信 24 小時後過期）')).toBeTruthy();
+	});
+
+	it('做完事的提示可以收起來（U31）', async () => {
+		await usersPage();
+		await fireEvent.click(within(row('王教練')).getByRole('button', { name: '寄重設密碼信' }));
+		await flush();
+		expect(green()).toBe('寄了重設密碼信給 wang@example.com。');
+		await fireEvent.click(screen.getByRole('button', { name: '收起提示' }));
+		expect(screen.queryByRole('status')).toBeNull();
+	});
+
+	it('寄重設密碼信：按過後那一列的按鈕變「已寄出」停用 30 秒，別人的照樣能按（U159）', async () => {
+		const { state } = await usersPage();
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		await fireEvent.click(within(row('王教練')).getByRole('button', { name: '寄重設密碼信' }));
+		await vi.advanceTimersByTimeAsync(0);
+		const sent = within(row('王教練')).getByRole('button', { name: '已寄出' }) as HTMLButtonElement;
+		expect(sent.disabled).toBe(true);
+		expect((within(row('林教練')).getByRole('button', { name: '寄重設密碼信' }) as HTMLButtonElement).disabled).toBe(false);
+		const links = Object.keys(state.links).length;
+		await fireEvent.click(sent);
+		await vi.advanceTimersByTimeAsync(29_000);
+		expect(Object.keys(state.links).length).toBe(links);
+		expect(within(row('王教練')).getByRole('button', { name: '已寄出' })).toBeTruthy();
+		await vi.advanceTimersByTimeAsync(1_000);
+		expect((within(row('王教練')).getByRole('button', { name: '寄重設密碼信' }) as HTMLButtonElement).disabled).toBe(false);
+	});
+
+	it('寄重設密碼信沒寄成（今天寄不出去）：不停用，可以再按', async () => {
+		const { state } = await usersPage();
+		state.mailQuota = true;
+		await fireEvent.click(within(row('王教練')).getByRole('button', { name: '寄重設密碼信' }));
+		await flush();
+		expect((within(row('王教練')).getByRole('button', { name: '寄重設密碼信' }) as HTMLButtonElement).disabled).toBe(false);
+	});
+
+	it('名單可以搜尋名字或 email、照狀態篩選；沒有符合的寫出來（U155）', async () => {
+		await usersPage();
+		const names = () => screen.getAllByRole('row').slice(1).map((r) => r.querySelector('td')?.textContent?.trim());
+		const search = screen.getByRole('searchbox', { name: '搜尋名字或 email' });
+		await fireEvent.input(search, { target: { value: '王' } });
+		expect(names()).toEqual(['王教練']);
+		await fireEvent.input(search, { target: { value: 'HUANG' } });
+		expect(names()).toEqual(['黃教練']);
+		await fireEvent.input(search, { target: { value: '' } });
+		const only = screen.getByRole('combobox', { name: '只看' });
+		await fireEvent.change(only, { target: { value: 'waiting' } });
+		expect(names()).toEqual(['陳小美', '李小芳']);
+		await fireEvent.change(only, { target: { value: 'disabled' } });
+		expect(names()).toEqual(['黃教練']);
+		await fireEvent.change(only, { target: { value: 'active' } });
+		expect(names()).toEqual(['林教練', '王教練']);
+		await fireEvent.input(search, { target: { value: 'zzz' } });
+		expect(screen.getByText('沒有符合的人。')).toBeTruthy();
+	});
+
+	it('新加的人看得出來：標「新加的」，搜尋、篩選清掉，看得到他（U155）', async () => {
+		await usersPage();
+		await fireEvent.change(screen.getByRole('combobox', { name: '只看' }), { target: { value: 'disabled' } });
+		await fireEvent.click(screen.getByRole('button', { name: '＋ 加使用者' }));
+		const dialog = screen.getByRole('dialog', { name: '加使用者' });
+		await fireEvent.input(within(dialog).getByLabelText('Email'), { target: { value: 'chen@example.com' } });
+		await fireEvent.input(within(dialog).getByLabelText('名字'), { target: { value: '陳教練' } });
+		await fireEvent.click(within(dialog).getByRole('button', { name: '寄邀請' }));
+		await flush();
+		expect((screen.getByRole('combobox', { name: '只看' }) as HTMLSelectElement).value).toBe('all');
+		expect(within(row('陳教練')).getByText('新加的')).toBeTruthy();
+		expect(within(row('王教練')).queryByText('新加的')).toBeNull();
+	});
+
 	it('停用：確認框寫清楚三點，停用後他登出、狀態「已停用」', async () => {
 		const { state } = await usersPage();
 		await fireEvent.click(within(row('王教練')).getByRole('button', { name: '停用' }));
@@ -244,6 +341,22 @@ describe('管理員移交（#252）', () => {
 		expect(within(row('黃教練')).getByText('已停用')).toBeTruthy();
 		expect(buttons('黃教練')).toEqual(['恢復', '改 email', '刪除']);
 	});
+	it('接手的人可以從名單挑（不含他自己和被停用的人）；綠字寫帳號的 email（U154）', async () => {
+		await withFlows();
+		await fireEvent.click(within(row('黃教練')).getByRole('button', { name: '移交 2 支流程' }));
+		const dialog = screen.getByRole('dialog', { name: '移交黃教練的流程' });
+		const email = within(dialog).getByLabelText('黃教練有 2 支流程。全部交給：') as HTMLInputElement;
+		const options = [...(email.list?.options ?? [])].map((o) => [o.value, o.textContent]);
+		expect(options).toEqual([
+			[lin.email, '林教練'],
+			[wang.email, '王教練'],
+			[fang.email, '李小芳']
+		]);
+		await fireEvent.input(email, { target: { value: 'WANG@Example.com' } });
+		await fireEvent.click(within(dialog).getByRole('button', { name: '移交 2 支流程' }));
+		await flush();
+		expect(green()).toBe('移交了黃教練的 2 支流程給 wang@example.com。');
+	});
 });
 
 describe('刪除帳號（#369）', () => {
@@ -295,6 +408,15 @@ describe('刪除帳號（#369）', () => {
 		expect(state.flows.map((f) => [f.id, f.people])).toEqual([['c3', {}]]);
 	});
 
+	it('有流程的人：確認框提醒要留下流程先移交，按了換成移交的對話框（U158）', async () => {
+		await withFlows();
+		await fireEvent.click(within(row('黃教練')).getByRole('button', { name: '刪除' }));
+		const dialog = screen.getByRole('dialog', { name: '刪除黃教練的帳號？' });
+		expect(within(dialog).getByText('要留下這些流程，先移交給別人。')).toBeTruthy();
+		await fireEvent.click(within(dialog).getByRole('button', { name: '移交 2 支流程' }));
+		expect(screen.getByRole('dialog', { name: '移交黃教練的流程' })).toBeTruthy();
+	});
+
 	it('沒有流程的人：確認框不提流程', async () => {
 		await usersPage();
 		await fireEvent.click(within(row('黃教練')).getByRole('button', { name: '刪除' }));
@@ -326,6 +448,10 @@ describe('要求刪除帳號（#370）', () => {
 		await flush();
 		expect(within(row('黃教練')).getByText('要求刪除・2026-11-07')).toBeTruthy();
 		expect(buttons('黃教練')).toEqual(['恢復', '改 email', '刪除']);
+		// 不能移交，刪除的確認框也不叫人先移交（U158）
+		await fireEvent.click(within(row('黃教練')).getByRole('button', { name: '刪除' }));
+		expect(within(screen.getByRole('dialog')).queryByText(/移交/)).toBeNull();
+		await fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '取消' }));
 
 		await fireEvent.click(within(row('黃教練')).getByRole('button', { name: '恢復' }));
 		await flush();
