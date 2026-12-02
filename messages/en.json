@@ -1574,6 +1574,7 @@
 	"cue_grid_fewer": "One beat fewer",
 	"cue_grid_more": "One beat more",
 	"cue_grid_selected": "Selected {span}",
+	"cue_grid_picked_cue": "{kind}: {cue}",
 	"cue_grid_copy_label": "Copy selected cues",
 	"cue_grid_copy_title": "Copy ({keys})",
 	"cue_grid_copy": "Copy",

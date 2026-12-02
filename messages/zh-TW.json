@@ -1574,6 +1574,7 @@
 	"cue_grid_fewer": "少選一拍",
 	"cue_grid_more": "多選一拍",
 	"cue_grid_selected": "選了 {span}",
+	"cue_grid_picked_cue": "{kind}：{cue}",
 	"cue_grid_copy_label": "複製選的拍點",
 	"cue_grid_copy_title": "複製（{keys}）",
 	"cue_grid_copy": "複製",
