@@ -4436,6 +4436,10 @@ const LOW_CONTRAST_JS = `${CONTRAST_JS}
 		const s = getComputedStyle(t);
 		const fill = rgba(s.fill); fill[3] *= parseFloat(s.fillOpacity);
 		const r = t.getBoundingClientRect();
+		// 字的中間在自己的 svg 外面：被 svg 裁掉看不到（八拍表小站位圖的「正面／裁判」會落在下一張圖上，#421）
+		const box = t.ownerSVGElement.getBoundingClientRect();
+		const [cx, cy] = [r.left + r.width / 2, r.top + r.height / 2];
+		if (cx < box.left || cx > box.right || cy < box.top || cy > box.bottom) continue;
 		const stroke = rgba(s.stroke);
 		const halo = stroke && s.paintOrder.startsWith('stroke') && parseFloat(s.strokeWidth) >= 0.15 * parseFloat(s.fontSize) ? [stroke[0], stroke[1], stroke[2], stroke[3] * parseFloat(s.strokeOpacity)] : null;
 		const under = document.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2)
