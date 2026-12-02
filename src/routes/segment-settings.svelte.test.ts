@@ -168,6 +168,39 @@ describe('段縮短時的重複範圍（U87）', () => {
 	});
 });
 
+describe('段設定的數字欄用共用解析（#410）', () => {
+	it('BPM 打全形「１３０」：收下，欄位改成顯示 130；再打一樣的「１３０ 」、「130.0」也顯示 130（U134）', async () => {
+		const { session } = await open(oneMusic(), 30);
+		const dialog = await settings('音樂 1');
+		const bpm = field(dialog, 'BPM');
+		await fireEvent.change(bpm, { target: { value: '１３０' } });
+		expect(session.flow!.segments[0]).toMatchObject({ bpm: 130 });
+		expect(bpm.value).toBe('130');
+		await fireEvent.change(bpm, { target: { value: '１３０ ' } });
+		expect(bpm.value).toBe('130');
+		await fireEvent.change(bpm, { target: { value: '130.0' } });
+		expect(bpm.value).toBe('130');
+	});
+
+	it('BPM、第一拍、八拍數打英文或清空：錯誤寫的就是這件事，不說範圍', async () => {
+		await open(oneMusic(), 30);
+		const dialog = await settings('音樂 1');
+		await fireEvent.change(field(dialog, 'BPM'), { target: { value: 'abc' } });
+		expect(field(dialog, 'BPM').value).toBe('150');
+		expect(dialog.getByRole('alert').textContent).toBe('「BPM」退回原本的值：「abc」不是數字');
+		await fireEvent.change(field(dialog, '八拍數'), { target: { value: ' ' } });
+		expect(field(dialog, '八拍數').value).toBe('8');
+		expect(dialog.getAllByRole('alert').map((a) => a.textContent)).toContain('「八拍數」退回原本的值：請打數字');
+	});
+
+	it('超出範圍還是說能填的範圍', async () => {
+		await open(oneMusic(), 30);
+		const dialog = await settings('音樂 1');
+		await fireEvent.change(field(dialog, 'BPM'), { target: { value: '500' } });
+		expect(dialog.getByRole('alert').textContent).toBe('「BPM」退回原本的值：BPM 要在 60 到 170 之間');
+	});
+});
+
 describe('段設定的波形', () => {
 	it('波形畫整個音樂檔：點在第一拍前面，第一拍往前移', async () => {
 		let flow = flowOf(loadSegmentAudio(oneMusic(), 's1', '歌.mp3'));

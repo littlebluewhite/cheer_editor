@@ -108,6 +108,13 @@ describe('時間規則警告', () => {
 		expect(updateTimeRules(flow, { maxMusicSec: 180 }).kind).toBe('ok');
 	});
 
+	it('整支流程最多有上限 600 秒（10 分鐘）：99999.5 被擋、說上限，剛好 600 可以（U133）', () => {
+		const flow = routine(240, 30);
+		const why = { code: 'time_rules_total_max', max: 600 };
+		expect(updateTimeRules(flow, { maxTotalSec: 99999.5 })).toEqual({ kind: 'blocked', message: '「整支流程最多」不能超過 600 秒', why });
+		expect(updateTimeRules(flow, { maxTotalSec: 600 }).kind).toBe('ok');
+	});
+
 	it('舊檔存著 0 的那一格照留：改開關、改別格不會被它擋', () => {
 		const old = { ...routine(240, 30), timeRules: { on: true, minChantSec: 0, maxMusicSec: 120, maxTotalSec: 180 } };
 		expect(updateTimeRules(old, { on: false }).kind).toBe('ok');

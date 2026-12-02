@@ -79,6 +79,7 @@ const ZH = {
 	time_rules_positive: '秒數要大於 0',
 	time_rules_chant: '「口號段加起來最少」要比「整支流程最多」少',
 	time_rules_music: '「音樂段加起來最多」不能超過「整支流程最多」',
+	time_rules_total_max: '「整支流程最多」不能超過 {max} 秒',
 	time_rules_no_chant: '還沒有口號段',
 	time_rules_no_chant_text: '口號段加起來最少要 {min}',
 	time_rules_chant_short: '口號段太短',
@@ -192,6 +193,10 @@ const ZH = {
 	// time.ts
 	time_start_unreadable_music: '開始看不懂，例：3-5&',
 	time_start_unreadable_chant: '開始看不懂，請打秒數',
+	time_start_eight_from_one: '開始的八拍從 1 開始',
+	time_start_beat_range: '開始的拍要在 1–8',
+	time_start_outside: '開始打 {at}，在段外：這段只有 {size}',
+	time_start_near_end: '開始離段尾不到 0.1 秒',
 	time_length_unreadable: '長度看不懂',
 	time_unreadable: '{field}看不懂，例：{example}',
 	time_unreadable_other: '{field}看不懂，例：{example}（別的段前面加段名，例：{other}）',

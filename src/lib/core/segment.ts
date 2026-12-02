@@ -11,8 +11,8 @@ import { phaseFalloutWhy } from './phase-beats';
 import { recordsLoss, recordsLossText } from './records';
 import { cueFalloutWhy } from './settle';
 import { recordCount } from './success-rate';
-import { RECORDS_UNDOABLE_WHY, answered, blocked, needsConfirm, ok, readOr, type CommandResult, type ConfirmOption, type ReadResult } from './result';
-import { HALF_BEATS_PER_EIGHT, atWhy, eightsWhy, fromWhy, labelWhy, lengthWhy, parseNumber, segmentSpans, totalSeconds, units } from './time';
+import { RECORDS_UNDOABLE_WHY, answered, blocked, needsConfirm, ok, type CommandResult, type ConfirmOption } from './result';
+import { HALF_BEATS_PER_EIGHT, atWhy, eightsWhy, fromWhy, labelWhy, lengthWhy, segmentSpans, totalSeconds, units } from './time';
 import type { Said, Why } from './why';
 
 export interface MusicSegment {
@@ -182,7 +182,7 @@ export interface SegmentPatch {
 /** 段設定裡打數字的欄位。 */
 export type SegmentNumberField = 'bpm' | 'firstBeatSec' | 'eights' | 'lastBeats' | 'seconds';
 
-/** 每個數字欄位超出範圍時說的話（說能填的範圍）；看不懂也說這一句。 */
+/** 每個數字欄位超出範圍時說的話（說能填的範圍）。 */
 export const OUT_OF_RANGE: Record<SegmentNumberField, Why> = {
 	bpm: { code: 'segment_bpm_range', min: MIN_BPM, max: MAX_BPM },
 	firstBeatSec: { code: 'segment_first_beat_range' },
@@ -190,15 +190,6 @@ export const OUT_OF_RANGE: Record<SegmentNumberField, Why> = {
 	lastBeats: { code: 'segment_last_beats_range' },
 	seconds: { code: 'segment_seconds_range', max: MAX_CHANT_SEC }
 };
-
-/**
- * 段設定的數字欄位打的字（全形當成半形）。空白、看不懂就擋下，說能填的範圍；
- * 超出範圍的照讀，交給 updateSegment 擋下（說同一句）。
- */
-export function readSegmentNumber(field: SegmentNumberField, text: string): ReadResult<number> {
-	const value = parseNumber(text);
-	return readOr(Number.isNaN(value) ? null : value, OUT_OF_RANGE[field]);
-}
 
 /**
  * 改段。改 BPM 時動作和站位存的是拍，所以拍不變、秒數跟著變。

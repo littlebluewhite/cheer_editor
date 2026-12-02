@@ -817,6 +817,21 @@ describe('流程檔：兩個分頁（每支流程一份草稿）', () => {
 		expect(draftNames(drafts)).toEqual(['全國賽', '第 1 支', '第 2 支', '第 3 支', '練習用']);
 	});
 
+	it('超過 5 支：新建後沒改過的也算沒改過，先刪最舊的；新建後改過的就算最舊也留著（#406）', async () => {
+		const drafts = fakeDraftStore();
+		const tab = await openTab(drafts, fakeTabs());
+		for (const day of [1, 2, 3, 4, 5]) {
+			vi.setSystemTime(new Date(2026, 9, day));
+			tab.editor.file.create(newFlow(`第 ${day} 支`));
+			if (day === 1) tab.session.change(addChant(tab.session.flow!));
+			await vi.advanceTimersByTimeAsync(1000);
+		}
+		vi.setSystemTime(new Date(2026, 9, 6));
+		tab.editor.file.create(newFlow('全國賽'));
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(draftNames(drafts)).toEqual(['全國賽', '第 1 支', '第 3 支', '第 4 支', '第 5 支']);
+	});
+
 	it('另一個分頁正在編這份草稿：「丟掉」不刪，提示說它正在被編', async () => {
 		const drafts = fakeDraftStore();
 		const tabs = fakeTabs();
@@ -886,10 +901,11 @@ describe('流程檔：窄螢幕上方列的「回首頁」', () => {
 		expect(drafts.latest()).toBeNull();
 	});
 
-	it('剛建好、沒改過的流程：不問，回到首頁，留在草稿裡，列在最近的流程（寫現在的時間）', async () => {
+	it('剛建好、沒改過的流程：不問，回到首頁，留在草稿裡，列在最近的流程（寫建好的時間：沒改過，回首頁不再寫，B27）', async () => {
 		const { editor, session } = await connected();
-		editor.file.create(newFlow('全國賽'));
 		vi.setSystemTime(new Date(2026, 10, 5, 14, 3));
+		editor.file.create(newFlow('全國賽'));
+		vi.setSystemTime(new Date(2026, 10, 5, 14, 9));
 		await editor.file.leaveToHome();
 		expect(editor.file.asking).toBe(false);
 		expect(session.flow).toBeNull();

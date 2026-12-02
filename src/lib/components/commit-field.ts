@@ -20,13 +20,16 @@ export interface FieldCommit {
 	actual: () => string;
 	/** 要確認時按了取消。 */
 	cancel?: () => void;
+	/** 數字欄：送出成功後欄位改顯示 actual()（全形、前後空白、130.0 這種寫法換成流程裡正規的數字，第 139 條）。 */
+	normalize?: boolean;
 }
 
-export function commitField(ask: Ask, field: string | null, { send, actual, cancel }: FieldCommit): Attachment<HTMLInputElement> {
+export function commitField(ask: Ask, field: string | null, { send, actual, cancel, normalize }: FieldCommit): Attachment<HTMLInputElement> {
 	return (input) => {
 		const onchange = () => {
 			const command = send(input.value);
-			const handlers = { field: field ?? undefined, revert: () => (input.value = actual()), cancel };
+			const show = () => (input.value = actual());
+			const handlers = { field: field ?? undefined, revert: show, cancel, done: normalize ? show : undefined };
 			if ('blocked' in command) ask.block(command.blocked, handlers);
 			else ask.send(command, handlers);
 		};

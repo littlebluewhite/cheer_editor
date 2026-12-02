@@ -304,6 +304,14 @@ export class ActionDraft {
 		this.ask.send({ name: 'updateAction', args: [id, input.value] }, { revert, done });
 	}
 
+	/** 新動作的開始欄離開時就檢查（U79）：讀不了就說錯在哪（交給 ask），不用等按「新增動作」。改動作時什麼都不做（update 會讀）。 */
+	checkStart() {
+		const segment = this.#segment;
+		if (this.#action || !segment) return;
+		const start = readStart(segment, this.#draft.startText);
+		if (start.kind === 'blocked') this.ask.block(start);
+	}
+
 	/** 換成另一支流程（開檔、救回草稿）：上一支沒送出的草稿、收起來的草稿都不要了，從空白的重來。 */
 	restart() {
 		this.#seen = null;

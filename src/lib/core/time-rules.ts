@@ -19,15 +19,19 @@ export const DEFAULT_TIME_RULES: TimeRules = {
 	maxTotalSec: 180
 };
 
+/** 「整支流程最多」的上限（秒）：比賽規定的整支流程是 2:30 到 3 分鐘，10 分鐘一定是打錯（U133）。 */
+export const MAX_TOTAL_SEC = 600;
+
 /** 時間規則的數字不合時說的話。 */
 export const TIME_RULE_PROBLEMS = {
 	positive: { code: 'time_rules_positive' },
 	chant: { code: 'time_rules_chant' },
-	music: { code: 'time_rules_music' }
+	music: { code: 'time_rules_music' },
+	totalMax: { code: 'time_rules_total_max', max: MAX_TOTAL_SEC }
 } satisfies Record<string, Why>;
 
 /**
- * 流程設定：改規則警告的開關和三個數字。秒數要大於 0；口號段最少要比整支最多少；音樂段最多不能超過整支最多。
+ * 流程設定：改規則警告的開關和三個數字。秒數要大於 0；整支最多不能超過 MAX_TOTAL_SEC；口號段最少要比整支最多少；音樂段最多不能超過整支最多。
  * 只檢查這次改到的數字：舊檔存著 0 或互相矛盾的值照留，改開關、改不相干的那一格不會被它擋。
  */
 export function updateTimeRules(flow: Flow, changes: Partial<TimeRules>): CommandResult {
@@ -37,6 +41,7 @@ export function updateTimeRules(flow: Flow, changes: Partial<TimeRules>): Comman
 	const changed = (...keys: (keyof TimeRules)[]) => keys.some((k) => k in patch);
 	const seconds = (['minChantSec', 'maxMusicSec', 'maxTotalSec'] as const).filter((k) => changed(k));
 	if (!seconds.every((k) => Number.isFinite(timeRules[k]) && timeRules[k] > 0)) return blocked(TIME_RULE_PROBLEMS.positive);
+	if (changed('maxTotalSec') && maxTotalSec > MAX_TOTAL_SEC) return blocked(TIME_RULE_PROBLEMS.totalMax);
 	if (changed('minChantSec', 'maxTotalSec') && minChantSec >= maxTotalSec - EPS) {
 		return blocked(TIME_RULE_PROBLEMS.chant);
 	}
