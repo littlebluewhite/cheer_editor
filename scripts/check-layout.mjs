@@ -4942,8 +4942,9 @@ await check('八拍表的小站位圖：有人站在最後一排、最左一條�
 	await setViewport(1440, 900);
 	const value = {};
 	for (const [layout, pos] of [
-		['vertical', { m1: [-4, -5], m2: [-2, -5], m3: [0, -5], m4: [2, -3] }],
-		['horizontal', { m1: [-5, -4], m2: [-5, -2], m3: [-5, 0], m4: [-3, 2] }]
+		// 站得開（範圍大、圓點和條號跟著放大），最後一排（直放）、最左一條（橫放）有人站在第 5 條的正中間
+		['vertical', { m1: [-7, -5], m2: [0, -5], m3: [7, -5], m4: [0, 3] }],
+		['horizontal', { m1: [-5, -7], m2: [-5, 0], m3: [-5, 7], m4: [3, 0] }]
 	]) {
 		await openPracticeFlow(`if ('${layout}' === 'horizontal') flow = core.adjustField(flow, { strips: 9, layout: 'horizontal' }, { confirmed: true }).flow;
 			flow = core.setPositions(flow, flow.formations[0].id, ${JSON.stringify(pos)}).flow;`);

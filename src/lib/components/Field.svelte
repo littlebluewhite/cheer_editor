@@ -267,7 +267,7 @@
 	 * 條編號、格號的字高（公尺）：至少 MIN_TEXT_PX。
 	 * 小站位圖跟圓點上的號碼一樣大（0.4 乘圓點放大的倍數，見 .field.mini 的號碼）：圓點的號碼印出來看得清楚，條號也是（N38）。
 	 */
-	const stripFont = $derived(crop ? 0.4 * dotScale : fontM(0.3 * numScale, MIN_TEXT_PX));
+	const stripFont: number = $derived(crop ? 0.4 * dotScale : fontM(0.3 * numScale, MIN_TEXT_PX));
 	const cellFont = $derived(fontM(0.26 * numScale, MIN_TEXT_PX));
 	/** 「正面／裁判」的字高（公尺）。 */
 	const frontFont = $derived(fontM(0.42, MIN_TEXT_PX));
