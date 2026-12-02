@@ -120,24 +120,25 @@ describe('手機的檢視模式', () => {
 		await vi.waitFor(() => expect(screen.getByRole('list', { name: '最近的流程' }).textContent).toContain('測試'));
 	});
 
-	it('有未存的修改（練習記了一次）按「回首頁」：跟「新建」一樣先問；取消就留著，「不存了，繼續」才回首頁', async () => {
-		await openOnPhone();
+	it('有未存的修改（練習記了一次）按「回首頁」：不問，回到首頁，這支留在最近的流程寫「還沒存」，記的還在（U10）', async () => {
+		const { session } = await openOnPhone();
 		await fireEvent.click(screen.getByRole('button', { name: '練習' }));
 		for (const phase of ['上法', '中段', '下法']) {
 			await fireEvent.click(screen.getByRole('button', { name: `第 1 組 小美 ${phase} 成功` }));
 		}
 		await fireEvent.click(within(screen.getByRole('region', { name: '第 1 組 小美' })).getByRole('button', { name: '存這一次' }));
 		await fireEvent.click(screen.getByRole('button', { name: '編排' }));
+		const recorded = session.flow!;
 		await fromMenu('回首頁');
-		const dialog = within(screen.getByRole('dialog', { name: '「測試」還沒存，改的東西會不見。' }));
-		await fireEvent.click(dialog.getByRole('button', { name: '取消' }));
-		expect(row()).toBeTruthy();
-
-		await fromMenu('回首頁');
-		await fireEvent.click(screen.getByRole('button', { name: '不存了，繼續' }));
 		await flush();
+		expect(screen.queryByRole('dialog')).toBeNull();
 		// 回到首頁了（編輯畫面的選單裡也有「開啟流程檔」，所以看首頁那一塊）
 		expect(document.querySelector('.home-open')).toBeTruthy();
+		const recent = within(screen.getByRole('list', { name: '最近的流程' })).getByRole('button', { name: /^測試/ });
+		expect(recent.textContent).toContain('還沒存');
+		await fireEvent.click(recent);
+		await flush();
+		expect(session.flow!.actions).toEqual(recorded.actions);
 	});
 });
 

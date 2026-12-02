@@ -388,12 +388,13 @@
 {/snippet}
 
 <!-- 新動作表單裡按 Esc 不往上傳：編輯頁的 Esc 會取消選人，連帶清掉表單裡選好的人和任務角色。 -->
-<!-- 新動作的字還不在流程裡：⌘Z 交給瀏覽器退字（data-native-undo）。 -->
+<!-- 新動作的字還不在流程裡：⌘Z 交給瀏覽器退字（data-native-undo）。打了名字或備註還沒新增：標 data-unsent，換流程、關分頁前先問（#407）。 -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <section
 	class="action-form"
 	class:creating={!action}
 	data-native-undo={!action || undefined}
+	data-unsent={(!action && (draft.name.trim() !== '' || draft.note.trim() !== '')) || undefined}
 	style:--cat={actionColor(draft)}
 	bind:this={formEl}
 	tabindex="-1"
