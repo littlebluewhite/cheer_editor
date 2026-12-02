@@ -119,7 +119,11 @@ function actionChangeLabel(flow: Flow, was: Action, now: Action): Why {
 
 const fieldsOnly = (action: WhyParam, field: WhyCode): Why => ({ code: 'change_label_action_fields', action, fields: { code: field } });
 
-/** 改了的欄（照表單由上到下）和新的值；寫不出短短的值的是 undefined。拍點跟著別的欄被切掉的不算一欄。 */
+/**
+ * 改了的欄（照表單由上到下）和新的值；寫不出短短的值的是 undefined。
+ * 跟著別的欄連帶改到的不算一欄：拍點（交給 cuesLabel）、環節和組（例：拖過段尾裁短切到環節，還是寫新的開始和長度），
+ * 只有它們自己改了（刪環節、分組）才寫。
+ */
 function actionFields(was: Action, now: Action, segment: Segment | undefined): { field: WhyCode; value?: WhyParam }[] {
 	const fields: { field: WhyCode; value?: WhyParam }[] = [];
 	const people = (a: Action, key: 'role' | 'squad') => JSON.stringify(a.members.map((m) => [m.memberId, m[key] ?? null]));
@@ -129,14 +133,13 @@ function actionFields(was: Action, now: Action, segment: Segment | undefined): {
 	if ((was.color ?? null) !== (now.color ?? null)) fields.push({ field: 'action_field_color' });
 	if (was.start !== now.start) fields.push({ field: 'action_field_start', value: segment && atWhy(segment, now.start) });
 	if (was.length !== now.length) fields.push({ field: 'action_field_length', value: segment && lengthWhy(segment, now.length) });
-	if (was.members.map((m) => m.memberId).join() !== now.members.map((m) => m.memberId).join()) {
-		fields.push({ field: 'action_field_members' });
-	} else {
-		if (people(was, 'role') !== people(now, 'role')) fields.push({ field: 'action_field_roles' });
-		if (people(was, 'squad') !== people(now, 'squad')) fields.push({ field: 'action_field_squads' });
-	}
-	if (JSON.stringify(was.successRate?.phases) !== JSON.stringify(now.successRate?.phases)) fields.push({ field: 'action_field_phases' });
+	const sameIds = was.members.map((m) => m.memberId).join() === now.members.map((m) => m.memberId).join();
+	if (!sameIds) fields.push({ field: 'action_field_members' });
+	else if (people(was, 'role') !== people(now, 'role')) fields.push({ field: 'action_field_roles' });
 	if (was.note !== now.note) fields.push({ field: 'action_field_note' });
+	if (fields.length) return fields;
+	if (people(was, 'squad') !== people(now, 'squad')) fields.push({ field: 'action_field_squads' });
+	if (JSON.stringify(was.successRate?.phases) !== JSON.stringify(now.successRate?.phases)) fields.push({ field: 'action_field_phases' });
 	return fields;
 }
 

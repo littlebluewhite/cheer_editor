@@ -12,6 +12,7 @@ import {
 	renameFlow,
 	splitSegment,
 	toSeconds,
+	updateAction,
 	type Action,
 	type Flow
 } from './index';
@@ -87,6 +88,10 @@ describe('這一步改了什麼', () => {
 			expect(zh(changeLabel(flow, changed(flow, { name: '延伸' })))).toBe('把 技巧·Lib 的名稱改成 延伸');
 			expect(zh(changeLabel(flow, changed(flow, { category: 'pyramid' })))).toBe('把 技巧·Lib 的大類改成 金字塔');
 			expect(zh(changeLabel(flow, changed(flow, { start: 2, length: 14 })))).toBe('把 技巧·Lib 的開始改成 1-2、長度改成 7 拍');
+			// 變短切到環節、組：連帶的不算一欄，照樣寫新的長度
+			const cut = flowOf(updateAction(flow, 'x1', { length: 8 }, { confirmed: true }));
+			expect(cut.actions[0].successRate!.phases).not.toEqual(lib.successRate!.phases);
+			expect(zh(changeLabel(flow, cut))).toBe('把 技巧·Lib 的長度改成 4 拍');
 		});
 
 		it('寫不出值的欄只寫欄名；一起改了寫得出值的也只寫欄名', () => {

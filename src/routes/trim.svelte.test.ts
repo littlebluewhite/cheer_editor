@@ -48,6 +48,24 @@ describe('把動作條拖過段尾', () => {
 		expect(screen.getByRole('status').textContent).toBe('已把 跳躍·T 的開始改成 4-8、長度改成 1 拍；到段尾，裁短了');
 	});
 
+	it('拖到撞到同一人：彈回原位，上方列說原因和「已還原」', async () => {
+		const session = open();
+		// Lib 往右 48 個半拍：4-1 到段尾，跟小A 的 T（4-5）撞到
+		await drag(bar('m2', 'x1'), 48 * halfPx);
+		expect(session.flow!.actions[0]).toMatchObject({ start: 0, length: 16 });
+		expect(screen.getByRole('status').textContent).toMatch(/同一時間已經在「跳躍·T」裡.*，已還原$/);
+	});
+
+	it('有環節的動作拖過段尾：先問，按確定後提示照樣寫新的長度和「到段尾，裁短了」（U80）', async () => {
+		const { session, props } = editorPage(libSample());
+		render(Page, props);
+		// Lib 4 拍、有上法、中段、下法；往右 56 個半拍：開始 4-5，到段尾只剩 2 拍，下法切掉
+		await drag(bar('m2', 'x1'), 56 * halfPx);
+		await fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: /^確定/ }));
+		expect(session.flow!.actions[0]).toMatchObject({ start: 56, length: 8 });
+		expect(screen.getByRole('status').textContent).toBe('已把 技巧·Lib 的開始改成 4-5、長度改成 4 拍；到段尾，裁短了');
+	});
+
 	it('拖色條進下一段：停在這段最後放得下的地方（長度不變），提示「動作不能跨段」；已經在那裡再拖也提示，不算一步（U40）', async () => {
 		const { session, props } = editorPage(flowOf(addSegment(open().flow!, 'chant')));
 		cleanup();
