@@ -26,6 +26,7 @@
 		frontLabelAt,
 		fullView,
 		markCovered,
+		miniView,
 		NUMBER_BAND,
 		positionsAt,
 		snapGroup,
@@ -221,7 +222,8 @@
 	/** 一個畫面：放大幾倍、中心在哪（公尺）。 */
 	type ZoomView = { zoom: number; center: Position };
 	const view = $derived.by(() => {
-		if (crop) return padded(crop);
+		// 小站位圖：條號那一邊多留一條寫條號（B29）
+		if (crop) return miniView(field, padded(crop), stripFont);
 		const width = full.width / zoom;
 		const height = full.height / zoom;
 		const [cx, cy] = center ?? [full.x + full.width / 2, full.y + full.height / 2];
@@ -238,7 +240,11 @@
 	 * 八拍表的小站位圖：範圍大時放大到圓點直徑是長邊的 1/MINI_DOTS_ACROSS，號碼才看得清楚。
 	 */
 	const dotScale = $derived.by(() => {
-		if (crop) return Math.max(1, Math.max(view.width, view.height) / MINI_DOTS_ACROSS / (2 * DOT_R));
+		if (crop) {
+			// 用有人的範圍算，不含寫條號的那一條（那一條跟著字高變）
+			const box = padded(crop);
+			return Math.max(1, Math.max(box.width, box.height) / MINI_DOTS_ACROSS / (2 * DOT_R));
+		}
 		const [w, h] = stageSize;
 		const shrink = viewOnly ? 1 / zoom : 1 / Math.sqrt(zoom);
 		if (!w || !h) return shrink;
@@ -272,8 +278,11 @@
 	/** 多字標記的膠囊寬（公尺）：放得下字、至少跟圓點一樣寬；一兩格寬的標記畫圓點，是 0。 */
 	const pillWidth = (mark: string) =>
 		isLongMarker(mark) ? Math.max(DOT_R * 2, (markerWidth(mark) / 2) * longFont + 0.14) : 0;
-	/** 條號、格號寫在哪：公式在流程核心（流程影片也用）。八拍表的小站位圖（crop）不寫格號：擠在裁切的邊上會跟條號疊在一起。 */
-	const numbers = $derived(fieldNumbers(field, view, stripFont, cellFont, numberBand));
+	/**
+	 * 條號、格號寫在哪：公式在流程核心（流程影片也用）。八拍表的小站位圖（crop）不寫格號：擠在裁切的邊上會跟條號疊在一起；
+	 * 條號一律貼著畫面邊上，寫在 miniView 多留的那一條（有人站在外圍框外面也不疊）。
+	 */
+	const numbers = $derived(fieldNumbers(field, view, stripFont, cellFont, crop ? Infinity : numberBand));
 	const cellNumbers = $derived(crop ? [] : numbers.cells);
 	const frontLabel = $derived(frontLabelAt(field));
 

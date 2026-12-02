@@ -4870,6 +4870,29 @@ await check('隊員名單：滿 40 人時加隊員的名字框和選單是灰底
 	return { ok: gray(r.名字框) && gray(r.選單), value: r };
 });
 
+await check('八拍表的小站位圖：有人站在最後一排、最左一條，條號也不跟圓點疊在一起（直放、橫放）（#421，B29）', async () => {
+	await setViewport(1440, 900);
+	const value = {};
+	for (const [layout, pos] of [
+		['vertical', { m1: [-4, -5], m2: [-2, -5], m3: [0, -5], m4: [2, -3] }],
+		['horizontal', { m1: [-5, -4], m2: [-5, -2], m3: [-5, 0], m4: [-3, 2] }]
+	]) {
+		await openPracticeFlow(`if ('${layout}' === 'horizontal') flow = core.adjustField(flow, { strips: 9, layout: 'horizontal' }, { confirmed: true }).flow;
+			flow = core.setPositions(flow, flow.formations[0].id, ${JSON.stringify(pos)}).flow;`);
+		await openEightCount();
+		value[layout] = await js(`const fig = document.querySelector('.print-sheet figure');
+			if (!fig) return '沒有小站位圖';
+			const hit = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
+			const dots = [...fig.querySelectorAll('g.dot')].map((d) => [d.querySelector('text')?.textContent, d.getBoundingClientRect()]);
+			return [...fig.querySelectorAll('[data-strip-number]')].flatMap((t) => {
+				const r = t.getBoundingClientRect();
+				return dots.filter(([, d]) => hit(r, d)).map(([n]) => '條號 ' + t.textContent + ' 疊到 ' + n);
+			});`);
+		await js(`document.querySelector('.print-sheet button.close, .print-sheet [aria-label="關閉"]')?.click()`);
+	}
+	return { ok: Object.values(value).every((v) => Array.isArray(v) && v.length === 0), value };
+});
+
 if (pageErrors.length) {
 	console.log(`失敗  整個腳本跑完，頁面沒丟過例外`);
 	for (const e of pageErrors) console.log(`      在「${e.check}」時：${e.error.replaceAll('\n', '\n        ')}`);

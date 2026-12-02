@@ -84,7 +84,7 @@ describe('八拍表列印', () => {
 		expect(first).toContain('小C');
 	});
 
-	it('全隊都在的動作寫「全隊」，不列每個人', () => {
+	it('全隊都在的動作寫「全隊 N 人」，不列每個人（U28）', () => {
 		const flow = flowOf(
 			addAction(sample(), {
 				segmentId: 's1',
@@ -102,11 +102,11 @@ describe('八拍表列印', () => {
 		);
 		render(PrintSheet, { flow, onclose: vi.fn(), print: vi.fn() });
 		const row = bodyRows().find((r) => actionsCell(r).includes('開場'))!;
-		expect(actionsCell(row)).toContain('舞蹈·開場：全隊');
+		expect(actionsCell(row)).toContain('舞蹈·開場：全隊 3 人');
 		expect(actionsCell(row)).not.toContain('小A');
 	});
 
-	it('全隊都在、有人有任務角色的動作，寫出誰是什麼角色', () => {
+	it('全隊都在的動作，只列任務角色跟全局角色不一樣的人（U28）', () => {
 		const flow = flowOf(
 			addAction(sample(), {
 				segmentId: 's1',
@@ -124,7 +124,8 @@ describe('八拍表列印', () => {
 		);
 		render(PrintSheet, { flow, onclose: vi.fn(), print: vi.fn() });
 		const row = bodyRows().find((r) => actionsCell(r).includes('金字塔'))!;
-		expect(actionsCell(row)).toContain('技巧·金字塔：全隊：小A（上層）、小B（主底）');
+		expect(actionsCell(row)).toContain('技巧·金字塔：全隊 3 人：小B（主底）');
+		expect(actionsCell(row)).not.toContain('小A');
 	});
 
 	it('名稱跟大類一樣時只寫一次', () => {
@@ -234,7 +235,18 @@ describe('八拍表列印', () => {
 		expect(actionsCell(rows[1]).trim()).toBe('');
 	});
 
-	it('選一個隊員時，他出發的那一列在動作下面多寫一行走位；全隊不寫（出發只寫在站位圖的說明，#217）', async () => {
+	it('全隊的表：有人走位的八拍寫「有人走位到站位 N」，不寫「也不用走位」，也不跟空的八拍合成一列（B05）', () => {
+		let flow = flowOf(insertFormation(sample(), 12.8));
+		// 第 5 個八拍開頭插站位 3，小A 換位置：4-1 出發
+		flow = flowOf(setPositions(flow, flow.formations[2].id, { m1: [1, 2] }));
+		render(PrintSheet, { flow, onclose: vi.fn(), print: vi.fn() });
+		const rows = bodyRows();
+		expect(rows.map((r) => within(r).getAllByRole('cell')[1].textContent)).toEqual(['1', '2', '3', '4', '5', '6–8']);
+		expect(actionsCell(rows[3]).trim()).toBe('有人走位到站位 3');
+		expect(actionsCell(rows[2]).trim()).toBe('這幾拍沒有動作，也不用走位');
+	});
+
+	it('選一個隊員時，他出發的那一列在動作下面多寫一行走位；全隊不寫出發的拍（出發寫在站位圖的說明，#217）', async () => {
 		let flow = sample();
 		flow = flowOf(setPositions(flow, flow.formations[1].id, { m1: [1, 2] }));
 		render(PrintSheet, { flow, onclose: vi.fn(), print: vi.fn() });

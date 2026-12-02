@@ -7,9 +7,9 @@ import { actionEights, beatSpanWhy } from './beat-range';
 import { cueForMember, whoWhy, type CueKind } from './cues';
 import type { Rect } from './field';
 import { memberName, type Flow } from './flow';
-import { currentFormation, formationWalks, memberWalk, type Position, type Walk } from './formation';
+import { currentFormation, formationWalks, memberWalk, type FormationWalk, type Position, type Walk } from './formation';
 import { phaseColor, phaseWhy } from './phase-types';
-import { roleWhy } from './roles';
+import { defaultRole, roleWhy } from './roles';
 import { squadNumber } from './success-rate';
 import {
 	EPS,
@@ -30,7 +30,7 @@ import { joined, zh, type Why, type WhyParam } from './why';
 
 /** 八拍表一列裡的一個動作（這一列開始的）。 */
 export interface EightCountAction {
-	/** 什麼時候：音樂段跟拍點小窗一樣寫「1-3& 到 2-2&・8 拍」；口號段段內秒數和長度「12.3 到 14.3 秒・2.0 秒」。 */
+	/** 什麼時候：音樂段跟拍點小窗一樣寫「1-3& 到 2-2&・8 拍」；口號段段內秒數和長度「段內 12.3 到 14.3 秒・2.0 秒」（開始那欄是流程的秒數，U101）。 */
 	at: WhyParam;
 	category: ActionCategory;
 	name: string;
@@ -134,7 +134,11 @@ export interface EightCountRow {
 	/** 前面的列開始、延續到這一列的動作名字（沒取名字寫大類），印成「↳ Lib 繼續」。 */
 	continuing: WhyParam[];
 	formations: EightCountFormation[];
-	/** 只印一個隊員時，他在這一列出發的走位：「2-5 出發 → 站位 3（3-1 到達）」。全隊是空的。 */
+	/**
+	 * 只印一個隊員時，他在這一列出發的走位：「2-5 出發 → 站位 3（3-1 到達）」。
+	 * 全隊的表：這一列有人出發、走到一半或到達的每張站位寫「有人走位到站位 N」，全隊都在這一列出發寫「全隊出發 → 站位 N」；
+	 * 那張站位就在這一列（圖下面已經寫出發）不寫（B05）。
+	 */
 	walks: Why[];
 	/** 這一列的拍點：每個在這一列有拍點的動作一排；跨列的拍點兩列各寫自己那一段。 */
 	cues: EightCountCueLine[];
@@ -149,6 +153,7 @@ export interface EightCountRow {
 export function eightCountRows(flow: Flow, memberId: string | null, merge = true): EightCountRow[] {
 	const rows: EightCountRow[] = [];
 	const walks = memberId === null ? [] : memberWalks(flow, memberId);
+	const team = memberId === null ? teamWalks(flow) : [];
 	const original = (id: string) => flow.actions.find((a) => a.id === id)!;
 	for (const span of segmentSpans(flow)) {
 		const { segment, label } = span;
@@ -219,6 +224,10 @@ export function eightCountRows(flow: Flow, memberId: string | null, merge = true
 						phases
 					};
 				});
+			const formations = flow.formations.flatMap((f, i) => {
+				if (f.segmentId !== segment.id || f.at < from || f.at >= to) return [];
+				return [{ number: i + 1, name: f.name, at: at(f.at), caption: caption(flow, i, at(f.at), memberId), pos: f.pos }];
+			});
 			return {
 				segmentLabel: label,
 				segmentWhy: labelWhy(span),
@@ -229,19 +238,19 @@ export function eightCountRows(flow: Flow, memberId: string | null, merge = true
 				durationSec,
 				actions: inSegment.filter((a) => a.start >= from && a.start < to).map(describe),
 				continuing: carried.map(actionNameWhy),
-				formations: flow.formations.flatMap((f, i) => {
-					if (f.segmentId !== segment.id || f.at < from || f.at >= to) return [];
-					return [{ number: i + 1, name: f.name, at: at(f.at), caption: caption(flow, i, at(f.at), memberId), pos: f.pos }];
-				}),
-				walks: walks
-					.filter(
-						({ walk: { depart } }) =>
-							depart.segmentId === segment.id && depart.at >= from && depart.at < to
-					)
-					.map(({ number, walk }): Why => {
-						const time = (p: TimePosition) => timeWhy(flow, segment.id, p);
-						return { code: 'eight_count_walk', depart: time(walk.depart), n: number, arrive: time(walk.arrive) };
-					}),
+				formations,
+				walks:
+					memberId === null
+						? teamWalkLines(flow, team, formations, sec, sec + durationSec)
+						: walks
+								.filter(
+									({ walk: { depart } }) =>
+										depart.segmentId === segment.id && depart.at >= from && depart.at < to
+								)
+								.map(({ number, walk }): Why => {
+									const time = (p: TimePosition) => timeWhy(flow, segment.id, p);
+									return { code: 'eight_count_walk', depart: time(walk.depart), n: number, arrive: time(walk.arrive) };
+								}),
 				cues: lanes.filter((l) => l.cues.length || l.phases.length).map(({ category, name, cues, phases }) => ({ category, name, cues, phases })),
 				lanes
 			};
@@ -360,13 +369,21 @@ const listed = (parts: WhyParam[]) => joined('members_list', parts);
 const withRole = (m: { name: string; role: string | null }): WhyParam =>
 	m.role ? { code: 'eight_count_with_role', name: m.name, role: roleWhy(m.role) } : m.name;
 
-/** 全隊的表：「小A（上層）、小C」；全隊都在寫「全隊」，有任務角色再列出來「全隊：小A（上層）、小B（主底）」。 */
+/**
+ * 全隊的表：「小A（上層）、小C」。全隊都在寫人數「全隊 40 人」，只列任務角色跟全局角色不一樣的人「全隊 40 人：小B（主底）」（U28）；
+ * 這個大類照全局角色先填的（騰翻的「騰翻」）和沒任務角色的不算不一樣。
+ */
 export function teamWho(flow: Flow, action: Action): WhyParam {
 	const members = action.members.map((m) => ({ name: memberName(flow, m.memberId), role: m.role }));
 	const wholeTeam = flow.members.every((m) => action.members.some((x) => x.memberId === m.id));
 	if (!wholeTeam) return members.length ? listed(members.map(withRole)) : '';
-	const roles = members.filter((m) => m.role);
-	return roles.length ? { code: 'eight_count_whole_team_roles', members: listed(roles.map(withRole)) } : { code: 'eight_count_whole_team' };
+	const differs = (m: Action['members'][number]) => {
+		const global = flow.members.find((p) => p.id === m.memberId)?.globalRole;
+		return m.role !== null && m.role !== (global === 'top' ? '上層' : '底層') && m.role !== defaultRole(action.category, global);
+	};
+	const odd = action.members.filter(differs).map((m) => withRole({ name: memberName(flow, m.memberId), role: m.role }));
+	const count = flow.members.length;
+	return odd.length ? { code: 'eight_count_whole_team_roles', count, members: listed(odd) } : { code: 'eight_count_whole_team_count', count };
 }
 
 /** 個人表：不寫他的名字，寫他的任務角色、第幾組和同組的人：「主底・第 2 組・同組：小A（上層）」；都沒有是空的。 */
@@ -421,9 +438,35 @@ function departWhy(flow: Flow, formationId: string, memberId: string | null): Wh
 	return { code: late ? 'eight_count_depart_earliest' : 'eight_count_depart', at };
 }
 
-/** 這一列沒有新東西：沒有動作開始、沒有站位、沒有走位、沒有拍點或環節（只有延續的動作也算）。 */
+/** 這一列沒有新東西：沒有動作開始、沒有站位、沒有走位（全隊的表：沒人出發、在走、到達）、沒有拍點或環節（只有延續的動作也算）。 */
 function isEmpty(row: EightCountRow): boolean {
 	return !row.actions.length && !row.formations.length && !row.walks.length && !row.cues.length;
+}
+
+/** 全隊的表：每張有人走過來的站位（第幾張）和走過來的人。 */
+function teamWalks(flow: Flow): { number: number; walks: FormationWalk[] }[] {
+	return flow.formations.flatMap((f, i) => {
+		const walks = formationWalks(flow, f.id);
+		return walks.length ? [{ number: i + 1, walks }] : [];
+	});
+}
+
+/** 全隊的表一列（startSec 到 endSec）的走位，見 EightCountRow.walks。 */
+function teamWalkLines(
+	flow: Flow,
+	team: { number: number; walks: FormationWalk[] }[],
+	formations: EightCountFormation[],
+	startSec: number,
+	endSec: number
+): Why[] {
+	const departsHere = (w: FormationWalk) => w.departSec >= startSec - EPS && w.departSec < endSec - EPS;
+	return team.flatMap(({ number, walks }): Why[] => {
+		if (formations.some((f) => f.number === number)) return [];
+		// 到達剛好在這一列的開頭也算這一列（「3-1 到達」在第 3 個八拍）
+		if (!walks.some((w) => w.departSec < endSec - EPS && w.arriveSec > startSec - EPS)) return [];
+		const all = walks.length === flow.members.length && walks.every(departsHere);
+		return [{ code: all ? 'eight_count_team_depart' : 'eight_count_team_walk', n: number }];
+	});
 }
 
 /** 一個隊員的每一次走位（A、B 位置不一樣才算），number 是到達那張站位的號碼。 */
