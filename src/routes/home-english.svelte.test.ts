@@ -56,7 +56,7 @@ describe('首頁（英文）', () => {
 		await fireEvent.click(screen.getByRole('button', { name: 'Discard “Nationals”' }));
 		const dialog = screen.getByRole('dialog');
 		expect(dialog.getAttribute('aria-label')).toBe(
-			"Discard the draft of “Nationals”? Unsaved changes will be lost and can't be undone."
+			"Discard the draft of “Nationals”? Unsaved changes will be lost (you can press Undo for a few seconds afterwards)."
 		);
 		await fireEvent.click(within(dialog).getByRole('button', { name: 'Discard' }));
 		await flush();

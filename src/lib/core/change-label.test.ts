@@ -4,11 +4,16 @@ import {
 	addCustomRole,
 	addMembers,
 	changeLabel,
+	clearCues,
 	deleteAction,
 	deleteMember,
+	pasteCues,
+	placeCue,
 	renameFlow,
 	splitSegment,
 	toSeconds,
+	updateAction,
+	type Action,
 	type Flow
 } from './index';
 import { zh } from './why';
@@ -46,7 +51,71 @@ describe('這一步改了什麼', () => {
 		expect(zh(changeLabel(flow, gone))).toBe('刪動作 技巧·Lib');
 		expect(zh(changeLabel(gone, flow))).toBe('新增動作 技巧·Lib');
 		const noted = { ...flow, actions: flow.actions.map((a) => ({ ...a, note: '慢一點' })) };
-		expect(zh(changeLabel(flow, noted))).toBe('改動作 技巧·Lib');
+		expect(zh(changeLabel(flow, noted))).toBe('改動作 技巧·Lib 的備註');
+	});
+
+	describe('改動作：寫改了哪一欄、改成什麼，不只寫「改動作 X」（U38）', () => {
+		const lib = flow.actions[0];
+		const chant = { id: 's2', kind: 'chant' as const, tenths: 100 };
+		const both = { ...flow, segments: [...flow.segments, chant] };
+		const changed = (f: Flow, patch: Partial<Action>) => ({ ...f, actions: [{ ...lib, ...patch }] });
+		/** 動作的每一欄（id 以外）都換一個值：之後多了新的一欄，這裡就會抓到。 */
+		const another: Record<string, unknown> = {
+			segmentId: 's2',
+			category: 'pyramid',
+			name: '延伸',
+			start: 2,
+			length: 8,
+			note: '慢一點',
+			members: lib.members.slice(1),
+			color: '#123456',
+			cues: [{ kind: 'count', at: 0, len: 2, word: 'down', who: null }],
+			successRate: { ...lib.successRate!, phases: lib.successRate!.phases.slice(1) },
+			squadOrder: ['g9']
+		};
+		const keys = Object.keys(lib).filter((k) => k !== 'id');
+
+		it.each(keys)('改了 %s 不是泛稱', (key) => {
+			expect(another).toHaveProperty(key);
+			// 組的順序只跟著組變（組換了才會動），單獨換它不算一欄
+			if (key === 'squadOrder') return;
+			expect(zh(changeLabel(both, changed(both, { [key]: another[key] })))).not.toBe('改動作 技巧·Lib');
+		});
+
+		it('寫得出短短的值的欄：寫改成什麼，好幾欄一起改照表單的順序', () => {
+			expect(zh(changeLabel(flow, changed(flow, { length: 8 })))).toBe('把 技巧·Lib 的長度改成 4 拍');
+			expect(zh(changeLabel(flow, changed(flow, { start: 3 })))).toBe('把 技巧·Lib 的開始改成 1-2&');
+			expect(zh(changeLabel(flow, changed(flow, { name: '延伸' })))).toBe('把 技巧·Lib 的名稱改成 延伸');
+			expect(zh(changeLabel(flow, changed(flow, { category: 'pyramid' })))).toBe('把 技巧·Lib 的大類改成 金字塔');
+			expect(zh(changeLabel(flow, changed(flow, { start: 2, length: 14 })))).toBe('把 技巧·Lib 的開始改成 1-2、長度改成 7 拍');
+			// 變短切到環節、組：連帶的不算一欄，照樣寫新的長度
+			const cut = flowOf(updateAction(flow, 'x1', { length: 8 }, { confirmed: true }));
+			expect(cut.actions[0].successRate!.phases).not.toEqual(lib.successRate!.phases);
+			expect(zh(changeLabel(flow, cut))).toBe('把 技巧·Lib 的長度改成 4 拍');
+		});
+
+		it('寫不出值的欄只寫欄名；一起改了寫得出值的也只寫欄名', () => {
+			expect(zh(changeLabel(flow, changed(flow, { color: '#123456' })))).toBe('改動作 技巧·Lib 的辨識色');
+			const roles = lib.members.map((m) => ({ ...m, role: '側底' }));
+			expect(zh(changeLabel(flow, changed(flow, { members: roles })))).toBe('改動作 技巧·Lib 的任務角色');
+			expect(zh(changeLabel(flow, changed(flow, { members: lib.members.slice(1) })))).toBe('改動作 技巧·Lib 的人');
+			expect(zh(changeLabel(flow, changed(flow, { length: 8, note: '慢' })))).toBe('改動作 技巧·Lib 的長度、備註');
+		});
+
+		it('拍點：放一個寫是哪一個；放的蓋到舊的，切剩的不算；清掉一個寫清掉哪一個；放好幾個寫幾個', () => {
+			const placed = flowOf(placeCue(flow, 'x1', { kind: 'motion', at: 2, len: 2, word: 'low V', who: { role: '上層' } }));
+			expect(zh(changeLabel(flow, placed))).toBe('在 技巧·Lib 放手位 low V 1-2・給上層');
+			const down = flowOf(placeCue(flow, 'x1', { kind: 'count', at: 0, len: 8, word: 'down' }));
+			const over = flowOf(placeCue(down, 'x1', { kind: 'count', at: 2, len: 2, word: 'up' }));
+			expect(zh(changeLabel(down, over))).toBe('在 技巧·Lib 放拍子 up 1-2');
+			expect(zh(changeLabel(placed, flow))).toBe('在 技巧·Lib 清掉手位 low V 1-2・給上層');
+			expect(zh(changeLabel(over, down))).not.toBe('改動作 技巧·Lib');
+			const pasted = flowOf(pasteCues(flow, 'x1', 4, down.actions[0].cues!.concat(placed.actions[0].cues!)));
+			expect(zh(changeLabel(flow, pasted))).toBe('在 技巧·Lib 放 2 個拍點');
+			// 清掉一段切到一個拍點（切剩兩段）：寫不出是哪一個，只寫拍點
+			const cleared = flowOf(clearCues(down, 'x1', null, 2, 4));
+			expect(zh(changeLabel(down, cleared))).toBe('改動作 技巧·Lib 的拍點');
+		});
 	});
 
 	it('段、自訂任務角色、流程名字', () => {

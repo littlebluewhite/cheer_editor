@@ -142,16 +142,19 @@ describe('上方列的「選單」', () => {
 		expect(document.querySelector('.topbar b')?.textContent).toBe('縣賽');
 	});
 
-	it('開啟流程檔：有未存的修改先問；按「取消」不選檔，焦點回到「選單」', async () => {
+	it('開啟流程檔：有未存的修改，選到打得開的檔才問（U135）；按「取消」不換，焦點回到「選單」', async () => {
 		const { session } = await withSample();
 		session.change(flowOf(renameFlow(session.flow!, '改過')));
 		await tick();
 		await fromMenu('開啟流程檔');
+		expect(screen.queryByRole('dialog', { name: /還沒存/ })).toBeNull();
+		await openFile(writeFlowFile(flowOf(renameFlow(libSample(), '縣賽')), {}), '開啟流程檔', '縣賽.zip');
 		const dialog = screen.getByRole('dialog', { name: /還沒存/ });
 		expect(dialog.textContent).toContain('要開別的流程檔');
 		await fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
 		await flush();
 		expect(screen.queryByRole('dialog')).toBeNull();
+		expect(session.flow!.name).toBe('改過');
 		expect(document.activeElement).toBe(menuButton());
 	});
 
@@ -170,7 +173,7 @@ describe('上方列的「選單」', () => {
 		await withSample();
 		await openFile(new TextEncoder().encode('ID3'), '開啟流程檔', '主歌.MP3');
 		expect(screen.getByRole('status').textContent).toBe(
-			'打不開「主歌.MP3」：這是音樂檔，不是流程檔。音樂要點段列上的段，在段設定按「載入音樂檔」'
+			'打不開「主歌.MP3」：這是音樂檔，不是流程檔。音樂要點段列上的段，在段設定按「載入音樂檔」；目前的流程沒有動到'
 		);
 	});
 });
