@@ -4986,6 +4986,40 @@ await check('隊員名單：滿 40 人時加隊員的名字框和選單是灰底
 	return { ok: gray(r.名字框) && gray(r.選單), value: r };
 });
 
+// ---------- 流程影片（#423）：LAYOUT_ONLY='#423' 只跑這幾條 ----------
+
+await check('#423 1000×800（電腦的視窗縮小）選單：灰的「輸出影片」和原因整個看得到、在小窗裡，小窗沒被原因撐寬（U105）', async () => {
+	await setViewport(1000, 800);
+	await openSample();
+	await hitAndClick('.topbar .menu');
+	await waitFor(() => js(`return !!document.querySelector('.menu-pop')`)).catch(() => {});
+	const r = await js(`const pop = document.querySelector('.menu-pop');
+		if (!pop) return null;
+		const b = [...pop.querySelectorAll('button')].find((x) => x.textContent.trim() === '輸出影片');
+		const why = document.getElementById('menu-video-why');
+		if (!b || !why) return { 有灰的輸出影片: !!b, 有原因: !!why };
+		const p = pop.getBoundingClientRect();
+		const inside = (r) => r.left >= p.left - 0.5 && r.right <= p.right + 0.5 && r.top >= p.top - 0.5 && r.bottom <= p.bottom + 0.5 && r.bottom <= innerHeight;
+		return { 停用: b.disabled, 原因: why.textContent.trim(), 按鈕在小窗裡: inside(b.getBoundingClientRect()), 原因在小窗裡: inside(why.getBoundingClientRect()),
+			原因字沒溢出: why.scrollWidth <= why.clientWidth + 1, 小窗寬: Math.round(p.width) };`);
+	await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+	return { ok: !!r && r.停用 === true && r.按鈕在小窗裡 && r.原因在小窗裡 && r.原因字沒溢出 && r.小窗寬 <= 260, value: r };
+});
+
+await check('#423 1024×768 輸出影片對話框：開始前寫影片種類、大約多大，一行放得下（U104）', async () => {
+	await setViewport(1024, 768);
+	await openSample();
+	await hitAndClick('.topbar .menu');
+	await hitAndClick('.menu-pop button[title="輸出影片"]');
+	await waitFor(() => js(`return /直的 MP4/.test(document.querySelector('.video-dialog')?.textContent ?? '')`), 100).catch(() => {});
+	const r = await js(`const d = document.querySelector('.video-dialog');
+		if (!d) return null;
+		const kind = [...d.querySelectorAll('p')].find((p) => p.textContent.includes('直的 MP4'));
+		return { 種類: kind?.textContent.trim() ?? null, 高: kind ? Math.round(kind.getBoundingClientRect().height) : 0 };`);
+	await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+	return { ok: !!r && !!r.種類 && r.高 > 0 && r.高 < 24, value: r };
+});
+
 if (pageErrors.length) {
 	console.log(`失敗  整個腳本跑完，頁面沒丟過例外`);
 	for (const e of pageErrors) console.log(`      在「${e.check}」時：${e.error.replaceAll('\n', '\n        ')}`);
