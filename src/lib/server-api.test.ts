@@ -167,6 +167,16 @@ describe('拿一支雲端流程', () => {
 	});
 });
 
+describe('設密碼', () => {
+	it('邀請設好伺服器順便登入（200、我是誰）：signedIn；重設密碼（204）：ok（U160）', async () => {
+		const me = { email: 'mei@example.com', name: '陳小美', isAdmin: false };
+		vi.stubGlobal('fetch', vi.fn(async () => Response.json(me)));
+		expect(await httpServer().setPassword('tok', 'x')).toBe('signedIn');
+		vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 204 })));
+		expect(await httpServer().setPassword('tok', 'x')).toBe('ok');
+	});
+});
+
 describe('登出', () => {
 	it('伺服器回 204：登出了', async () => {
 		vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 204 })));

@@ -1,12 +1,13 @@
 <script lang="ts">
 	// 設密碼頁（#190 的 A）：信裡的連結點進來，token 在 # 後面（不會送到伺服器的 log）。邀請和重設密碼同一頁。
-	// 打開只看是誰，送出才用掉連結。同一個分頁只換了 # 後面（貼上新的連結）就重新讀（#436）。設好不自動登入：跳登入頁、email 填好。
+	// 打開只看是誰，送出才用掉連結。同一個分頁只換了 # 後面（貼上新的連結）就重新讀（#436）。
+	// 邀請設好直接登入、回首頁（U160）；重設密碼設好不自動登入：跳登入頁、email 填好。
 	// 連結不能用時「重寄一封信」到忘記密碼頁（邀請過期也走這條）。
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { charCount } from '#lib/core';
 	import AccountCard from '#lib/components/AccountCard.svelte';
-	import Icon from '#lib/components/Icon.svelte';
+	import ShowPassword from '#lib/components/ShowPassword.svelte';
 	import { cloudFailText, httpServer, type LinkInfo, type PasswordProblem, type ServerAdapter } from '#lib/server-api.js';
 	import { invalid } from '#lib/components/field-error.js';
 	import { revealAlert } from '#lib/components/reveal.js';
@@ -65,6 +66,7 @@
 		busy = true;
 		try {
 			const result = await server.setPassword(token, password);
+			if (result === 'signedIn') return go(resolve('/'));
 			if (result === 'ok') {
 				return go(`${resolve('/login')}?${new URLSearchParams({ email: link.email, passwordSet: '1' })}`);
 			}
@@ -84,9 +86,11 @@
 
 <AccountCard>
 	{#if link === null}
-		<h1>{m.account_link_gone_title()}</h1>
-		<p class="lead">{m.account_link_gone_lead()}</p>
-		<a class="btn primary wide" href={resolve('/forgot-password')}>{m.account_resend_email()}</a>
+		<div class="gone">
+			<h1>{m.account_link_gone_title()}</h1>
+			<p class="lead">{m.account_link_gone_lead()}</p>
+			<a class="btn primary wide" href={resolve('/forgot-password')}>{m.account_resend_email()}</a>
+		</div>
 	{:else if link}
 		<form onsubmit={submit}>
 			<h1>{link.purpose === 'reset' ? m.account_set_new_password() : m.account_set_password()}</h1>
@@ -109,7 +113,7 @@
 						if (passwordProblem) problem = null;
 					}}
 				/>
-				<button type="button" class="btn ghost" aria-pressed={show} onclick={() => (show = !show)}><Icon name="eye" size={14} />{m.account_show()}</button>
+				<ShowPassword bind:show />
 			</span>
 			{#if passwordProblem}
 				<p class="error" id={errorId} {@attach revealAlert()}>
@@ -129,6 +133,11 @@
 </AccountCard>
 
 <style>
+	/* 連結不能用了：標題、說明、按鈕之間跟表單一樣隔開（U143） */
+	.gone {
+		display: grid;
+		gap: 10px;
+	}
 	.count {
 		margin-top: -4px;
 		font-size: 12px;

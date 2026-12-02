@@ -98,6 +98,10 @@
 		flex: 1;
 		min-width: 0;
 	}
+	/* 連結做成的按鈕（例：重寄一封信）不加底線（U143） */
+	.card :global(a.btn) {
+		text-decoration: none;
+	}
 	.card :global(.wide) {
 		width: 100%;
 		padding: 8px 10px;

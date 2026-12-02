@@ -13,7 +13,9 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::AppState;
-use crate::accounts::{LinkPurpose, SignedIn, new_link, password_mail, signed_in, signed_out};
+use crate::accounts::{
+    LinkPurpose, SignedIn, name_ok, new_link, password_mail, signed_in, signed_out,
+};
 use crate::cloud_flows::iso;
 use crate::flow_room::RoomEvent;
 use crate::mail::{Mail, MailError};
@@ -192,14 +194,14 @@ fn status(now: DateTime<Utc>, u: &StoredUser) -> UserStatus {
     }
 }
 
-/// 加使用者、寄邀請（24 小時）。一個 email 一個帳號，不分大小寫。
+/// 加使用者、寄邀請（24 小時）。一個 email 一個帳號，不分大小寫。名字最多 `MAX_NAME_CHARS` 個字。
 pub async fn add(
     Admin(_): Admin,
     State(state): State<AppState>,
     Json(req): Json<AddUserRequest>,
 ) -> Result<Response, AdminError> {
     let (email, name) = (req.email.trim(), req.name.trim());
-    if !email.contains('@') || name.is_empty() {
+    if !email.contains('@') || !name_ok(name) {
         return Ok(StatusCode::BAD_REQUEST.into_response());
     }
     let mut tx = state.db.begin().await?;
