@@ -1017,6 +1017,8 @@
 	"timeline_insert_button": "Insert",
 	"timeline_walk_label": "{name} walks to formation {n}: departs {depart}, arrives {arrive}",
 	"timeline_resize_readout": "{length} · ends at {end}",
+	"timeline_no_cross": "A skill can’t cross segments; it stopped where it fits in this segment",
+	"timeline_clipped": "it reached the segment end and was trimmed",
 	"timeline_depart_at": "Depart {at}",
 	"timeline_arrive_at": "Arrive {at}",
 	"timeline_pick_hint_touch": "Tap to select this athlete; turn on “Multi-select” and tap to select several",

@@ -95,20 +95,24 @@ export function changeAction(
 
 /**
  * 拖色條：把動作的開始移到 startSec（全域秒數）最近的那一格，留在原來那一段；拖過段尾就裁短到段尾。
- * 開始拖到段尾後面、段之前、撞到人就擋。要確認時（裁短切到拍點、環節）跟 updateAction 一樣。
+ * 開始拖到段尾後面、段之前（拖進別段）：動作不能跨段，停在段內最後（最前）放得下的地方，長度不變，多帶 across（U40）。
+ * 撞到人就擋。要確認時（裁短切到拍點、環節）跟 updateAction 一樣。
  */
 export function moveAction(
 	flow: Flow,
 	id: string,
 	startSec: number,
 	options: ConfirmOption = {}
-): CommandResult {
+): CommandResult<{ across: boolean }> {
 	const at = unitAt(flow, id, startSec);
 	const action = flow.actions.find((a) => a.id === id);
 	if (at === null || !action) return blocked(NOT_FOUND);
 	const end = segmentEnd(flow, action);
-	const length = at < end ? Math.min(action.length, end - at) : action.length;
-	return updateAction(flow, id, { start: at, length }, options);
+	const across = at < 0 || at >= end;
+	const start = at < 0 ? 0 : at >= end ? Math.max(0, end - action.length) : at;
+	const length = Math.min(action.length, end - start);
+	const r = updateAction(flow, id, { start, length }, options);
+	return r.kind === 'ok' ? { ...r, across } : r;
 }
 
 /** 拉色條右邊：把動作的結束改到 endSec（全域秒數）最近的那一格，拉過段尾就停在段尾；太短、撞到人就擋。會切到拍點時跟 updateAction 一樣先問。 */

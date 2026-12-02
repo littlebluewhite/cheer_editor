@@ -1017,6 +1017,8 @@
 	"timeline_insert_button": "插入",
 	"timeline_walk_label": "{name} 走到站位 {n}：{depart} 出發、{arrive} 到達",
 	"timeline_resize_readout": "{length}・在 {end} 結束",
+	"timeline_no_cross": "動作不能跨段，停在這段最後放得下的地方",
+	"timeline_clipped": "到段尾，裁短了",
 	"timeline_depart_at": "出發 {at}",
 	"timeline_arrive_at": "到達 {at}",
 	"timeline_pick_hint_touch": "點一下選這個人；打開「多選」再點，可以選好幾個",

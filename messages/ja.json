@@ -1017,6 +1017,8 @@
 	"timeline_insert_button": "挿入",
 	"timeline_walk_label": "{name} がフォーメーション {n} へ移動：{depart} 出発、{arrive} 到着",
 	"timeline_resize_readout": "{length}・{end} で終了",
+	"timeline_no_cross": "技はパートをまたげないので、このパートに収まる位置で止めました",
+	"timeline_clipped": "パートの終わりで短くしました",
 	"timeline_depart_at": "出発 {at}",
 	"timeline_arrive_at": "到着 {at}",
 	"timeline_pick_hint_touch": "タップでこの選手を選択。「複数選択」をオンにしてタップすると複数選べます",
