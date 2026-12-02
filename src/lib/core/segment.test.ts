@@ -178,6 +178,21 @@ describe('照音樂長度算（音樂多長由音樂檔庫給）', () => {
 		expect(lengthOf(flowOf(fitSegmentToAudio(slower, 's1', { a1: 30 })))).toEqual({ eights: 8, lastBeats: 4 });
 	});
 
+	it('段記住照音樂長度算時用的 BPM（fitBpm）；改 BPM、第一拍不動它，換音樂、自己改長度就拿掉（B09）', () => {
+		const fitted = flowOf(fitSegmentToAudio(withMusic(0, 150), 's1', { a1: 30 }));
+		expect(fitted.segments[0]).toMatchObject({ bpm: 150, fitBpm: 150 });
+		const moved = flowOf(updateSegment(fitted, 's1', { bpm: 128, firstBeatSec: 0.5 }));
+		expect(moved.segments[0]).toMatchObject({ bpm: 128, fitBpm: 150 });
+		expect(flowOf(fitSegmentToAudio(moved, 's1', { a1: 30 })).segments[0]).toMatchObject({ bpm: 128, fitBpm: 128 });
+
+		// 長度自己打的、換了音樂：八拍數不是照這個音樂算的，fitBpm 整個拿掉（不寫 undefined，流程會經過 JSON）
+		expect('fitBpm' in flowOf(updateSegment(fitted, 's1', { eights: 4 })).segments[0]).toBe(false);
+		expect('fitBpm' in flowOf(loadSegmentAudio(fitted, 's1', '新歌.mp3')).segments[0]).toBe(false);
+		expect('fitBpm' in flowOf(updateSegment(fitted, 's1', { audioId: null })).segments[0]).toBe(false);
+		// 打一樣的長度：還是照音樂算的那個長度
+		expect(flowOf(updateSegment(fitted, 's1', { eights: 10, lastBeats: 3 })).segments[0]).toMatchObject({ fitBpm: 150 });
+	});
+
 	it('音樂比 200 個八拍長：擋下，訊息寫範圍', () => {
 		// 30 分鐘 × 170 BPM = 5100 拍
 		expect(fitSegmentToAudio(withMusic(0, 170), 's1', { a1: 1800 })).toEqual({
