@@ -459,7 +459,8 @@ export class CloudSteps {
 		this.#batches = [];
 		this.offline = true;
 		this.#lock();
-		this.#session.notice = t.cloud_offline_notice();
+		// 練習畫面上有記錄頁那一條說斷線，不再說改的事（#436 U148）
+		if (!this.#session.practicing()) this.#session.notice = t.cloud_offline_notice();
 		this.#touch();
 	}
 
@@ -526,7 +527,8 @@ export class CloudSteps {
 		} else if (m.kind === 'present') {
 			this.present = m.people;
 		} else if (m.kind === 'changed') {
-			this.#session.applyRemote(m.change as RemoteChange, nameOr(m.by));
+			// 同一個帳號在另一個分頁、另一台裝置改的：寫「你（另一個分頁）」，不寫成別人（#436 U145）
+			this.#session.applyRemote(m.change as RemoteChange, m.mine ? t.cloud_you_other_tab() : nameOr(m.by));
 			this.#heardChange(m.step, m.change as RemoteChange);
 			this.#saw(m.step);
 			this.#settleScreen();
@@ -810,15 +812,17 @@ export class CloudSteps {
 	}
 }
 
-/** 一步退回。why 可能沒有：還沒更新的伺服器（部署、退版時）不送。 */
-export type Rejected = Omit<Extract<RoomMessage, { kind: 'rejected' }>, 'why'> & { why?: SentBack };
+/** 一步退回。why、mine 可能沒有：還沒更新的伺服器（部署、退版時）不送。 */
+export type Rejected = Omit<Extract<RoomMessage, { kind: 'rejected' }>, 'why' | 'mine'> & { why?: SentBack; mine?: boolean };
 
 /**
  * 我的一步被退回的提示：伺服器送原因的代號（why），這裡照使用者的語言寫成句子（ADR 0017）。label 是那一步的名字；
- * by 是在我上次看到之後最後改的人（別人改了同一個地方、或改了流程之後被規則擋下）。
+ * by 是在我上次看到之後最後改的人（別人改了同一個地方、或改了流程之後被規則擋下）；mine：那個人就是我（在另一個分頁）。
  */
-export function sentBack({ why, by: sentBy, message }: Rejected, label: string): string {
-	const by = sentBy === undefined ? undefined : nameOr(sentBy);
+export function sentBack({ why, by: sentBy, message, mine }: Rejected, label: string): string {
+	// 最後改的是我自己（同一個帳號在另一個分頁、另一台裝置，伺服器照使用者 id 比）：寫「你（另一個分頁）」（#436 U145）
+	const who = (name: string) => (mine ? t.cloud_you_other_tab() : nameOr(name));
+	const by = sentBy === undefined ? undefined : who(sentBy);
 	switch (why?.code) {
 		case 'viewOnly':
 			return t.rejected_view_only();
@@ -836,7 +840,7 @@ export function sentBack({ why, by: sentBy, message }: Rejected, label: string):
 		case 'undoTooOld':
 			return why.redo ? t.redo_too_old() : t.undo_too_old();
 		case 'undoChangedLater':
-			return (why.redo ? t.redo_changed_later : t.undo_changed_later)({ by: nameOr(why.by) });
+			return (why.redo ? t.redo_changed_later : t.undo_changed_later)({ by: who(why.by) });
 		case 'undoBlocked':
 			return (why.redo ? t.redo_blocked : t.undo_blocked)({ reason: reasonText(why.reason) });
 		default:

@@ -109,11 +109,11 @@ describe('雲端的復原紀錄（ADR 0014）', () => {
 		expect(s.session.notice).toBe('王教練後來改過，這步不能復原');
 		expect(s.session.flow!.name).toBe('區賽');
 		expect(s.session.flow).toEqual(s.state.flows[0].flow);
-		expect([s.session.undoLabel, s.session.canRedo]).toEqual(['加第 2 段', false]);
+		expect([s.session.undoLabel, s.session.canRedo]).toEqual(['加口號 1', false]);
 
 		s.session.undo();
 		await flush();
-		expect(s.session.notice).toBe('已復原：加第 2 段');
+		expect(s.session.notice).toBe('已復原：加口號 1');
 		expect(s.state.flows[0].flow.segments).toHaveLength(1);
 		expect(s.state.flows[0].flow.name).toBe('區賽');
 		expect(s.session.flow).toEqual(s.state.flows[0].flow);
@@ -161,11 +161,11 @@ describe('雲端的復原紀錄（ADR 0014）', () => {
 		s.releaseRoom();
 		await flush();
 		expect(s.session.notice).toBe('王教練剛改了同一個地方，你的「改流程名字」沒改成');
-		expect(s.session.undoLabel).toBe('加第 2 段');
+		expect(s.session.undoLabel).toBe('加口號 1');
 
 		s.session.undo();
 		await flush();
-		expect(s.session.notice).toBe('已復原：加第 2 段');
+		expect(s.session.notice).toBe('已復原：加口號 1');
 		expect(s.state.flows[0].flow.segments).toHaveLength(1);
 		expect(s.state.flows[0].flow.name).toBe('區賽');
 		expect(s.session.canUndo).toBe(false);
@@ -418,7 +418,7 @@ describe('復原帶回這一步清掉的紀錄（ADR 0007）', () => {
 		s.reconnect(s.lin.email);
 		await flush();
 		await flush();
-		expect(s.session.notice).toBe('王教練剛改了同一個地方，你的「改動作 技巧·Lib」沒改成');
+		expect(s.session.notice).toBe('王教練剛改了同一個地方，你的「改動作 技巧·Lib 的環節」沒改成');
 		const server = live(s).map((r) => r.attempt.marks);
 		expect(takeRecords(s.session.flow!).records.map((r) => r.attempt.marks)).toEqual(server);
 		expect(takeRecords(s.session.flow!).flow).toEqual(s.state.flows[0].flow);

@@ -333,6 +333,29 @@ export function memberWalk(flow: Flow, formationId: string, memberId: string): W
 	return { depart: toPosition(flow, depart)!, arrive: toPosition(flow, arrive)! };
 }
 
+/**
+ * 改段（插一段、插入八拍）前後，走到同一張站位的走位時間變長、被壓短的人（名字，照名單順序，U50）。
+ * 兩邊都有走位的人才比；站位整個往後延、走位一樣長的不算。
+ */
+export function walkChanges(before: Flow, after: Flow): { longer: string[]; shorter: string[] } {
+	const longer = new Set<string>();
+	const shorter = new Set<string>();
+	const length = (w: FormationWalk) => w.arriveSec - w.departSec;
+	for (const f of after.formations.slice(1)) {
+		if (!before.formations.some((g) => g.id === f.id)) continue;
+		const was = new Map(formationWalks(before, f.id).map((w) => [w.memberId, w]));
+		for (const w of formationWalks(after, f.id)) {
+			const old = was.get(w.memberId);
+			if (!old) continue;
+			const d = length(w) - length(old);
+			if (d > EPS) longer.add(w.memberId);
+			else if (d < -EPS) shorter.add(w.memberId);
+		}
+	}
+	const names = (ids: Set<string>) => after.members.filter((m) => ids.has(m.id)).map((m) => m.name);
+	return { longer: names(longer), shorter: names(shorter) };
+}
+
 /** 走太快：每秒超過這麼多公尺。這個數字是猜的，還沒跟教練確認過，之後可能要改。 */
 export const TOO_FAST_MPS = 4;
 

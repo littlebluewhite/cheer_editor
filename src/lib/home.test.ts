@@ -57,6 +57,8 @@ describe('首頁和帳號（Node）', () => {
 		await s.home.load();
 		expect(s.home.account?.name).toBe('林教練');
 
+		// 伺服器還沒回答：沒傳的還在傳
+		s.state.holdRoom = true;
 		s.home.refresh();
 		await flush();
 		expect(s.home.myFlows?.mine.map((f) => f.name)).toEqual(['測試']);
@@ -203,8 +205,8 @@ describe('首頁和帳號（Node）', () => {
 		expect(s.offline.signedInHere()).toBeNull();
 	});
 
-	it('登出時這台還有沒傳的：先問（每支流程幾筆），「先不要登出」什麼都不變', async () => {
-		const s = home(lin.email, [unsentOf('c1', '測試', 2)]);
+	it('登出時這台還有沒傳的（有網路也傳不上去：流程不在了）：先問（每支流程幾筆），「先不要登出」什麼都不變', async () => {
+		const s = home(lin.email, [unsentOf('c9', '測試', 2)]);
 		await s.offline.store.saveCopy(copyOf('c1', '測試'));
 		await s.home.load();
 
@@ -215,7 +217,7 @@ describe('首頁和帳號（Node）', () => {
 		s.home.stay();
 		expect(s.home.unsentAtLogout).toBeNull();
 		expect(s.state.signedIn).toBe(lin.email);
-		expect(s.offline.of('c1')).not.toBeNull();
+		expect(s.offline.of('c9')).not.toBeNull();
 		expect(s.offline.copyIds()).toEqual(['c1']);
 	});
 

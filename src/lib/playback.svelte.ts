@@ -3,6 +3,7 @@
 // 畫面時鐘（nextFrame）是 adapter：瀏覽器用 requestAnimationFrame，測試手動撥一格。
 
 import {
+	clampRange,
 	actionRange,
 	bookmarkOfRange,
 	bookmarkSeconds,
@@ -24,7 +25,7 @@ import {
 } from '#lib/core';
 import type { AudioEngine } from '#lib/audio/engine.js';
 import { createPlayer, type Lap, type Player } from '#lib/audio/player.js';
-import type { SessionPlayback } from '#lib/editor-session.svelte.js';
+import type { RangeFate, SessionPlayback } from '#lib/editor-session.svelte.js';
 import { loadReturnOnStop, MAX_LATENCY_MS, saveReturnOnStop } from '#lib/local-settings.js';
 import { host } from '#lib/host.js';
 
@@ -512,21 +513,27 @@ export class Playback implements SessionPlayback {
 	/**
 	 * 換上改過、復原、重做的流程：段換了（換順序、刪段、改 BPM、長度）就把播放頭夾回流程裡（不回到 0），
 	 * 播放中就從夾住的地方照現在的段重排；夾到結尾就是播完了，停下。
-	 * 重複範圍跟著音樂走；它所在的段不見了（或換了順序、B 跑到 A 前面）就拿掉，重複也關掉。
+	 * 重複範圍跟著音樂走；段縮短到 B 前面就把 B 夾到段尾（U87），夾了也放不下（它所在的段不見了、
+	 * 換了順序、B 跑到 A 前面、A 也在段外）就拿掉，重複也關掉。回傳範圍怎麼了（給提示說，不會悄悄不見）。
 	 * 只看 segments 這個陣列換了沒：改人、改動作不重排（不能看整個流程換了沒，62f3f55）。
 	 */
-	changed(before: Flow) {
+	changed(before: Flow): RangeFate {
 		const f = this.#flow();
-		if (!f || f.segments === before.segments) return;
+		if (!f || f.segments === before.segments) return null;
+		let fate: RangeFate = null;
 		if (this.#range && !rangeSeconds(f, this.#range)) {
-			this.#range = null;
-			this.#repeat = false;
+			const clamped = clampRange(f, this.#range);
+			fate = clamped ? 'clamped' : 'dropped';
+			this.#range = clamped;
+			if (!clamped) this.#repeat = false;
 		}
 		const { sec, ended } = resumeSec(f, this.#sec);
 		this.#sec = sec;
-		if (!this.#playing) return;
-		if (ended) this.#stop();
-		else this.#run();
+		if (this.#playing) {
+			if (ended) this.#stop();
+			else this.#run();
+		}
+		return fate;
 	}
 
 	/** 重複的下一圈：照現在的流程和重複範圍。重複關掉了、範圍不能用了就不再重複。 */

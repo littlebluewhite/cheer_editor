@@ -49,11 +49,14 @@ type PickKind = 'formation' | 'action' | 'member';
 
 
 /** session 叫的播放（編輯器 module 建 session 時接上；session 單獨測的時候可以不接）。 */
+/** 段改了之後重複範圍怎麼了：B 夾到段尾（clamped）、放不下拿掉了（dropped）、沒事（null）。提示要說（U87）。 */
+export type RangeFate = 'clamped' | 'dropped' | null;
+
 export interface SessionPlayback {
 	/** 換一支流程（開檔、新建、救回草稿、回首頁）。 */
 	opened(): void;
-	/** 換上改過、復原、重做的流程；before 是換之前的。 */
-	changed(before: Flow): void;
+	/** 換上改過、復原、重做的流程；before 是換之前的。回傳重複範圍怎麼了（見 RangeFate）。 */
+	changed(before: Flow): RangeFate | void;
 	/** 改完要跳播放頭：跳到 sec；replay = 播放中從那裡重播。 */
 	jump(sec: number, replay: boolean): void;
 }
@@ -463,6 +466,9 @@ export class EditorSession {
 	/** 頁面開著段設定的那一段（沒開是 null），頁面接上：別人刪了它，提示說「…刪掉了你在改的段」。 */
 	segmentOpen: () => string | null = () => null;
 
+	/** 頁面開著練習畫面（頁面接上）：雲端流程斷線時不說「連上才能改」，練習頁只有記錄頁那一條（#436 U148）。 */
+	practicing: () => boolean = () => false;
+
 	/**
 	 * 復原：換上前一份編排，帶著現在的紀錄，這一步清掉的紀錄加回來（本機流程，ADR 0007），提示「已復原：…」。
 	 * 回傳有沒有復原（檢視模式擋下，說原因）。
@@ -561,7 +567,7 @@ export class EditorSession {
 		else if (rule.asks === 'all') this.#clearAsks();
 		// 先收掉：下面說的跟現在的一樣也重新算時間
 		if (rule.restores) this.notice = '';
-		this.#playback.changed(before);
+		const range = this.#playback.changed(before);
 		if (rule.restores) {
 			// 選到的站位還在、站位時間換了（復原、重做挪站位）：播放頭跟到它的時間，接著拖人才不會多插一張
 			const sec = (f: Flow) => formationTimes(f).find((t) => t.formation.id === this.#formationId)?.sec;
@@ -572,8 +578,9 @@ export class EditorSession {
 		this.#updated(rule.updated);
 		this.onswap({ switched: false, lostSegments });
 
-		// 提示：改段連帶拿掉的書籤每條路都說（不會悄悄不見）
-		const lost = lostText(before, flow);
+		// 提示：改段連帶拿掉的書籤、移了或拿掉的重複範圍，每條路都說（不會悄悄不見）
+		const lostParts = [lostText(before, flow), range ? (range === 'clamped' ? m.session_repeat_clamped() : m.session_repeat_dropped()) : null];
+		const lost = lostParts.some((t) => t) ? joinNotes(lostParts.filter((t): t is string => !!t)) : null;
 		if (why === 'change') {
 			this.#said = {
 				flow,

@@ -5,7 +5,7 @@ import type { Action } from './action-types';
 import type { Flow } from './flow';
 import type { MusicSegment } from './segment';
 import { anchorAt, anchoredSeconds, REPEAT_EDGES, type AnchoredRange, type RangeSeconds } from './anchored-range';
-import { EPS, segmentSpans, totalSeconds, type TimePosition } from './time';
+import { EPS, segmentSpans, totalSeconds, units, type TimePosition } from './time';
 
 /** 一段要播的音樂：流程第 sec 秒開始，從音樂檔第 fileSec 秒播 durationSec 秒。 */
 export interface PlaybackClip {
@@ -98,6 +98,17 @@ export function actionRange(action: Action): RepeatRange {
  */
 export function rangeSeconds(flow: Flow, range: RepeatRange): RangeSeconds | null {
 	return anchoredSeconds(flow, range, REPEAT_EDGES);
+}
+
+/**
+ * 段縮短後重複範圍放不下：B 在新的段尾後面就夾到段尾（不會悄悄不見，U87）。
+ * 夾了放得下回夾好的範圍；夾了也放不下（A 也在段外、段不見了、換了順序）是 null。
+ */
+export function clampRange(flow: Flow, range: RepeatRange): RepeatRange | null {
+	const segment = range.b && flow.segments.find((s) => s.id === range.b!.segmentId);
+	const b = segment && range.b!.at > units(segment) ? { ...range.b!, at: units(segment) } : range.b;
+	const clamped = { a: range.a, b };
+	return b !== range.b && rangeSeconds(flow, clamped) ? clamped : null;
 }
 
 /** 段設定的「▶ 從第一拍聽 2 個八拍」：從第一拍播 16 拍的音樂加節拍器，時間從 0 算。 */

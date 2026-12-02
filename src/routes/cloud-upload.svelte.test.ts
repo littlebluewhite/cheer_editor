@@ -90,6 +90,21 @@ describe('傳上雲端', () => {
 		expect(s.drafts.all.size).toBe(0);
 	});
 
+	it('沒存過流程檔的（新建在這台、沒存檔）：傳好的提示不說流程檔（#436 U149）', async () => {
+		const fake = fakeServer({ users: [lin, wang], signedIn: lin.email });
+		render(Page, editorPage(null, { server: fake.server }).props);
+		await flush();
+		await fireEvent.click(screen.getByRole('radio', { name: /^這台/ }));
+		await fireEvent.input(screen.getByLabelText('流程名字'), { target: { value: '隊內練習' } });
+		await fireEvent.click(screen.getByRole('button', { name: '建立' }));
+		await flush();
+		await fireEvent.click(screen.getByRole('button', { name: /傳上雲端/ }));
+		await flush();
+		await flush();
+		expect(fake.state.flows).toHaveLength(1);
+		expect(screen.getByRole('status').textContent).toBe('傳上雲端了：現在開的是雲端那支，可以分享了。這台的草稿丟掉了。');
+	});
+
 	it('同一個檔傳兩次：兩支', async () => {
 		const s = await openLocal(new Uint8Array([7, 2, 3]));
 		await fireEvent.click(screen.getByRole('button', { name: /傳上雲端/ }));

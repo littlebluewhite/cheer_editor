@@ -39,6 +39,8 @@ export interface LoggedStep {
 	id: string;
 	tab: string;
 	by: string;
+	/** 送的人的使用者 id（刪除帳號的人是 null；沒帶是不知道）：比對是不是同一個人（#436）。 */
+	userId?: number | null;
 	at: number;
 	keys: string[];
 	cleared: ClearedRecord[];
@@ -66,7 +68,7 @@ export type SentStep =
  * flow、step：伺服器現在的編排（不帶紀錄）、第幾步。records：這支流程的紀錄（照存的先後，連清掉的）。
  * log：還留著的步驟紀錄，至少要有上次看到（seen）之後的每一步；復原、重做時還要有 of 那一步和它之後的每一步。
  * 不用先挑分頁、改到的東西（這裡挑）。now：現在（毫秒）。canEdit：送的人是擁有者、編輯者。
- * tab、by：送的分頁、送的人的名字。sentBack：這個連線上次被退回時伺服器在第幾步。
+ * tab、by、userId：送的分頁、送的人的名字和使用者 id。sentBack：這個連線上次被退回時伺服器在第幾步。
  * taken：這個步驟 id 已經收過了：那時第幾步、那一步的改動（舊的步沒記是 null）。
  * core：現在流程核心的版本（指紋）。held：伺服器記著的這支流程現在讓它留著的毛病（整份流程檢查的鍵）和記的時候流程核心的版本；
  * 沒記過、版本不一樣（過期了）就這一步記成沒治好什麼，重算（ADR 0020）。
@@ -80,6 +82,7 @@ export interface StepAsk {
 	canEdit: boolean;
 	tab: string;
 	by: string;
+	userId?: number;
 	sentBack?: number;
 	taken?: { step: number; change: RemoteChange | null };
 	core: string;
@@ -100,13 +103,14 @@ export type StepRefusal =
 	| { code: 'sameThing' };
 
 /**
- * 結果。again：步驟 id 收過了，回原本的。rejected：退回（by 是最後改到的人，或被擋下時上次看到之後最後改過的人）。
+ * 結果。again：步驟 id 收過了，回原本的。rejected：退回（by 是最後改到的人，或被擋下時上次看到之後最後改過的人；
+ * mine：那個人就是送的人自己，在另一個分頁、另一台裝置，照使用者 id 比，#436）。
  * accepted：改好的編排、要送給別人的改動（RemoteChange）、紀錄改好的（存成這樣、沒清掉）、要清掉的 id、要記的步驟紀錄（第 step + 1 步）、
  * 要記著的這支流程現在讓它留著的毛病（held，配上現在流程核心的版本存）。
  */
 export type StepVerdict =
 	| { kind: 'again'; step: number; change: RemoteChange | null }
-	| { kind: 'rejected'; why: StepRefusal; by?: string }
+	| { kind: 'rejected'; why: StepRefusal; by?: string; mine?: true }
 	| {
 			kind: 'accepted';
 			flow: Flow;
@@ -130,15 +134,18 @@ export function takeStep(ask: StepAsk): StepVerdict {
 	const { flow, step, log, now, tab, sent } = ask;
 	const { stepId, seen } = sent;
 	if (ask.taken) return { kind: 'again', step: ask.taken.step, change: ask.taken.change };
-	const rejected = (why: StepRefusal, by?: string): StepVerdict =>
-		by === undefined ? { kind: 'rejected', why } : { kind: 'rejected', why, by };
+	/** 退回；last：最後改到的那一步（by 說是誰；是送的人自己在另一個分頁送的帶 mine）；by：要不要帶 by（復原的 by 在 why 裡）。 */
+	const rejected = (why: StepRefusal, last?: LoggedStep, by = true): StepVerdict => {
+		const mine = !!last && ask.userId !== undefined && last.userId === ask.userId;
+		return { kind: 'rejected', why, ...(last && by && { by: last.by }), ...(mine && { mine }) };
+	};
 	if (!ask.canEdit) return rejected({ code: 'viewOnly' });
 	if (ask.sentBack !== undefined && seen < ask.sentBack) return rejected({ code: 'afterSentBack' });
 	if (seen < step && !log.some((l) => l.step === seen + 1)) return rejected({ code: 'tooOld' });
 
-	/** after 之後別的分頁送的最後一步是誰送的；給了 watch 只看改到其中一個的。 */
+	/** after 之後別的分頁送的最後一步；給了 watch 只看改到其中一個的。 */
 	const lastOther = (after: number, watch?: string[]) =>
-		log.findLast((l) => l.step > after && l.tab !== tab && (!watch || l.keys.some((k) => watch.includes(k))))?.by;
+		log.findLast((l) => l.step > after && l.tab !== tab && (!watch || l.keys.some((k) => watch.includes(k))));
 	const live = ask.records.filter((r) => !r.gone).map(stored);
 	let ran: Ran;
 	let revived: string[] = [];
@@ -163,8 +170,8 @@ export function takeStep(ask: StepAsk): StepVerdict {
 			const u = runUndo(flow, back.records, change, cured);
 			ran = u.kind === 'ok' ? u : { kind: 'no', reason: reasonOf(u), ask: false };
 			const touched = [...of.keys, ...(ran.kind === 'ok' ? ran.watch : [])];
-			const by = lastOther(of.step, touched);
-			if (by !== undefined) return rejected({ code: 'undoChangedLater', by, redo });
+			const last = lastOther(of.step, touched);
+			if (last) return rejected({ code: 'undoChangedLater', by: last.by, redo }, last, false);
 			if (ran.kind !== 'ok') return rejected({ code: 'undoBlocked', redo, reason: ran.reason });
 		} else {
 			const r = runCommands(putRecords(flow, live), sent.commands, stepId);
@@ -179,8 +186,8 @@ export function takeStep(ask: StepAsk): StepVerdict {
 		return rejected({ code: 'notUnderstood' });
 	}
 	if (ran.kind !== 'ok') return rejected({ code: 'blocked', reason: ran.reason, ask: ran.ask }, lastOther(seen));
-	const by = lastOther(seen, ran.watch);
-	if (by !== undefined) return rejected({ code: 'sameThing' }, by);
+	const last = lastOther(seen, ran.watch);
+	if (last) return rejected({ code: 'sameThing' }, last);
 	const records = recordsAfter(ask.records, live, ran.records, revived);
 	return {
 		kind: 'accepted',

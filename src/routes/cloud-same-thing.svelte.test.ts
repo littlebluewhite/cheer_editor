@@ -92,3 +92,17 @@ describe('改到同一個東西', () => {
 		expect(screen.queryByRole('dialog', { name: '口號 1 設定' })).toBeNull();
 	});
 });
+
+describe('自己在另一個分頁（另一台裝置）剛改了同一個地方（#436 U145）', () => {
+	it('提示寫「你（另一個分頁）」，不寫成別人', async () => {
+		const s = await bothOpen();
+		const other = s.joinAs('c1', lin.email);
+		await flush();
+		s.state.holdRoom = true;
+		other.step({ name: 'renameFlow', args: ['區賽'] });
+		await rename('全國賽');
+		s.releaseRoom();
+		await flush();
+		expect(screen.getByRole('status').textContent).toBe('你（另一個分頁）剛改了同一個地方，你的「改流程名字」沒改成');
+	});
+});

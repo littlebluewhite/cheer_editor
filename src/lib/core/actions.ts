@@ -24,7 +24,7 @@ import { falloutQuestion, settle, type CueFallout, type Settled } from './settle
 import { allSquadIds, squadProblem, squadsOf, withSquadOrder } from './success-rate';
 import { newId } from './ids';
 import { tooLong } from './text-length';
-import { atWhy, EPS, HALF_BEATS_PER_EIGHT, lengthText, lengthWhy, sizeWhy, toPosition, toSeconds, unitSec, units } from './time';
+import { HALF_BEATS_PER_BEAT, atWhy, EPS, HALF_BEATS_PER_EIGHT, labelWhy, lengthText, lengthWhy, segmentSpans, sizeWhy, toPosition, toSeconds, unitSec, units } from './time';
 
 /** 找不到動作（id 不在流程裡、或它的段不見了）。 */
 const NOT_FOUND: Why = { code: 'actions_not_found' };
@@ -95,20 +95,24 @@ export function changeAction(
 
 /**
  * 拖色條：把動作的開始移到 startSec（全域秒數）最近的那一格，留在原來那一段；拖過段尾就裁短到段尾。
- * 開始拖到段尾後面、段之前、撞到人就擋。要確認時（裁短切到拍點、環節）跟 updateAction 一樣。
+ * 開始拖到段尾後面、段之前（拖進別段）：動作不能跨段，停在段內最後（最前）放得下的地方，長度不變，多帶 across（U40）。
+ * 撞到人就擋。要確認時（裁短切到拍點、環節）跟 updateAction 一樣。
  */
 export function moveAction(
 	flow: Flow,
 	id: string,
 	startSec: number,
 	options: ConfirmOption = {}
-): CommandResult {
+): CommandResult<{ across: boolean }> {
 	const at = unitAt(flow, id, startSec);
 	const action = flow.actions.find((a) => a.id === id);
 	if (at === null || !action) return blocked(NOT_FOUND);
 	const end = segmentEnd(flow, action);
-	const length = at < end ? Math.min(action.length, end - at) : action.length;
-	return updateAction(flow, id, { start: at, length }, options);
+	const across = at < 0 || at >= end;
+	const start = at < 0 ? 0 : at >= end ? Math.max(0, end - action.length) : at;
+	const length = Math.min(action.length, end - start);
+	const r = updateAction(flow, id, { start, length }, options);
+	return r.kind === 'ok' ? { ...r, across } : r;
 }
 
 /** 拉色條右邊：把動作的結束改到 endSec（全域秒數）最近的那一格，拉過段尾就停在段尾；太短、撞到人就擋。會切到拍點時跟 updateAction 一樣先問。 */
@@ -215,10 +219,11 @@ export function shapeProblem(flow: Flow, action: Action): Why | null {
 	}
 	if (action.start >= units(segment)) return { code: 'actions_start_outside', size: sizeWhy(segment) };
 	if (action.start + action.length > units(segment)) {
-		// 最後一段後面沒有段可以拆：寫還剩多長。
+		// 寫這段到哪裡結束、從開始算最多多長，教練才知道要加長多少（U41）；最後一段後面沒有段，不說拆成兩個。
 		const room = units(segment) - action.start;
-		if (flow.segments.at(-1) !== segment || room < 1) return { code: 'actions_across' };
-		return { code: 'actions_over_end', length: lengthWhy(segment, room) };
+		const end = segment.kind === 'music' ? atWhy(segment, units(segment) - HALF_BEATS_PER_BEAT) : atWhy(segment, units(segment));
+		const where = { segment: labelWhy(segmentSpans(flow).find((s) => s.segment === segment)!), end, length: lengthWhy(segment, room) };
+		return { code: flow.segments.at(-1) !== segment ? 'actions_across' : 'actions_over_end', ...where };
 	}
 	if (action.members.length === 0) return { code: 'actions_no_members' };
 	for (const cue of action.cues ?? []) {

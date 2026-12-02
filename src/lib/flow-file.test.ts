@@ -387,7 +387,7 @@ describe('流程檔：缺音樂、壞音樂', () => {
 		expect(session.flow!.name).toBe('練習用');
 		expect(session.notice).toBe('「練習用.zip」裡少了音樂檔「主歌.mp3」：點紅色的段重新選檔');
 		await editor.music.pick('s1', mp3(), session.changeAsk());
-		expect(session.notice).toBe('已換第 1 段的音樂');
+		expect(session.notice).toBe('已換音樂 1 的音樂');
 	});
 
 	it('存檔時有段找不到音樂：照樣存，提示存出來的檔裡沒有那些音樂（接在存好的提示後面）；那段補好音樂，提示換成補好的這一步', async () => {
@@ -400,14 +400,14 @@ describe('流程檔：缺音樂、壞音樂', () => {
 				'有 1 段找不到音樂，存出來的檔裡沒有這些音樂：點紅色的段重新選檔，再存一次'
 		);
 		await editor.music.pick('s1', mp3(), session.changeAsk());
-		expect(session.notice).toBe('已換第 1 段的音樂');
+		expect(session.notice).toBe('已換音樂 1 的音樂');
 	});
 
 	it('缺音樂的段刪掉了（缺的都沒了）：缺音樂的提示換成刪段的這一步', async () => {
 		const { editor, session } = testEditor();
 		await editor.file.open(zip(audioFlow()));
 		session.change(flowOf(deleteSegment(session.flow!, 's1', { confirmed: true })));
-		expect(session.notice).toBe('已刪第 1 段');
+		expect(session.notice).toBe('已刪音樂 1');
 	});
 
 	it('音樂都在：開好、存好的提示只寫檔名，音樂照樣存進去', async () => {

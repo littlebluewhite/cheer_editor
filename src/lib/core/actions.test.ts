@@ -92,8 +92,8 @@ describe('新增動作', () => {
 		const flow = sample();
 		expect(addAction(flow, lib({ start: 20, length: 13 }))).toEqual({
 			kind: 'blocked',
-			message: '動作不能跨段，要跨就拆成兩個',
-			why: { code: 'actions_across' }
+			message: '動作不能跨段（音樂 1 只到 2-8），最多 6 拍；要更長就加長這一段，要跨段就拆成兩個',
+			why: { code: 'actions_across', segment: { code: 'time_segment_music', n: 1 }, end: '2-8', length: { code: 'time_length_beats', n: 6 } }
 		});
 		expect(addAction(flow, lib({ start: 20, length: 12 })).kind).toBe('ok');
 		expect(addAction(flow, lib({ segmentId: 's2', start: 95, length: 6 })).kind).toBe('blocked');
@@ -116,14 +116,19 @@ describe('新增動作', () => {
 	it('最後一段超出段尾：後面沒有段可以拆，寫最多還剩多長', () => {
 		expect(addAction(sample(), lib({ segmentId: 's2', start: 70, length: 40 }))).toEqual({
 			kind: 'blocked',
-			message: '超過這段的結尾，最多 3.0 秒',
-			why: { code: 'actions_over_end', length: { code: 'time_seconds', n: '3.0' } }
+			message: '超過這段的結尾（口號 1 只到 10.0 秒），最多 3.0 秒；要更長就加長這一段',
+			why: {
+				code: 'actions_over_end',
+				segment: { code: 'time_segment_chant', n: 1 },
+				end: { code: 'time_seconds', n: '10.0' },
+				length: { code: 'time_seconds', n: '3.0' }
+			}
 		});
 		const last = flowOf(moveSegment(sample(), 's1', 1));
 		expect(addAction(last, lib({ start: 24, length: 16 }))).toEqual({
 			kind: 'blocked',
-			message: '超過這段的結尾，最多 4 拍',
-			why: { code: 'actions_over_end', length: { code: 'time_length_beats', n: 4 } }
+			message: '超過這段的結尾（音樂 1 只到 2-8），最多 4 拍；要更長就加長這一段',
+			why: { code: 'actions_over_end', segment: { code: 'time_segment_music', n: 1 }, end: '2-8', length: { code: 'time_length_beats', n: 4 } }
 		});
 	});
 
@@ -515,19 +520,31 @@ describe('拖色條：移動、改長度', () => {
 		expect(flowOf(moveAction(flow, 'x1', 6)).actions[0]).toMatchObject({ segmentId: 's1', start: 30, length: 2 });
 	});
 
-	it('拖到段外（開始已經在段尾後面、段之前）或撞到同一人就擋下', () => {
+	it('拖到段外（開始已經在段尾後面、段之前）：停在段內最後（最前）放得下的地方，長度不變，帶 across（U40）', () => {
+		const flow = flowOf(addAction(sample(), lib({ start: 4, length: 8 })));
+		// 段尾在 32（6.4 秒）：開始 32 放不下，停在 24
+		const later = moveAction(flow, 'x1', 6.4);
+		expect(later).toMatchObject({ kind: 'ok', across: true });
+		expect(flowOf(later).actions[0]).toMatchObject({ segmentId: 's1', start: 24, length: 8 });
+		const earlier = moveAction(flow, 'x1', -0.4);
+		expect(earlier).toMatchObject({ kind: 'ok', across: true });
+		expect(flowOf(earlier).actions[0]).toMatchObject({ start: 0, length: 8 });
+		// 段內：不帶 across
+		expect(moveAction(flow, 'x1', 1)).toMatchObject({ kind: 'ok', across: false });
+		// 跟段一樣長的動作：停在段頭
+		const long = flowOf(addAction(sample(), lib({ start: 0, length: 32 })));
+		expect(flowOf(moveAction(long, 'x1', 7)).actions[0]).toMatchObject({ start: 0, length: 32 });
+	});
+
+	it('停在段內放得下的地方撞到同一人就擋下', () => {
+		let flow = flowOf(addAction(sample(), lib({ start: 0, length: 8 })));
+		flow = flowOf(addAction(flow, lib({ name: 'Ext', start: 20, length: 8 })));
+		expect(moveAction(flow, 'x1', 6.4).kind).toBe('blocked');
+	});
+
+	it('撞到同一人就擋下', () => {
 		let flow = flowOf(addAction(sample(), lib({ start: 0, length: 8 })));
 		flow = flowOf(addAction(flow, lib({ name: 'Ext', start: 16, length: 8 })));
-		expect(moveAction(flow, 'x1', 6.4)).toEqual({
-			kind: 'blocked',
-			message: '動作的開始在段外：這段只有 2 個八拍',
-			why: { code: 'actions_start_outside', size: { code: 'time_eights', n: 2 } }
-		});
-		expect(moveAction(flow, 'x1', -0.4)).toEqual({
-			kind: 'blocked',
-			message: '動作的開始不能在段之前',
-			why: { code: 'actions_start_before' }
-		});
 		expect(moveAction(flow, 'x1', 2.2)).toEqual({
 			kind: 'blocked',
 			message: '小A、小B 同一時間已經在「技巧·Ext」裡：下一個動作從 2-1 就開始',

@@ -798,7 +798,7 @@ describe('編輯 session：書籤', () => {
 		const s = new EditorSession(twoSegments());
 		s.ask.send({ name: 'moveSegment', args: ['s2', -1] });
 		expect(s.flow!.bookmarks).toEqual([]);
-		expect(s.notice).toBe('已排段的順序；書籤「跨段」也拿掉了');
+		expect(s.notice).toBe('已把音樂 2 移到音樂 1 前面；書籤「跨段」也拿掉了');
 		s.undo();
 		expect(s.flow!.bookmarks!.map((b) => b.name)).toEqual(['跨段']);
 	});
@@ -809,7 +809,7 @@ describe('編輯 session：書籤', () => {
 		s.undo();
 		s.redo();
 		expect(s.flow!.bookmarks).toEqual([]);
-		expect(s.notice).toBe('已重做：排段的順序；書籤「跨段」也拿掉了');
+		expect(s.notice).toBe('已重做：把音樂 2 移到音樂 1 前面；書籤「跨段」也拿掉了');
 	});
 
 	it('別人調了段的順序、書籤跟著拿掉：提示說是誰、拿掉了哪個', () => {
