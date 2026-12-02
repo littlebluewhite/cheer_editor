@@ -3702,7 +3702,7 @@ await check('1440×900 選到人：工具列浮在場地上面留給它的那一
 	};
 	const same = [shown, hidden.場地].every((v) => String(v) === String(before));
 	return {
-		ok: !!bar && bar.上 >= 0 && bar.上 <= 8 && bar.離左邊 >= 0 && bar.離左邊 <= 8 && same && apart && hidden.工具列.length === 1 && /^全隊套用：這一拍跟第 \d+ 張站位一樣$/.test(hidden.工具列[0]),
+		ok: !!bar && bar.上 >= 0 && bar.上 <= 8 && bar.離左邊 >= 0 && bar.離左邊 <= 8 && same && apart && hidden.工具列.length === 1 && /^全隊套用：跟第 \d+ 張一樣$/.test(hidden.工具列[0]),
 		value: { 之前: before, 工具列出現: { 場地: shown, 工具列: bar }, 提示: toast, 收起: hidden }
 	};
 });
@@ -3728,7 +3728,7 @@ await check('1440×900 拖選到的人：工具列收起來，左上角的位置
 	return { ok: shown && !b && t.下 <= f.上, value: r };
 });
 
-await check('1024×768 選人工具列的「這一拍跟第 [_] 張站位一樣」：數字框和字排一行、工具列不換行、整條在場地裡', async () => {
+await check('1024×768 選人工具列的「跟第 [_] 張一樣」：數字框和字排一行、工具列不換行、整條在場地裡', async () => {
 	await setViewport(1024, 768);
 	await openPracticeFlow();
 	const d = await rectOf('.field-host [data-member-id="m1"]');
@@ -3765,6 +3765,23 @@ await check('1440×900 選人工具列：沒選人、選 1 人、選 3 人時數
 	await press('Escape');
 	const ok = !!none && !!one && !!three && none.框 === one.框 && one.框 === three.框 && one.鏡像 === three.鏡像 && one.套用框線 >= 1;
 	return { ok, value: { 沒選人: none, 選1人: one, 選3人: three } };
+});
+
+await check('1024×768 選 3 人時最長的選人工具列：四項排一行、整條在場地裡（U37 多了「套用」、U78 靠左）', async () => {
+	await setViewport(1024, 768);
+	await openPracticeFlow();
+	for (const [id, modifiers] of [['m1', 0], ['m2', 8], ['m3', 8]]) {
+		const d = await rectOf(`.field-host [data-member-id="${id}"]`);
+		await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: d.x, y: d.y, button: 'left', buttons: 1, clickCount: 1, modifiers });
+		await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: d.x, y: d.y, button: 'left', buttons: 0, clickCount: 1, modifiers });
+		await sleep(150);
+	}
+	const r = await js(`const b = document.querySelector('.field-host [role="toolbar"]'); if (!b) return null;
+		const br = b.getBoundingClientRect(), s = document.querySelector('.field-host .stage').getBoundingClientRect();
+		return { 項數: b.children.length, 高: Math.round(br.height), 左: Math.round(br.left), 右: Math.round(br.right), 場地右: Math.round(s.right),
+			寬: [...b.children].map((e) => Math.round(e.getBoundingClientRect().width)) };`);
+	await press('Escape');
+	return { ok: !!r && r.項數 === 4 && r.高 === 36 && r.右 <= r.場地右 + 1, value: r };
 });
 
 await check('1024×768（觸控）選人工具列：按鈕至少 40px 高（ADR 0005）、整條在場地裡；按「鏡像」後的提示不蓋住工具列', async () => {

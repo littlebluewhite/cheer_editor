@@ -1576,7 +1576,7 @@
 	"session_screen_short": "画面の高さが足りません",
 	"session_mirror": "ミラー",
 	"session_mirror_title": "演技フロアの左右の中心線を軸に左右を入れ替えます（正面から見た向き）。前後は変わらず、中心線上の選手は動きません",
-	"session_same_as": "この拍を [_] 番目のフォーメーションと同じにする",
+	"session_same_as": "[_] 番目のフォーメーションと同じ",
 	"session_same_as_title": "選んだ選手をそのフォーメーションでの位置に移します。この拍にフォーメーションがなければ先に追加します。誰も選んでいなければチーム全員です",
 	"session_same_as_apply": "適用",
 	"session_same_as_apply_team": "チーム全員に適用",

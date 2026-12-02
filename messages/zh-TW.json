@@ -1576,7 +1576,7 @@
 	"session_screen_short": "畫面太矮",
 	"session_mirror": "鏡像",
 	"session_mirror_title": "以場地左右中線為軸，左右對調（照正面看的方向），前後不變；站在中線上的人不動",
-	"session_same_as": "這一拍跟第 [_] 張站位一樣",
+	"session_same_as": "跟第 [_] 張一樣",
 	"session_same_as_title": "選到的人改到那一張站位裡的位置；這一拍沒有站位就先插一張；沒選人就是全隊",
 	"session_same_as_apply": "套用",
 	"session_same_as_apply_team": "全隊套用",

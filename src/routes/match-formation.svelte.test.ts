@@ -42,7 +42,7 @@ describe('跟第 [_] 張一樣', () => {
 		await fireEvent.input(within(toolbar()).getByRole('spinbutton', { name: '跟第幾張站位一樣' }), {
 			target: { value: '3' }
 		});
-		await fireEvent.click(within(toolbar()).getByRole('button', { name: '套用：這一拍跟第 3 張站位一樣' }));
+		await fireEvent.click(within(toolbar()).getByRole('button', { name: '套用：跟第 3 張一樣' }));
 		const after = page.session.flow!;
 		expect(after.formations[1].pos.m1).toEqual(before.formations[2].pos.m1);
 		expect(after.formations[1].pos.m3).toEqual(before.formations[2].pos.m3);
@@ -57,7 +57,7 @@ describe('跟第 [_] 張一樣', () => {
 		render(Page, page.props);
 		page.editor.playback.seek(8); // 站位 3
 		await click('m1');
-		expect(within(toolbar()).getByRole('button', { name: '套用：這一拍跟第 2 張站位一樣' })).toBeTruthy();
+		expect(within(toolbar()).getByRole('button', { name: '套用：跟第 2 張一樣' })).toBeTruthy();
 		expect(screen.queryByRole('button', { name: '跟上一張一樣' })).toBeNull();
 	});
 
@@ -78,17 +78,17 @@ describe('跟第 [_] 張一樣', () => {
 		await fireEvent.input(within(toolbar()).getByRole('spinbutton', { name: '跟第幾張站位一樣' }), {
 			target: { value: '3' }
 		});
-		expect(within(toolbar()).getByRole('button', { name: '套用：這一拍跟第 3 張站位一樣' })).toBeTruthy();
+		expect(within(toolbar()).getByRole('button', { name: '套用：跟第 3 張一樣' })).toBeTruthy();
 
 		page.editor.playback.seek(8); // 站位 3
 		await tick();
-		expect(within(toolbar()).getByRole('button', { name: '套用：這一拍跟第 2 張站位一樣' })).toBeTruthy();
+		expect(within(toolbar()).getByRole('button', { name: '套用：跟第 2 張一樣' })).toBeTruthy();
 
 		await fireEvent.input(within(toolbar()).getByRole('spinbutton', { name: '跟第幾張站位一樣' }), {
 			target: { value: '3' }
 		});
 		await click('m3', true);
-		expect(within(toolbar()).getByRole('button', { name: '套用：這一拍跟第 2 張站位一樣' })).toBeTruthy();
+		expect(within(toolbar()).getByRole('button', { name: '套用：跟第 2 張一樣' })).toBeTruthy();
 	});
 
 	it('沒選人時工具列上就有「全隊跟第 [_] 張一樣」，不用右鍵也找得到（N11）', async () => {
@@ -98,10 +98,10 @@ describe('跟第 [_] 張一樣', () => {
 		page.editor.playback.seek(4);
 		const bar = within(toolbar());
 		expect(bar.getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent?.trim())).toEqual([
-			'全隊套用：這一拍跟第 1 張站位一樣'
+			'全隊套用：跟第 1 張一樣'
 		]);
 		await fireEvent.input(bar.getByRole('spinbutton', { name: '跟第幾張站位一樣' }), { target: { value: '3' } });
-		await fireEvent.click(bar.getByRole('button', { name: '全隊套用：這一拍跟第 3 張站位一樣' }));
+		await fireEvent.click(bar.getByRole('button', { name: '全隊套用：跟第 3 張一樣' }));
 		expect(page.session.flow!.formations[1].pos).toEqual(before.formations[2].pos);
 	});
 
@@ -116,7 +116,7 @@ describe('跟第 [_] 張一樣', () => {
 		await fireEvent.input(within(menu).getByRole('spinbutton', { name: '跟第幾張站位一樣' }), {
 			target: { value: '3' }
 		});
-		await fireEvent.click(within(menu).getByRole('menuitem', { name: '全隊套用：這一拍跟第 3 張站位一樣' }));
+		await fireEvent.click(within(menu).getByRole('menuitem', { name: '全隊套用：跟第 3 張一樣' }));
 		expect(page.session.flow!.formations[1].pos).toEqual(before.formations[2].pos);
 		expect(screen.queryByRole('menu')).toBeNull();
 	});
@@ -130,27 +130,27 @@ describe('跟第 [_] 張一樣', () => {
 		await fireEvent.input(within(toolbar()).getByRole('spinbutton', { name: '跟第幾張站位一樣' }), {
 			target: { value: '9' }
 		});
-		await fireEvent.click(within(toolbar()).getByRole('button', { name: '套用：這一拍跟第 9 張站位一樣' }));
+		await fireEvent.click(within(toolbar()).getByRole('button', { name: '套用：跟第 9 張一樣' }));
 		expect(page.session.flow).toBe(before);
 		expect(screen.getByRole('status').textContent).toBe('只有 3 張站位，打 1–3');
 	});
 
-	it('寫成看得懂的一句「這一拍跟第 [_] 張站位一樣」，後面一顆「套用」鈕；沒選人時鈕寫「全隊套用」，數字框不換位置（U37）', async () => {
+	it('寫成看得懂的一句「跟第 [_] 張一樣」，後面一顆「套用」鈕；沒選人時鈕寫「全隊套用」，數字框不換位置（U37）', async () => {
 		const page = editorPage(threeFormations());
 		render(Page, page.props);
 		page.editor.playback.seek(8);
 		await tick();
 		const nth = () => toolbar().querySelector('.nth')!;
 		const words = () => nth().textContent!.replace(/\s+/g, '');
-		expect(words()).toBe('這一拍跟第張站位一樣全隊套用');
-		const team = within(toolbar()).getByRole('button', { name: '全隊套用：這一拍跟第 2 張站位一樣' });
+		expect(words()).toBe('跟第張一樣全隊套用');
+		const team = within(toolbar()).getByRole('button', { name: '全隊套用：跟第 2 張一樣' });
 		expect(team.textContent!.trim()).toBe('全隊套用');
 		// 「全隊」寫在鈕上（數字框後面），沒選人、選了人時，框前面的字一樣
 		const before = nth().querySelector('input')!.previousSibling?.textContent;
 		await click('m1');
-		expect(words()).toBe('這一拍跟第張站位一樣套用');
+		expect(words()).toBe('跟第張一樣套用');
 		expect(nth().querySelector('input')!.previousSibling?.textContent).toBe(before);
-		expect(within(toolbar()).getByRole('button', { name: '套用：這一拍跟第 2 張站位一樣' }).textContent!.trim()).toBe('套用');
+		expect(within(toolbar()).getByRole('button', { name: '套用：跟第 2 張一樣' }).textContent!.trim()).toBe('套用');
 	});
 
 	it('離前一張太近、套用下去全隊會走太快：先在場上問，列出誰；取消不改，「照樣放」才放（U37）', async () => {
@@ -161,7 +161,7 @@ describe('跟第 [_] 張一樣', () => {
 		await tick();
 		const bar = within(toolbar());
 		await fireEvent.input(bar.getByRole('spinbutton', { name: '跟第幾張站位一樣' }), { target: { value: '2' } });
-		await fireEvent.click(bar.getByRole('button', { name: '全隊套用：這一拍跟第 2 張站位一樣' }));
+		await fireEvent.click(bar.getByRole('button', { name: '全隊套用：跟第 2 張一樣' }));
 		expect(page.session.flow).toBe(before);
 		const ask = within(screen.getByRole('alertdialog'));
 		expect(ask.getByText('這一拍離前後的站位太近，這些人會走太快：')).toBeTruthy();
@@ -170,14 +170,14 @@ describe('跟第 [_] 張一樣', () => {
 		await fireEvent.click(ask.getByRole('button', { name: '取消' }));
 		expect(page.session.flow).toBe(before);
 
-		await fireEvent.click(bar.getByRole('button', { name: '全隊套用：這一拍跟第 2 張站位一樣' }));
+		await fireEvent.click(bar.getByRole('button', { name: '全隊套用：跟第 2 張一樣' }));
 		await fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '照樣放' }));
 		const after = page.session.flow!;
 		expect(after.formations).toHaveLength(4);
 		expect(after.formations[3].pos).toEqual(before.formations[1].pos);
 	});
 
-	it('還沒有隊員：工具列和右鍵選單都沒有「跟第 [_] 張站位一樣」（U37）', async () => {
+	it('還沒有隊員：工具列和右鍵選單都沒有「跟第 [_] 張一樣」（U37）', async () => {
 		let flow = libSample();
 		for (const mem of flow.members) flow = flowOf(deleteMember(flow, mem.id, { confirmed: true }));
 		render(Page, editorPage(flow).props);

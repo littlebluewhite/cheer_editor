@@ -110,6 +110,11 @@ describe('對齊', () => {
 		expect(cells(alignColumn(vertical9, pos, 1))).toEqual({ a: [0, -0.25], b: [0, -0.25], c: [0, 0.25], d: [0, 0.25] });
 	});
 
+	it('沒疊在同一點、但只隔 1/4 格（圓點疊到）也算疊在一起：拉直時分開成隔半格（U77）', () => {
+		const pos: Pos = { a: [0, 0], b: [0.25 * C, 0.1], c: [0.5 * C, -0.1] };
+		expect(cells(alignRow(vertical9, pos, 1))).toEqual({ a: [-0.25, 0], b: [0.25, 0], c: [0.75, 0] });
+	});
+
 	it('排完會疊在一起時，選的順序不影響結果（U77）', () => {
 		const base: Pos = { a: [-1 * C, 0], b: [1 * C, 0], c: [0, 2 * C] };
 		const want = cells(alignColumn(vertical9, base, 1));

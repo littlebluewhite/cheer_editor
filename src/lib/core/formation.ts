@@ -109,7 +109,7 @@ export function moveGroup(flow: Flow, sec: number, moves: Record<string, Positio
 }
 
 /**
- * 跟 moveGroup 一樣，但改完會有人走太快（原本不會）時先問（選人工具列的「這一拍跟第 N 張站位一樣」，U37）：
+ * 跟 moveGroup 一樣，但改完會有人走太快（原本不會）時先問（選人工具列的「跟第 N 張一樣」，U37）：
  * 這一拍離前一張或後一張站位太近，來不及走過去。看走到這一拍那張、從這一拍那張走到下一張的走位，
  * 列出誰、多快、至少要幾拍；確定（confirmed）才放。本來就走太快的人不算。
  */

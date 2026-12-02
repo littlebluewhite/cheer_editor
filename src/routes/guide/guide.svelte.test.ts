@@ -360,7 +360,7 @@ describe('第 5 批：說明跟現在的畫面一樣（#232）', () => {
 		render(Guide);
 		const text = document.body.textContent!;
 		for (const words of [
-			'看的版面', '裁短', '「復原」', '選人工具列', '鏡像', '排成一橫排', '排成一直排', '平均分開', '這一拍跟第 [_] 張站位一樣',
+			'看的版面', '裁短', '「復原」', '選人工具列', '鏡像', '排成一橫排', '排成一直排', '平均分開', '跟第 [_] 張一樣',
 			'⌘C', '⌘V', '只改這張', '撞位 N・走太快 N・很喘 N', '格的號碼', '✋', '「⋯」裡的「回開頭」', '「‹」「›」', '拿掉音樂', '右鍵'
 		]) {
 			expect(text, words).toContain(words);
@@ -382,16 +382,16 @@ describe('第 5 批：說明跟現在的畫面一樣（#232）', () => {
 		expect(row('裁短')).toContain('整個動作都在段外時才刪掉');
 	});
 
-	it('「這一拍跟第 [_] 張站位一樣」有一句說明（T15）', () => {
+	it('「跟第 [_] 張一樣」有一句說明（T15）', () => {
 		render(Guide);
 		const tools = document.getElementById('選人工具列')!.parentElement!.textContent!;
-		expect(tools).toContain('「這一拍跟第 [_] 張站位一樣」：把選到的人放回第幾張站位裡他們站的位置');
+		expect(tools).toContain('「跟第 [_] 張一樣」：把選到的人放回第幾張站位裡他們站的位置');
 	});
 
 	it('快捷鍵表列出全部快捷鍵：站位 ⌘C／⌘V、按住 H、Alt（Mac：Option）＋拖、右鍵；Alt 寫得讓 Mac 看得懂（T17）', () => {
 		render(Guide);
 		const keys = document.getElementById('keys')!.textContent!;
-		for (const words of ['⌘C', '⌘V', '選了站位小圖', '按住 H', 'Alt（Mac：Option）＋拖場上的人', 'Alt（Mac：Option）＋點八拍尺', '右鍵', '「這一拍跟第 [_] 張站位一樣」的框裡']) {
+		for (const words of ['⌘C', '⌘V', '選了站位小圖', '按住 H', 'Alt（Mac：Option）＋拖場上的人', 'Alt（Mac：Option）＋點八拍尺', '右鍵', '「跟第 [_] 張一樣」的框裡']) {
 			expect(keys, words).toContain(words);
 		}
 		const text = document.body.textContent!;

@@ -1576,7 +1576,7 @@
 	"session_screen_short": "Screen too short",
 	"session_mirror": "Mirror",
 	"session_mirror_title": "Swap left and right across the center line of the performance surface (as seen from the front); front to back stays the same, and anyone on the center line stays put",
-	"session_same_as": "Match formation [_] on this beat",
+	"session_same_as": "Match formation [_]",
 	"session_same_as_title": "Moves the selected athletes to their spots in that formation; adds a formation on this beat if there is none; with nobody selected, the whole team",
 	"session_same_as_apply": "Apply",
 	"session_same_as_apply_team": "Apply to whole team",
