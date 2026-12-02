@@ -1098,6 +1098,8 @@
 	"timeline_rule_counts": "衝突 {clash}・速すぎ {fast}・きつい {tiring}",
 	"timeline_rule_list": "衝突、速すぎ、きつい",
 	"timeline_formations": "フォーメーション",
+	"timeline_film_hint": "クリックで再生ヘッドをここへ移動、ダブルクリックでここにフォーメーションを追加（拍単位にスナップ、Alt を押しながらで半拍）",
+	"timeline_film_hint_view": "クリックで再生ヘッドをここへ移動",
 	"timeline_formation_named": "フォーメーション {n} {name}",
 	"timeline_formation_delete_hint": "フォーメーション {n}：選択して Delete キーで削除",
 	"timeline_formation_named_delete_hint": "フォーメーション {n} {name}：選択して Delete キーで削除",

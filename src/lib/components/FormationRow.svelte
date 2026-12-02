@@ -7,18 +7,18 @@
 	// 站位縮圖列：每張站位一個小站位圖，放在它的站位時間上。
 	// 流程和選取從 session 拿。點縮圖＝選這張並跳到那一拍；✕＝刪掉（開頭那張沒有 ✕；滑鼠移上去、選到時才出現）。
 	// 跟下一張靠太近的縮圖變窄，不蓋到下一張；窄到畫不清楚的只畫號碼小標籤（沒有 ✕，選到後按 Delete 刪）；
-	// 還是疊到的幾張，上下分層錯開排（變矮），每張都點得到。
-	// 拖縮圖＝挪站位：吸到最近一格，縮圖上寫新的站位時間；拖過前後一張（或流程頭尾）就停在最遠能放的那一格，
+	// 還是疊到的幾張，上下分層錯開排（變矮），每張都點得到。選到的那張照原本的大小畫完整（有 ✕），浮在別張上面（U35）。
+	// 拖縮圖＝挪站位：吸到最近的整拍（按著 Alt 半拍；口號段 0.1 秒，跟點八拍尺一樣，B30），縮圖上寫新的站位時間；拖過前後一張（或流程頭尾）就停在最遠能放的那一格，
 	// 放開才送到 session 的 ask，提示「已靠到邊界」。開頭那張拖不動。
 	// 刪掉（session.removeFormation，提示旁邊有「復原」）、挪好都算一步；挪好了選著這張，播放頭跳到新的站位時間（session.formationMoved）。
-	// 空白處雙擊＝在最近的那一拍插一張站位（位置自動帶入，跟拖人插的一樣），選著它，播放頭跳過去。
+	// 空白處雙擊＝在最近的那一拍（整拍，按著 Alt 半拍）插一張站位（位置自動帶入，跟拖人插的一樣），選著它，播放頭跳過去。
 	import {
 		farthestLegal,
 		fieldGeometry,
 		formationAt,
 		formationTimes,
 		moveFormation,
-		nearestPosition,
+		snapToBeat,
 		timeWhy,
 		toSeconds,
 		totalSeconds,
@@ -53,7 +53,8 @@
 	const DRAG_PX = 10;
 	const g = $derived(fieldGeometry(flow.field));
 	const items = $derived(formationTimes(flow));
-	const width = $derived(Math.max(0, ...items.map((i) => i.sec)) * pxPerSec + THUMB_W);
+	/** 到最後一張縮圖的右緣，至少到流程結尾（整條空白處都點得到、雙擊得到）。 */
+	const width = $derived(Math.max(Math.max(0, ...items.map((i) => i.sec)) * pxPerSec + THUMB_W, totalSeconds(flow) * pxPerSec));
 	/** 每張縮圖的寬：跟下一張站位靠太近時變窄，不蓋到下一張；比 MIN_THUMB_W 窄就變成號碼小標籤（不窄過 TAG_W）。 */
 	const widths = $derived(
 		items.map(({ sec }, i) => {
@@ -122,7 +123,7 @@
 			(m) => {
 				if (drag && (drag.to || Math.abs(m.clientX - x) > DRAG_PX)) {
 					const legal = (p: TimePosition) => moveFormation(flow, id, p).kind === 'ok';
-					Object.assign(drag, farthestLegal(flow, sec, sec + (m.clientX - x) / pxPerSec, legal));
+					Object.assign(drag, farthestLegal(flow, sec, snapToBeat(flow, sec + (m.clientX - x) / pxPerSec, m.altKey), legal));
 				}
 			},
 			() => {
@@ -153,7 +154,7 @@
 		if ((e.target as Element).closest('.th, .lab')) return;
 		const raw = (e.clientX - trk.getBoundingClientRect().left) / pxPerSec;
 		if (raw < 0 || raw >= totalSeconds(flow)) return;
-		const sec = toSeconds(flow, nearestPosition(flow, raw));
+		const sec = snapToBeat(flow, raw, e.altKey);
 		session.ask.send({ name: 'insertFormation', args: [sec] }, {
 			done: () => {
 				session.moved({ inserted: true, sec, carried: 0 });
@@ -162,27 +163,46 @@
 		});
 	}
 
+	/** 按下去的地方是空白處：放開後的 click 才算點空白處（拖縮圖拖過頭、放在空白處時，瀏覽器把 click 送給這一列）。 */
+	let downOnBlank = false;
+
+	/** 點站位列的空白處：播放頭跳到最近的那一拍（跟雙擊插站位同一拍，U09）。 */
+	function seekAt(e: MouseEvent) {
+		if (!downOnBlank || (e.target as Element).closest('.th') || totalSeconds(flow) === 0) return;
+		playback.seek(snapToBeat(flow, (e.clientX - trk.getBoundingClientRect().left) / pxPerSec, e.altKey));
+	}
 </script>
 
-<!-- 雙擊插站位是滑鼠捷徑；鍵盤照樣是播放頭移過去再拖人（方向鍵）插站位。 -->
+<!-- 雙擊插站位是滑鼠捷徑；鍵盤照樣是播放頭移過去再拖人（方向鍵）插站位。點空白處移播放頭也是（鍵盤用方向鍵移）。 -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="row film" ondblclick={insertAt}>
 	<div class="lab">{m.timeline_formations()}</div>
-	<div class="trk" bind:this={trk} style:width={`${width}px`}>
+	<!-- svelte-ignore a11y_click_events_have_key_events -->
+	<div
+		class="trk"
+		bind:this={trk}
+		style:width={`${width}px`}
+		title={session.editable ? m.timeline_film_hint() : m.timeline_film_hint_view()}
+		onpointerdown={(e) => (downOnBlank = !(e.target as Element).closest('.th'))}
+		onclick={seekAt}
+	>
 		{#each items as { formation, sec, deletable }, i (formation.id)}
 			{@const to = drag?.id === formation.id ? drag.to : null}
-			{@const tag = !to && widths[i] < MIN_THUMB_W}
+			<!-- 拖著的、選到的那張畫完整（原本的寬和高、小站位圖、✕），浮在別張上面（U35） -->
+			{@const full = !!to || selectedId === formation.id}
+			{@const tag = !full && widths[i] < MIN_THUMB_W}
 			<div
 				class="th"
 				class:tag
 				class:on={selectedId === formation.id}
 				class:movable={deletable}
 				class:dragging={!!to}
-				class:lower={!to && levels[i].level > 0}
+				class:lower={!full && levels[i].level > 0}
 				style:left={`${(to ? toSeconds(flow, to) : sec) * pxPerSec}px`}
-				style:width={`${to ? THUMB_W : widths[i]}px`}
-				style:top={`${to ? THUMB_TOP : box(i).top}px`}
-				style:height={`${to ? THUMB_H : box(i).height}px`}
+				style:width={`${full ? THUMB_W : widths[i]}px`}
+				style:top={`${full ? THUMB_TOP : box(i).top}px`}
+				style:height={`${full ? THUMB_H : box(i).height}px`}
+				title=""
 			>
 				<button
 					type="button"

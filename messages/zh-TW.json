@@ -1098,6 +1098,8 @@
 	"timeline_rule_counts": "撞位 {clash}・走太快 {fast}・很喘 {tiring}",
 	"timeline_rule_list": "撞位、走太快、很喘",
 	"timeline_formations": "站位",
+	"timeline_film_hint": "點一下移播放頭；雙擊在這裡加站位（吸到整拍，按著 Alt 半拍）",
+	"timeline_film_hint_view": "點一下移播放頭",
 	"timeline_formation_named": "站位 {n} {name}",
 	"timeline_formation_delete_hint": "站位 {n}：選到後按 Delete 刪掉",
 	"timeline_formation_named_delete_hint": "站位 {n} {name}：選到後按 Delete 刪掉",

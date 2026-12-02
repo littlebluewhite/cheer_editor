@@ -71,6 +71,43 @@ describe('播放頭', () => {
 	});
 });
 
+describe('點站位列、泳道的空白處移播放頭（U09）', () => {
+	const where = () => screen.getByLabelText('目前位置').textContent;
+	/** 在 el 上按下去、放開、點一下（瀏覽器的順序）。 */
+	const tapAt = async (el: Element, clientX: number) => {
+		await fireEvent.pointerDown(el, { clientX, button: 0 });
+		await fireEvent.pointerUp(el, { clientX, button: 0 });
+		await fireEvent.click(el, { clientX });
+	};
+
+	it('點站位列的空白處：播放頭跳到最近的整拍；滑過時提示點一下移播放頭、雙擊在這裡加站位', async () => {
+		setup();
+		const film = document.querySelector<HTMLElement>('.film .trk')!;
+		// 6.55 秒：最近的整拍是 3-1（6.4 秒）
+		await tapAt(film, 6.55 * 16);
+		expect(where()).toBe('音樂 1 3-1');
+		expect(film.title).toContain('在這裡加站位');
+	});
+
+	it('點泳道的空白處：播放頭跳到最近的整拍', async () => {
+		setup();
+		const lane = document.querySelector<HTMLElement>('[data-lane="m2"] .trk')!;
+		await tapAt(lane, 8.1 * 16);
+		expect(where()).toBe('音樂 1 3-5');
+	});
+
+	it('拖色條放開後瀏覽器送給泳道的 click 不算點空白處：播放頭不動', async () => {
+		setup();
+		const before = where();
+		const lane = document.querySelector<HTMLElement>('[data-lane="m2"] .trk')!;
+		await fireEvent.pointerDown(bar('x2'), { clientX: 200, button: 0 });
+		await fireEvent.pointerMove(window, { clientX: 260 });
+		await fireEvent.pointerUp(window, { clientX: 260 });
+		await fireEvent.click(lane, { clientX: 260 });
+		expect(where()).toBe(before);
+	});
+});
+
 describe('點色條、跳到動作開始（#170）', () => {
 	const where = () => screen.getByLabelText('目前位置').textContent;
 
@@ -131,6 +168,31 @@ describe('站位列雙擊插站位（#171）', () => {
 		expect(session.flow!.formations).toHaveLength(3);
 		await fireEvent.keyDown(window, { key: 'z', metaKey: true });
 		expect(session.flow!.formations).toHaveLength(2);
+	});
+
+	it('雙擊在 3-1 和 3-1& 中間偏 3-1 那邊：插在整拍 3-1，不停在半拍；按著 Alt 才停在半拍 3-1&（B30）', async () => {
+		const { session } = withWalk();
+		// 6.55 秒：最近的半拍是 3-1&（6.6 秒），最近的整拍是 3-1（6.4 秒）
+		await fireEvent.dblClick(track(), { clientX: 6.55 * 16 });
+		expect(session.flow!.formations[1]).toMatchObject({ segmentId: 's1', at: 32 });
+		await fireEvent.dblClick(track(), { clientX: 4.15 * 16, altKey: true });
+		expect(session.flow!.formations[1]).toMatchObject({ segmentId: 's1', at: 21 });
+	});
+
+	it('拖站位小圖：放開時停在最近的整拍，不停在半拍；按著 Alt 才停在半拍（B30）', async () => {
+		const { session } = withWalk();
+		const thumb = screen.getByRole('button', { name: '站位 2' });
+		const drag = async (dx: number, altKey = false) => {
+			await fireEvent.pointerDown(thumb, { clientX: 300, button: 0 });
+			await fireEvent.pointerMove(window, { clientX: 300 + dx, altKey });
+			await fireEvent.pointerUp(window, { clientX: 300 + dx, altKey });
+		};
+		// 站位 2 在 3-5（8 秒）：往右 0.65 秒，最近的半拍是 3-6&（8.6 秒），最近的整拍是 3-7（8.8 秒）
+		await drag(0.65 * 16);
+		expect(session.flow!.formations[1]).toMatchObject({ segmentId: 's1', at: 44 });
+		// 從 3-7 往左 0.65 秒到 8.15 秒，按著 Alt：停在最近的半拍 3-5&（8.2 秒），不是最近的整拍 3-5（8 秒）
+		await drag(-0.65 * 16, true);
+		expect(session.flow!.formations[1]).toMatchObject({ segmentId: 's1', at: 41 });
 	});
 
 	it('雙擊縮圖不會多插一張', async () => {

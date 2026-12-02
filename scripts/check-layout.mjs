@@ -5145,6 +5145,222 @@ await check('八拍表的小站位圖：有人站在最後一排、最左一條�
 	return { ok: Object.values(value).every((v) => Array.isArray(v) && v.length === 0), value };
 });
 
+// ---------- 時間軸和播放頭（#428）：LAYOUT_ONLY='#428' 只跑這幾條 ----------
+
+/** 範例流程拉長到 40 個八拍（128 秒）：1440 寬自動放滿時維持 ×1（1 秒 16 px）。more 再改 flow（core 是流程核心）。 */
+const openLongFlow = (more = '') => openPracticeFlow(`flow = core.updateSegment(flow, 's1', { eights: 40, lastBeats: 8 }).flow; ${more}`);
+const where = () => js(`return document.querySelector('[aria-label="目前位置"]').textContent`);
+/** 播放頭在時間軸上的哪裡（離時間軸內容左緣幾 px，不管捲到哪）。 */
+const playheadPx = () => js(`return parseFloat(document.querySelector('[data-playhead-line]').style.left) - 148`);
+
+await check('#428 1440×900 右邊欄在「隊員」分頁：把場地和右邊欄的分界往左拖 200 px，右邊欄跟著變寬（B13）', async () => {
+	await setViewport(1440, 900);
+	await openBigFlow();
+	await js(`document.getElementById('tab-members').click(); window.__drags = [];
+		document.addEventListener('dragstart', (e) => window.__drags.push(e.target.outerHTML?.slice(0, 60) ?? String(e.target)), true);`);
+	await sleep(300);
+	const split = await rectOf('.col-split');
+	const before = await js(`return Math.round(document.querySelector('aside.inspector').getBoundingClientRect().width)`);
+	// 讓 Chrome 真的起拖放（headless 沒有系統的拖放，不攔的話不會開始拖）
+	await send('Input.setInterceptDrags', { enabled: true });
+	// 按在一個號碼圈那一行的高度；第一步拖到右邊欄變寬後，原本按下去的地方剛好在號碼圈上（實測報告：拖二、三十 px 就停住）
+	const no = await js(`const r = [...document.querySelectorAll('.members .no[draggable="true"]')].map((n) => n.getBoundingClientRect())
+		.find((r) => r.top > 200 && r.bottom < innerHeight - 100);
+		return { y: r.top + r.height / 2, first: Math.round(r.left + r.width / 2 - ${split.x}) };`);
+	await mouse('mousePressed', split.x, no.y);
+	for (const dx of [no.first, ...Array.from({ length: 18 }, (_, i) => no.first + (i + 1) * 10)]) { await mouse('mouseMoved', split.x - dx, no.y); await sleep(30); }
+	await mouse('mouseReleased', split.x - no.first - 180, no.y, 0);
+	await send('Input.setInterceptDrags', { enabled: false });
+	await sleep(300);
+	const after = await js(`return Math.round(document.querySelector('aside.inspector').getBoundingClientRect().width)`);
+	const drags = await js(`return window.__drags`);
+	await js(`document.querySelector('.col-split').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
+	return { ok: after - before >= 180, value: { 拖之前: before, 拖之後: after, dragstart: drags } };
+});
+
+await check('#428 1440×900 播放頭線經過站位列的那一段：按住往右拖，播放頭跟著走（B35）', async () => {
+	await setViewport(1440, 900);
+	await openLongFlow();
+	const ruler = await rectOf('.timeline .ruler');
+	// 播放頭先停在 20 秒（附近沒有站位）
+	await click(ruler.left + 20 * 16, ruler.y);
+	const film = await rectOf('.timeline .row.film');
+	const x = (await rectOf('.timeline .ph-film')).x;
+	const hit = await js(`return document.elementFromPoint(${x}, ${film.y})?.outerHTML.slice(0, 60)`);
+	const before = await playheadPx();
+	await mouse('mousePressed', x, film.y);
+	for (let dx = 10; dx <= 80; dx += 10) { await mouse('mouseMoved', x + dx, film.y); await sleep(30); }
+	await mouse('mouseReleased', x + 80, film.y, 0);
+	await sleep(300);
+	const after = await playheadPx();
+	return { ok: Math.abs(after - before - 80) <= 7, value: { 按到: hit, 拖之前: before, 拖之後: after } };
+});
+
+await check('#428 1440×1000 時間軸縮到比畫面窄：捲不動，開頭不被藏起來；捲過播放頭時，播放頭線不畫在左邊名字欄底下（B43）', async () => {
+	await setViewport(1440, 1000);
+	await openLongFlow();
+	for (let i = 0; i < 10; i++) await js(`document.querySelector('.timeline button[aria-label="時間軸縮小"]')?.click()`);
+	await sleep(300);
+	const small = await js(`const t = document.querySelector('.timeline'); t.scrollLeft = 1000;
+		await new Promise((r) => setTimeout(r, 100));
+		const inner = t.querySelector('.inner').getBoundingClientRect();
+		const wide = [...t.querySelectorAll('*')].filter((el) => el.getBoundingClientRect().right > t.getBoundingClientRect().right + 1).map((el) => el.outerHTML.slice(0, 50)).slice(0, 5);
+		const v = { 倍數: t.querySelector('.zoom-val').textContent, 捲了: t.scrollLeft, 內容寬: t.scrollWidth, 看得到的寬: t.clientWidth, inner寬: Math.round(inner.width), 超出右邊: wide };
+		t.scrollLeft = 0;
+		return v;`);
+	// 放大、播放頭回到開頭、捲 40 px：播放頭線在名字欄那裡（x ≈ 108），名字欄下面空白的地方不能看到它
+	for (let i = 0; i < 6; i++) await js(`document.querySelector('.timeline button[aria-label="時間軸放大"]')?.click()`);
+	await sleep(300);
+	await js(`document.querySelector('.timeline-host').focus()`);
+	await press('Home');
+	const big = await js(`const t = document.querySelector('.timeline'); t.scrollLeft = 40;
+		await new Promise((r) => setTimeout(r, 200));
+		const tl = t.getBoundingClientRect();
+		const lanes = [...t.querySelectorAll('[data-lane]')];
+		const y = lanes.at(-1).getBoundingClientRect().bottom + 10;
+		const ph = document.querySelector('[data-playhead-line]').getBoundingClientRect();
+		const x = ph.left + ph.width / 2;
+		const hit = y < tl.bottom ? document.elementFromPoint(x, y) : null;
+		const v = { 捲了: t.scrollLeft, 播放頭線x: Math.round(x - tl.left), 量的高度: Math.round(y - tl.top), 時間軸高: Math.round(tl.height), 點到: hit?.outerHTML.slice(0, 50) ?? null };
+		t.scrollLeft = 0;
+		return v;`);
+	const ok = small.捲了 === 0 && small.內容寬 <= small.看得到的寬 && big.捲了 === 40 && big.點到 !== null && !big.點到.includes('data-playhead-line');
+	return { ok, value: { 縮小: small, 放大後捲一點: big } };
+});
+
+await check('#428 1440×900 放大後按住播放頭拖到時間軸右邊緣不動：時間軸自己往右捲，播放頭跟著走（U76）', async () => {
+	await setViewport(1440, 900);
+	await openLongFlow();
+	const tl = await rectOf('.timeline');
+	const ruler = await rectOf('.timeline .ruler');
+	const view = await js(`return document.querySelector('.timeline').clientWidth - 148`);
+	await mouse('mousePressed', ruler.left + 100, ruler.y);
+	for (let x = ruler.left + 150; x < tl.right - 10; x += 100) { await mouse('mouseMoved', x, ruler.y); await sleep(30); }
+	await mouse('mouseMoved', tl.right - 10, ruler.y);
+	await sleep(1500);
+	await mouse('mouseReleased', tl.right - 10, ruler.y, 0);
+	await sleep(300);
+	const v = { 捲了: await js(`return document.querySelector('.timeline').scrollLeft`), 播放頭: await playheadPx(), 本來看得到的寬: view };
+	return { ok: v.捲了 > 50 && v.播放頭 > view + 50, value: v };
+});
+
+await check('#428 1440×900 按住色條拖到時間軸右邊緣不動：時間軸自己往右捲，放開時動作停在捲過去的地方（U76）', async () => {
+	await setViewport(1440, 900);
+	await openLongFlow();
+	const tl = await rectOf('.timeline');
+	const bar = await rectOf('[data-lane="m1"] [data-action-id="x1"]');
+	const view = await js(`return document.querySelector('.timeline').clientWidth - 148`);
+	await mouse('mousePressed', bar.x, bar.y);
+	for (let x = bar.x + 50; x < tl.right - 10; x += 100) { await mouse('mouseMoved', x, bar.y); await sleep(30); }
+	await mouse('mouseMoved', tl.right - 10, bar.y);
+	await sleep(1500);
+	await mouse('mouseReleased', tl.right - 10, bar.y, 0);
+	await sleep(300);
+	const v = await js(`const t = document.querySelector('.timeline');
+		return { 捲了: t.scrollLeft, 色條左緣: parseFloat(document.querySelector('[data-lane="m1"] [data-action-id="x1"]').style.left), 本來看得到的寬: ${view} };`);
+	return { ok: v.捲了 > 50 && v.色條左緣 > view, value: v };
+});
+
+await check('#428 1440×900 ×1.0 的 5 秒口號段：段名和後面的秒數都看得到，沒被「＋」蓋住（U71）', async () => {
+	await setViewport(1440, 900);
+	await openLongFlow(`flow = core.addSegment(flow, 'chant', null, 50).flow;`);
+	const r = await js(`const seg = document.querySelector('.timeline .seg.chant');
+		seg.scrollIntoView({ inline: 'center' });
+		await new Promise((r) => setTimeout(r, 200));
+		const s = seg.getBoundingClientRect(), name = seg.querySelector('b'), meta = seg.querySelector('.meta');
+		const m = meta.getBoundingClientRect(), n = name.getBoundingClientRect(), plus = seg.nextElementSibling.getBoundingClientRect();
+		const over = (a) => a.right > plus.left && a.left < plus.right && a.bottom > plus.top && a.top < plus.bottom;
+		const inSeg = (a) => a.left >= s.left - 0.5 && a.right <= s.right + 0.5 && a.top >= s.top - 0.5 && a.bottom <= s.bottom + 0.5;
+		return { 倍數: document.querySelector('.timeline .zoom-val').textContent, 段寬: Math.round(s.width), 段名: name.textContent, 秒數: meta.textContent,
+			段名完整: name.scrollWidth <= name.clientWidth + 0.5 && inSeg(n), 秒數完整: meta.scrollWidth <= meta.clientWidth + 0.5 && inSeg(m), 被加號蓋到: over(n) || over(m) };`);
+	return { ok: r.倍數 === '×1.0' && r.段名完整 && r.秒數完整 && !r.被加號蓋到, value: r };
+});
+
+await check('#428 1440×900 符合寬度時 2 拍的動作色條：播放頭停在它開頭，色條每一點都點得到它（不被播放頭蓋住；點把手也是選它），至少 16 px 寬，拖得動整條的地方至少 9 px（U14）', async () => {
+	await setViewport(1440, 900);
+	await openLongFlow(`flow = core.addAction(flow, { segmentId: 's1', category: 'jump', name: '跳', start: 64, length: 4, note: '',
+		members: [{ memberId: 'm1', role: null }] }).flow;`);
+	await js(`document.querySelector('.timeline button[aria-label="符合寬度"]').click()`);
+	await sleep(300);
+	const sel = '[data-lane="m1"] [data-action-id="x2"]';
+	await js(`document.querySelector('${sel}').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
+	await sleep(300);
+	const r = await js(`const bar = document.querySelector('${sel}'), b = bar.getBoundingClientRect();
+		const ph = document.querySelector('[data-playhead-line]').getBoundingClientRect();
+		const bad = [];
+		let body = 0;
+		for (let x = Math.ceil(b.left); x < b.right; x++) {
+			const hit = document.elementFromPoint(x, b.top + b.height / 2);
+			if (!hit || hit.closest('[data-action-id]') !== bar) bad.push(Math.round(x - b.left) + ':' + (hit?.outerHTML.slice(0, 30) ?? '沒東西'));
+			else if (!hit.closest('[data-resize]')) body++;
+		}
+		return { 倍數: document.querySelector('.timeline .zoom-val').textContent, 色條寬: Math.round(b.width), 播放頭離色條左緣: Math.round(ph.left - b.left), 點不到的地方: bad, 拖整條的地方: body };`);
+	return { ok: r.色條寬 >= 16 && r.點不到的地方.length === 0 && r.拖整條的地方 >= 9 && Math.abs(r.播放頭離色條左緣) <= 2, value: r };
+});
+
+await check('#428 1440×900 兩張站位只差半拍：點前一張（號碼小標籤），它浮到最上面、畫完整，✕ 點得到（U35）', async () => {
+	await setViewport(1440, 900);
+	await openLongFlow(`flow = core.insertFormation(flow, 8).flow; flow = core.insertFormation(flow, 8.2).flow;`);
+	await js(`document.querySelector('.timeline .row.film .pick[aria-label="站位 2"]').scrollIntoView({ inline: 'center' })`);
+	await sleep(200);
+	const p = await rectOf('.timeline .row.film .pick[aria-label="站位 2"]');
+	await click(p.x, p.y);
+	const r = await js(`const th = document.querySelector('.timeline .row.film .pick[aria-label="站位 2"]').closest('.th');
+		const t = th.getBoundingClientRect(), del = th.querySelector('.del');
+		const d = del?.getBoundingClientRect();
+		const top = (x, y) => document.elementFromPoint(x, y)?.closest('.th') === th;
+		return { 寬: Math.round(t.width), 有小圖: !!th.querySelector('svg'), 有叉: !!del,
+			叉點得到: !!d && document.elementFromPoint(d.left + d.width / 2, d.top + d.height / 2)?.closest('.del') === del,
+			右半邊在最上面: top(t.right - 12, t.top + t.height / 2) };`);
+	return { ok: r.寬 >= 80 && r.有小圖 && r.有叉 && r.叉點得到 && r.右半邊在最上面, value: r };
+});
+
+/** 時間軸裡整條看得到的泳道有幾條（不被上面黏著的段列、八拍尺、站位列蓋到，也不超出時間軸下緣）。 */
+const lanesSeen = () =>
+	js(`const t = document.querySelector('.timeline').getBoundingClientRect();
+		const film = document.querySelector('.timeline .film-pin').getBoundingClientRect();
+		return [...document.querySelectorAll('.timeline [data-lane]')].filter((l) => {
+			const r = l.getBoundingClientRect();
+			return r.top >= film.bottom - 1 && r.bottom <= t.bottom + 1;
+		}).length;`);
+
+await check('#428 1024×768 40 人（滑鼠、觸控）：時間軸預設、分界拉到最低時，都至少看得到 2 條泳道（U05）', async () => {
+	const value = {};
+	for (const touch of [false, true]) {
+		if (touch) await setTouchViewport(1024, 768);
+		else await setViewport(1024, 768);
+		await openBigFlow();
+		const name = touch ? '觸控' : '滑鼠';
+		value[name] = { 預設: await lanesSeen() };
+		await js(`const s = document.querySelector('[aria-label="場地和時間軸的分界"]');
+			for (let i = 0; i < 40; i++) s.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));`);
+		await sleep(300);
+		value[name].拉到最低 = await lanesSeen();
+		await js(`document.querySelector('[aria-label="場地和時間軸的分界"]').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
+		if (touch) await clearTouch();
+	}
+	return { ok: Object.values(value).every((v) => v.預設 >= 2 && v.拉到最低 >= 2), value };
+});
+
+await check('#428 1440×900 40 人的檢視模式：至少看得到 2 條泳道；選「我」是隊員40，泳道捲到他那一條（U05）', async () => {
+	await setViewport(1440, 900);
+	await openBigFlow();
+	await js(`[...document.querySelectorAll('.topbar .mode button')].find((b) => b.textContent.trim() === '檢視').click()`);
+	await sleep(300);
+	const seen = await lanesSeen();
+	await js(`const s = document.querySelector('.view-me select') ?? document.getElementById('me-pick');
+		s.value = 'm40'; s.dispatchEvent(new Event('change', { bubbles: true }));`);
+	await sleep(500);
+	const me = await js(`const t = document.querySelector('.timeline').getBoundingClientRect();
+		const film = document.querySelector('.timeline .film-pin').getBoundingClientRect();
+		const r = document.querySelector('[data-lane="m40"]').getBoundingClientRect();
+		return { 上緣: Math.round(r.top), 站位列下緣: Math.round(film.bottom), 時間軸下緣: Math.round(t.bottom), 看得到: r.top >= film.bottom - 1 && r.bottom <= t.bottom + 1 };`);
+	await js(`const s = document.querySelector('.view-me select') ?? document.getElementById('me-pick');
+		s.value = ''; s.dispatchEvent(new Event('change', { bubbles: true }));`);
+	await js(`[...document.querySelectorAll('.topbar .mode button')].find((b) => b.textContent.trim() === '編輯').click()`);
+	return { ok: seen >= 2 && me.看得到, value: { 泳道: seen, 隊員40: me } };
+});
+
 if (pageErrors.length) {
 	console.log(`失敗  整個腳本跑完，頁面沒丟過例外`);
 	for (const e of pageErrors) console.log(`      在「${e.check}」時：${e.error.replaceAll('\n', '\n        ')}`);

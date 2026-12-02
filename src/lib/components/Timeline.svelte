@@ -878,7 +878,10 @@
 		border-radius: 6px;
 		padding: 0 24px 0 8px;
 		justify-content: flex-start;
-		gap: 8px;
+		/* 段名後面放不下秒數（很短的口號段）：秒數換到下一行，不被右邊留給「＋」的位置切掉（U71） */
+		flex-wrap: wrap;
+		align-content: center;
+		gap: 0 8px;
 		font-size: 12px;
 		line-height: 1;
 		color: #fff;

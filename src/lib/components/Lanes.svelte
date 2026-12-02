@@ -37,6 +37,7 @@
 		positionWhy,
 		resizeAction,
 		setWalks,
+		snapToBeat,
 		timeInputWhy,
 		toSeconds,
 		totalSeconds,
@@ -79,6 +80,8 @@
 
 	/** 移動不到這麼多 px 算點一下，不改動作。 */
 	const DRAG_PX = 3;
+	/** 色條比這窄（縮小時很短的動作）：撐到這麼寬、浮在播放頭上面，整條都點得到（點把手也是選它，拖把手才改長度，U14）。 */
+	const BAR_MIN_W = 16;
 	/** 觸控螢幕才有「多選」開關，提示才提它（docs/adr/0005-ipad-touch.md）。 */
 	const touchScreen = isTouchScreen();
 
@@ -290,6 +293,16 @@
 		);
 	}
 
+	/** 按下去的地方是泳道的空白處：放開後的 click 才算點空白處（拖色條、走位條放在空白處時，瀏覽器把 click 送給泳道）。 */
+	let downOnBlank = false;
+
+	/** 點泳道的空白處（灰條紋）：播放頭跳到最近的整拍（按著 Alt 半拍，U09）。 */
+	function seekAt(e: MouseEvent) {
+		const el = e.currentTarget as HTMLElement;
+		if (!downOnBlank || e.target !== el) return;
+		editor.playback.seek(snapToBeat(flow, (e.clientX - el.getBoundingClientRect().left) / pxPerSec, e.altKey));
+	}
+
 	function drop(id: string, mode: 'move' | 'resize', dx: number) {
 		const action = flow.actions.find((a) => a.id === id);
 		if (!action || Math.abs(dx) < DRAG_PX) return;
@@ -455,18 +468,22 @@
 			<span class="name" title={m.name}>{m.name}</span>
 			{#if idle.has(m.id)}<span class="idle-tag" title={msg.timeline_idle_hint()}>{msg.timeline_idle()}</span>{/if}
 		</button>
-		<div class="trk" style:width={`${width}px`}>
+		<!-- 點空白處移播放頭是滑鼠、手指的捷徑；鍵盤用方向鍵移播放頭 -->
+		<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+		<div class="trk" style:width={`${width}px`} onpointerdown={(e) => (downOnBlank = e.target === e.currentTarget)} onclick={seekAt}>
 			{#each placed as p (p.action.id)}
 				{@const member = p.action.members.find((x) => x.memberId === m.id)}
 				{#if member}
 					{@const d = drag?.id === p.action.id ? drag : null}
 					{@const mine = cues[m.id].mine[p.action.id] ?? []}
+					{@const narrow = p.width < BAR_MIN_W}
 					<button
 						type="button"
 						class="bar"
 						class:selected={p.action.id === selectedActionId}
 						data-action-id={p.action.id}
 						class:dragging={d !== null}
+						class:narrow
 						class:has-cues={mine.length > 0}
 						class:has-phases={phaseBars[p.action.id].length > 0}
 						class:tinted={!!p.action.color}
@@ -947,5 +964,11 @@
 			0 0 0 2px var(--ink, #16213a),
 			0 4px 10px rgba(22, 33, 58, 0.3);
 		z-index: 2;
+	}
+	/* 很短的色條：撐到 BAR_MIN_W，疊在播放頭（z 4）上面，跟走位條（z 5）一樣高（走位條畫在後面，貼下緣的那段還是走位條的）。
+	   要寫在選到、拖的規則後面，不然被它們的 z-index 蓋掉。 */
+	.bar.narrow {
+		min-width: 16px;
+		z-index: 5;
 	}
 </style>

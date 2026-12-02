@@ -1098,6 +1098,8 @@
 	"timeline_rule_counts": "Collisions {clash} · Too fast {fast} · Tiring {tiring}",
 	"timeline_rule_list": "Collisions, too fast, tiring",
 	"timeline_formations": "Formations",
+	"timeline_film_hint": "Click to move the playhead here; double-click to add a formation here (snaps to whole beats; hold Alt for half beats)",
+	"timeline_film_hint_view": "Click to move the playhead here",
 	"timeline_formation_named": "Formation {n} {name}",
 	"timeline_formation_delete_hint": "Formation {n}: select it and press Delete to delete it",
 	"timeline_formation_named_delete_hint": "Formation {n} {name}: select it and press Delete to delete it",

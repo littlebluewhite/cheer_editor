@@ -86,6 +86,15 @@ export class Divider {
 		);
 		el.addEventListener('pointerup', end, opts);
 		el.addEventListener('pointercancel', end, opts);
+		// 拖分界時版面跟著變：按下去的那一點換成別的東西（例：右邊欄變寬後是名單上拖得動的號碼圈），
+		// 瀏覽器會從它起拖放、送 pointercancel，分界就停住（B13）。拖分界時不起拖放。
+		window.addEventListener(
+			'dragstart',
+			(e) => {
+				if (this.#drag) e.preventDefault();
+			},
+			{ capture: true, signal: off.signal }
+		);
 		// 方向鍵自己用掉（preventDefault），頁面的方向鍵就不會去移播放頭
 		el.addEventListener(
 			'keydown',

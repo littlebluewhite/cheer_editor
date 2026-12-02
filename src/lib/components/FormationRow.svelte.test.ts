@@ -1,5 +1,5 @@
 import { addSegment, createFlow, insertFormation, type CommandResult, type Flow } from '#lib/core';
-import { render } from '@testing-library/svelte';
+import { fireEvent, render } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 import { testEditor } from '#lib/test-fakes.js';
 import TestSession from '#lib/TestSession.svelte';
@@ -54,5 +54,23 @@ describe('站位列的小圖', () => {
 		for (const r of rects) expect(r.height).toBeGreaterThanOrEqual(18);
 		expect(rects[0].height).toBe(64);
 		expect(rects[1].height).toBe(64);
+	});
+});
+
+describe('選到靠太近的那張（U35）', () => {
+	it('號碼小標籤被選到：浮起來畫完整（小站位圖、✕、原本的寬和高），沒選到的照舊', async () => {
+		let flow = ok(addSegment(ok(createFlow({ name: '測試', field: { strips: 9, layout: 'vertical' } })), 'music'));
+		// 20、20.2、20.4 秒：16 px／秒只差 3.2 px，前兩張是號碼小標籤，還分層排
+		for (const sec of [20, 20.2, 20.4]) flow = ok(insertFormation(flow, sec));
+		const { container } = render(TestSession, {
+			props: { editor: testEditor(flow).editor, component: FormationRow, props: { pxPerSec: 16 } }
+		});
+		const thumb = (n: number) => container.querySelector(`.pick[aria-label="站位 ${n}"]`)!.closest<HTMLElement>('.th')!;
+		expect(thumb(2).querySelector('svg')).toBeNull();
+		await fireEvent.click(thumb(2).querySelector('.pick')!);
+		expect(thumb(2).querySelector('svg')).not.toBeNull();
+		expect(thumb(2).querySelector('.del')).not.toBeNull();
+		expect([thumb(2).style.width, thumb(2).style.top, thumb(2).style.height]).toEqual(['80px', '6px', '64px']);
+		expect(thumb(3).querySelector('svg')).toBeNull();
 	});
 });
