@@ -55,9 +55,11 @@
 	interface Props {
 		/** 拍點格子的「指標位置 → 格子」；沒給用格子預設的（ADR 0002）。 */
 		cellAt?: ComponentProps<typeof CueGrid>['cellAt'];
+		/** 打開這一段的段設定（跨段被擋時的「到段設定加長這一段」，U41）；沒給就沒有那顆鈕。 */
+		onopensegment?: (segmentId: string) => void;
 	}
 
-	let { cellAt }: Props = $props();
+	let { cellAt, onopensegment }: Props = $props();
 
 	// 流程從 session 拿；表單上的草稿（選到的動作，或跟著選的人、播放頭的新動作）在編輯器 module。
 	const session = getEditorSession();
@@ -384,16 +386,26 @@
 
 <!-- 被擋的原因寫在教練剛改的那一格（或按的鈕）旁邊：不用捲去找。在看得到的範圍外、或在黏底的「新增動作」後面，就捲出來（N03）。 -->
 {#snippet errorAtSpot(at: Spot, wide = false)}
-	{#if ask.error && errorAt === at}<p class="error" class:wide id="{uid}-{at}-error" {@attach revealAlert(ask.failures)}>{ask.error}</p>{/if}
+	{#if ask.error && errorAt === at}<p class="error" class:wide id="{uid}-{at}-error" {@attach revealAlert(ask.failures)}>{ask.error}</p>{@render lengthen(wide)}{/if}
+{/snippet}
+
+<!-- 動作超過段尾被擋：原因下面多一顆鈕，打開這一段的段設定去加長（U41） -->
+{#snippet lengthen(wide = false)}
+	{@const code = ask.errorWhy?.code}
+	{#if onopensegment && segment && (code === 'actions_across' || code === 'actions_over_end')}
+		{@const id = segment.id}
+		<button type="button" class="lengthen" class:wide onclick={() => onopensegment(id)}>{msg.action_form_lengthen_segment()}</button>
+	{/if}
 {/snippet}
 
 <!-- 新動作表單裡按 Esc 不往上傳：編輯頁的 Esc 會取消選人，連帶清掉表單裡選好的人和任務角色。 -->
-<!-- 新動作的字還不在流程裡：⌘Z 交給瀏覽器退字（data-native-undo）。 -->
+<!-- 新動作的字還不在流程裡：⌘Z 交給瀏覽器退字（data-native-undo）。打了名字或備註還沒新增：標 data-unsent，換流程、關分頁前先問（#407）。 -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <section
 	class="action-form"
 	class:creating={!action}
 	data-native-undo={!action || undefined}
+	data-unsent={(!action && (draft.name.trim() !== '' || draft.note.trim() !== '')) || undefined}
 	style:--cat={actionColor(draft)}
 	bind:this={formEl}
 	tabindex="-1"
@@ -691,7 +703,7 @@
 	{/if}
 
 	<!-- 不是哪一格送的（例：刪除動作被擋）：寫在最下面。右邊欄很長時會在看得到的範圍下面，按了像沒反應：出現時捲過去。 -->
-	{#if ask.error && errorAt === null}<p class="error" {@attach revealAlert(ask.failures)}>{ask.error}</p>{/if}
+	{#if ask.error && errorAt === null}<p class="error" {@attach revealAlert(ask.failures)}>{ask.error}</p>{@render lengthen()}{/if}
 </section>
 {/if}
 

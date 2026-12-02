@@ -286,6 +286,7 @@ async fn the_same_thing_changed_by_two_tabs_sends_the_later_back_naming_who(db: 
     let reply = step(&mut b, "rename-2", 6, rename("區賽")).await;
 
     assert_rejected(&reply, json!("王教練"));
+    assert_eq!(reply["mine"], false, "{reply}");
     assert_eq!(reply["message"], "");
     assert_eq!(reply["why"], json!({ "code": "sameThing" }));
     assert_eq!(reply["step"], 7);
@@ -295,6 +296,24 @@ async fn the_same_thing_changed_by_two_tabs_sends_the_later_back_naming_who(db: 
     // 看過王教練那一步（第 7 步）再改：收
     let reply = step(&mut b, "rename-3", 7, rename("區賽")).await;
     assert_eq!(reply["kind"], "accepted", "{reply}");
+}
+
+/// 同一個帳號在另一個分頁先改了同一個地方：照使用者 id 比，退回帶 mine（畫面寫「你（另一個分頁）」，#436 U145）。
+#[sqlx::test]
+async fn the_same_thing_changed_in_my_other_tab_is_sent_back_as_mine(db: sqlx::PgPool) {
+    let s = Server::new(db).await;
+    let wang = s.user("wang@example.com", "王教練").await;
+    let lin = s.user("lin@example.com", "林教練").await;
+    let id = s.sample(&wang, &lin).await;
+    let mut a = s.join(&lin, &id, "tab-a").await;
+    let mut b = s.join(&lin, &id, "tab-b").await;
+
+    let first = step(&mut a, "rename-1", 6, rename("全國賽決賽")).await;
+    assert_eq!(first["kind"], "accepted");
+    let reply = step(&mut b, "rename-2", 6, rename("區賽")).await;
+
+    assert_rejected(&reply, json!("林教練"));
+    assert_eq!(reply["mine"], true, "{reply}");
 }
 
 #[sqlx::test]

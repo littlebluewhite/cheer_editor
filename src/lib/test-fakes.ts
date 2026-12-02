@@ -250,12 +250,13 @@ export function fakeTabs(): OpenTabChannel {
 export const fakeDecode = async () => ({ durationSec: 30, peaks: [] });
 
 /**
- * 假的沒送出的字：測試自己設 pending（欄位裡打了字還沒送出）和 onflush（送出時欄位交給流程的改動）；
+ * 假的沒送出的字：測試自己設 pending（欄位裡打了字還沒送出）、unsentForm（還沒送出的表單裡有字）和 onflush（送出時欄位交給流程的改動）；
  * 送出、當作已送出都是清掉。
  */
-export function fakePendingInput(): PendingInput & { pending: boolean; onflush: () => void } {
+export function fakePendingInput(): PendingInput & { pending: boolean; unsentForm: boolean; onflush: () => void } {
 	return {
 		pending: false,
+		unsentForm: false,
 		onflush: () => {},
 		flush() {
 			if (this.pending) this.onflush();
@@ -378,7 +379,7 @@ export function fakeServer(
 		else queueMicrotask(send);
 	};
 	/** 收過的步（每支流程）：步驟紀錄（流程核心的 LoggedStep），加上那一步改好之後的東西（重送、補步用）。 */
-	const stepLog = new Map<string, (LoggedStep & { change: RemoteChange })[]>();
+	const stepLog = new Map<string, (LoggedStep & { change: RemoteChange; email: string })[]>();
 	/**
 	 * 房間收到一步：「這一步收不收」交給流程核心（takeStep，跟真的伺服器同一套規則）。canEdit 照送來那時的權限
 	 * （先留著不處理時，之後才改的權限不算到這一步上）。這裡只管存、送：
@@ -398,11 +399,13 @@ export function fakeServer(
 			flow: structuredClone(f.flow),
 			step,
 			records: structuredClone(f.records ?? []).map(({ actionId, attempt, gone, amendedStep }) => ({ actionId, attempt, gone, amendedStep })),
-			log: log.map(({ change: _, ...l }) => structuredClone(l)),
+			// 送的人的使用者 id 照現在的名單算（刪除帳號的人沒有：null）
+			log: log.map(({ change: _, email, ...l }) => ({ ...structuredClone(l), userId: userIdOf(email) || null })),
 			now: Date.now(),
 			canEdit,
 			tab: from.tab,
 			by: find(from.email)?.name ?? '',
+			userId: userIdOf(from.email),
 			sentBack: from.sentBack,
 			taken: takenAt === undefined ? undefined : { step: takenAt, change: structuredClone(log.find((l) => l.id === stepId)?.change ?? null) },
 			core: CORE_FINGERPRINT,
@@ -416,9 +419,9 @@ export function fakeServer(
 		if (verdict.kind === 'rejected') {
 			from.sentBack = step;
 			// 跟真的伺服器一樣送代號（why）；message 是給部署前開著的舊分頁看的中文，畫面不讀，這裡不寫
-			const { why, by } = verdict;
+			const { why, by, mine } = verdict;
 			const sentBack: SentBack = why;
-			return { kind: 'rejected', stepId, why: sentBack, message: '', ...(by === undefined ? {} : { by }), flow: structuredClone(f.flow), step };
+			return { kind: 'rejected', stepId, why: sentBack, message: '', ...(by === undefined ? {} : { by }), mine: !!mine, flow: structuredClone(f.flow), step };
 		}
 		const { flow, change, changed: kept, deleted, logged } = verdict;
 		const changedTo = new Map(kept.map((r) => [r.attempt.id, r]));
@@ -430,13 +433,14 @@ export function fakeServer(
 		const changed = [...changedTo.keys()];
 		const by = logged.by;
 		for (const other of rooms.filter((o) => o.flowId === f.id && o.here && o !== from)) {
-			deliver(other.room, () => ({ kind: 'changed', step: step + 1, by, change: structuredClone(change) }));
+			// mine：同一個帳號（另一個分頁、另一台裝置，#436）
+			deliver(other.room, () => ({ kind: 'changed', step: step + 1, by, mine: same(other.email, from.email), change: structuredClone(change) }));
 		}
 		// 紀錄跟著改的接在編排的改動後面（#258）。送的人也收到（ADR 0007）：復原、重做加回來的；一般的步，進房間拿到的紀錄還沒算到這一步。
 		// 送的人的那一則跟真的伺服器一樣緊跟在「收了」後面，處理下一個送來的之前。
 		tellRecords(f, changed, deleted, from.room);
 		const own = changed.length || deleted.length ? [recordsChanged(f, changed, deleted, from.email)] : [];
-		stepLog.set(f.id, [...log, { ...logged, change }]);
+		stepLog.set(f.id, [...log, { ...logged, change, email: from.email }]);
 		f.flow = flow;
 		f.held = { keys: verdict.held, core: CORE_FINGERPRINT };
 		f.step = logged.step;
@@ -571,7 +575,7 @@ export function fakeServer(
 			return;
 		}
 		for (const l of missed.filter((l) => l.tab !== to.tab)) {
-			deliver(to.room, () => ({ kind: 'changed', step: l.step, by: l.by, change: structuredClone(l.change) }));
+			deliver(to.room, () => ({ kind: 'changed', step: l.step, by: l.by, mine: same(l.email, to.email), change: structuredClone(l.change) }));
 		}
 	};
 	/** 一個房間斷線（why：為什麼，#260；已經斷著就只換原因）：還沒處理的、還沒送到的回答都不見；別人的在場名單拿掉他。 */
@@ -1223,6 +1227,11 @@ export function manualFrames() {
 
 /** 假伺服器帶著的假網路 adapter（testEditor 拿那個伺服器就用它）。 */
 const pairedNetwork = new WeakMap<ServerAdapter, NetworkAdapter>();
+
+/** 假伺服器帶著的假網路 adapter（沒有編輯器的頁面，例：我的帳號頁，拿這個）。 */
+export function networkOf(server: ServerAdapter): NetworkAdapter {
+	return pairedNetwork.get(server) ?? fakeNetwork().network;
+}
 
 /** 假的網路 adapter：一開始有沒有網路（預設有），set() 切（變了才通知）。 */
 export function fakeNetwork(online = true) {

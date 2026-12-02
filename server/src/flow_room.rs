@@ -61,9 +61,10 @@ pub enum RoomEvent {
     Deleted,
     /// 這個人有登入狀態被刪了（被停用、改密碼、重設密碼）：他的連線重查自己的，不算登入了就關掉。
     SignedOut { user_id: i64 },
-    /// 收了一步：哪個連線送的、送的人的名字、收了之後第幾步、改好之後的東西（RemoteChange 的 JSON）。
+    /// 收了一步：哪個連線送的、送的人（id、名字）、收了之後第幾步、改好之後的東西（RemoteChange 的 JSON）。
     Changed {
         from: u64,
+        user_id: i64,
         by: String,
         step: i64,
         change: Arc<str>,
@@ -433,6 +434,8 @@ pub enum RoomMessage {
         #[serde(skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         by: Option<String>,
+        /// by（或 why 裡復原時的 by）就是我自己：同一個帳號在另一個分頁、另一台裝置，照使用者 id 比（#436 U145）。
+        mine: bool,
         #[ts(type = "unknown")]
         flow: Box<RawValue>,
         #[ts(type = "number")]
@@ -451,10 +454,12 @@ pub enum RoomMessage {
     /// 擁有者把這支流程刪了（#252）：房間關掉，回首頁並說原因。
     Deleted,
     /// 別人的一步收了：收了之後第幾步、送的人的名字、改好之後的東西（RemoteChange，套在自己的畫面上）。
+    /// mine：送的人就是我（同一個帳號在另一個分頁、另一台裝置，照使用者 id 比），畫面寫「你（另一個分頁）」（#436 U145）。
     Changed {
         #[ts(type = "number")]
         step: i64,
         by: String,
+        mine: bool,
         #[ts(type = "unknown")]
         change: Box<RawValue>,
     },
@@ -686,7 +691,7 @@ async fn serve(
         .await?;
     // 上次看到之後別人的步先補上，再說可以送步。之後房間裡的改動只送比這新的（補過的不再送）。
     let mut known = seen;
-    for message in catch_up(&state, flow_id, &tab_id, &mut known).await? {
+    for message in catch_up(&state, flow_id, &tab_id, user_id, &mut known).await? {
         tell(&mut socket, &message).await?;
     }
     if want_records {
@@ -753,6 +758,7 @@ async fn serve(
                     if let (RoomMessage::Accepted { step, .. }, Some((change, kept))) = (&reply, change) {
                         let event = RoomEvent::Changed {
                             from: conn,
+                            user_id,
                             by: name.clone(),
                             step: *step,
                             change: change.into(),
@@ -841,9 +847,9 @@ async fn serve(
                     }
                     continue;
                 }
-                Ok(RoomEvent::Changed { from, by, step, change }) if from != conn && step > known => {
+                Ok(RoomEvent::Changed { from, user_id: who, by, step, change }) if from != conn && step > known => {
                     known = step;
-                    RoomMessage::Changed { step, by, change: RawValue::from_string(change.to_string())? }
+                    RoomMessage::Changed { step, by, mine: who == user_id, change: RawValue::from_string(change.to_string())? }
                 }
                 Ok(RoomEvent::Runs(told, _)) if told < shown => continue,
                 Ok(RoomEvent::Runs(told, views)) if role.can_record() => {
@@ -882,7 +888,7 @@ async fn serve(
                     let changed = role_of(&state.db, flow_id, user_id).await?;
                     let told = told_role(&state, flow_id, changed).await?;
                     if !matches!(told, RoomMessage::Revoked) {
-                        for message in catch_up(&state, flow_id, &tab_id, &mut known).await? {
+                        for message in catch_up(&state, flow_id, &tab_id, user_id, &mut known).await? {
                             tell(&mut socket, &message).await?;
                         }
                         tell(&mut socket, &records_now(&state, flow_id, user_id).await?).await?;
@@ -941,6 +947,7 @@ async fn catch_up(
     state: &AppState,
     flow_id: &str,
     tab_id: &str,
+    user_id: i64,
     known: &mut i64,
 ) -> anyhow::Result<Vec<RoomMessage>> {
     let (content, step) = current(state, flow_id).await?;
@@ -948,8 +955,9 @@ async fn catch_up(
     if since >= step {
         return Ok(Vec::new());
     }
-    let missed: Vec<(i64, String, Option<String>, String)> = sqlx::query_as(
-        "SELECT s.step, s.tab_id, s.change::text, COALESCE(u.name, '') FROM flow_steps s LEFT JOIN users u ON u.id = s.user_id
+    #[allow(clippy::type_complexity)]
+    let missed: Vec<(i64, String, Option<String>, String, Option<i64>)> = sqlx::query_as(
+        "SELECT s.step, s.tab_id, s.change::text, COALESCE(u.name, ''), s.user_id FROM flow_steps s LEFT JOIN users u ON u.id = s.user_id
          WHERE s.flow_id = $1 AND s.step > $2 AND s.step <= $3 ORDER BY s.step",
     )
     .bind(flow_id)
@@ -964,10 +972,10 @@ async fn catch_up(
     }
     missed
         .into_iter()
-        .filter(|(_, tab, _, _)| tab != tab_id)
-        .map(|(step, _, change, by)| {
+        .filter(|(_, tab, _, _, _)| tab != tab_id)
+        .map(|(step, _, change, by, who)| {
             let change = RawValue::from_string(change.unwrap_or_default())?;
-            Ok(RoomMessage::Changed { step, by, change })
+            Ok(RoomMessage::Changed { step, by, mine: who == Some(user_id), change })
         })
         .collect()
 }
@@ -1046,6 +1054,8 @@ struct StepAsk<'a> {
     can_edit: bool,
     tab: &'a str,
     by: &'a str,
+    /// 送的人的使用者 id：最後改的是不是他自己（另一個分頁），#436。
+    user_id: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     sent_back: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1080,6 +1090,9 @@ struct LoggedStep {
     id: String,
     tab: String,
     by: String,
+    /// 送的人的使用者 id（刪除帳號的人是 null）。
+    #[serde(rename = "userId")]
+    user_id: Option<i64>,
     at: i64,
     keys: Vec<String>,
     cleared: Box<RawValue>,
@@ -1101,6 +1114,9 @@ struct Verdict<'a> {
     /// rejected：原因、最後改到的人。
     why: Option<SentBack>,
     by: Option<String>,
+    /// rejected：最後改到的人就是送的人自己（另一個分頁，#436）。
+    #[serde(default)]
+    mine: bool,
     /// accepted：改好的編排（不帶紀錄）、要清掉的紀錄 id、要記的步驟紀錄。
     #[serde(borrow)]
     flow: Option<&'a RawValue>,
@@ -1212,6 +1228,7 @@ async fn take_step(
         can_edit: role.can_edit(),
         tab: tab_id,
         by,
+        user_id,
         sent_back,
         taken,
         core: FINGERPRINT,
@@ -1220,13 +1237,14 @@ async fn take_step(
     };
     let result = state.core.take_step(serde_json::to_string(&ask)?).await;
 
-    let rejected = |why: SentBack, by: Option<String>| -> anyhow::Result<Taken> {
+    let rejected = |why: SentBack, by: Option<String>, mine: bool| -> anyhow::Result<Taken> {
         Ok((
             RoomMessage::Rejected {
                 step_id: step_id.clone(),
                 message: why.message(by.is_some()),
                 why,
                 by,
+                mine,
                 flow: RawValue::from_string(content.clone())?,
                 step,
             },
@@ -1238,7 +1256,7 @@ async fn take_step(
         Ok(result) => result,
         Err(err) => {
             tracing::warn!(error = %err, "流程核心跑 takeStep 出錯，當看不懂這一步退回");
-            return rejected(SentBack::NotUnderstood, None);
+            return rejected(SentBack::NotUnderstood, None, false);
         }
     };
     let Verdict {
@@ -1247,6 +1265,7 @@ async fn take_step(
         change,
         why,
         by: last,
+        mine,
         flow,
         deleted,
         logged,
@@ -1267,7 +1286,7 @@ async fn take_step(
         ));
     }
     if let Some(why) = why {
-        return rejected(why, last);
+        return rejected(why, last, mine);
     }
     let (Some(flow), Some(change), Some(logged), Some(held)) = (flow, change, logged, held) else {
         anyhow::bail!("流程核心回了看不懂的結果：{kind}");
@@ -1338,13 +1357,14 @@ async fn logged_steps(
         String,
         String,
         String,
+        Option<i64>,
         chrono::DateTime<chrono::Utc>,
         Vec<String>,
         Option<String>,
         Option<Vec<String>>,
         Option<Vec<String>>,
     )> = sqlx::query_as(
-        "SELECT s.step, s.step_id, s.tab_id, COALESCE(u.name, ''), s.created_at, s.keys, s.cleared::text, s.cured, s.undid
+        "SELECT s.step, s.step_id, s.tab_id, COALESCE(u.name, ''), s.user_id, s.created_at, s.keys, s.cleared::text, s.cured, s.undid
          FROM flow_steps s LEFT JOIN users u ON u.id = s.user_id
          WHERE s.flow_id = $1
            AND (s.step > $2 OR s.step >= (SELECT step FROM flow_steps WHERE flow_id = $1 AND step_id = $3))
@@ -1357,12 +1377,13 @@ async fn logged_steps(
     .await?;
     found
         .into_iter()
-        .map(|(step, id, tab, by, at, keys, cleared, cured, undid)| {
+        .map(|(step, id, tab, by, user_id, at, keys, cleared, cured, undid)| {
             Ok(LoggedStep {
                 step,
                 id,
                 tab,
                 by,
+                user_id,
                 at: at.timestamp_millis(),
                 keys,
                 cleared: RawValue::from_string(cleared.unwrap_or_else(|| "[]".into()))?,

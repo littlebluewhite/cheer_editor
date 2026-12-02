@@ -91,7 +91,7 @@ describe('雲端流程的復原、重做', () => {
 		expect(status()).toBe('王教練剛改了同一個地方，你的「改流程名字」沒改成');
 
 		await press('復原');
-		expect(status()).toBe('已復原：加第 2 段');
+		expect(status()).toBe('已復原：加口號 1');
 		expect(s.state.flows[0].flow.segments).toHaveLength(1);
 		expect(s.page.session.canUndo).toBe(false);
 	});
@@ -136,5 +136,19 @@ describe('復原帶回這一步清掉的紀錄（ADR 0007）', () => {
 		await press('重做');
 		expect(server().map((a) => a.marks)).toEqual([{ p1: '✓', p2: '✓' }, { p1: '✓' }]);
 		expect(records().map((r) => r.attempt.marks)).toEqual([{ p1: '✓', p2: '✓' }, { p1: '✓' }]);
+	});
+});
+
+describe('自己在另一個分頁（另一台裝置）改的（#436 U145）', () => {
+	it('那個東西後來被自己在另一個分頁改過：提示寫「你（另一個分頁）後來改過」，不寫成別人', async () => {
+		const s = await bothOpen();
+		await rename('全國賽');
+		const other = s.joinAs('c1', lin.email);
+		await flush();
+		other.step({ name: 'renameFlow', args: ['區賽'] });
+		await flush();
+
+		await press('復原');
+		expect(status()).toBe('你（另一個分頁）後來改過，這步不能復原');
 	});
 });

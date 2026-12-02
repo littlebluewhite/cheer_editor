@@ -393,7 +393,7 @@ describe('流程檔：缺音樂、壞音樂', () => {
 		expect(session.flow!.name).toBe('練習用');
 		expect(session.notice).toBe('「練習用.zip」裡少了音樂檔「主歌.mp3」：點紅色的段重新選檔');
 		await editor.music.pick('s1', mp3(), session.changeAsk());
-		expect(session.notice).toBe('已換第 1 段的音樂');
+		expect(session.notice).toBe('已換音樂 1 的音樂');
 	});
 
 	it('存檔時有段找不到音樂：照樣存，提示存出來的檔裡沒有那些音樂（接在存好的提示後面）；那段補好音樂，提示換成補好的這一步', async () => {
@@ -406,14 +406,14 @@ describe('流程檔：缺音樂、壞音樂', () => {
 				'有 1 段找不到音樂，存出來的檔裡沒有這些音樂：點紅色的段重新選檔，再存一次'
 		);
 		await editor.music.pick('s1', mp3(), session.changeAsk());
-		expect(session.notice).toBe('已換第 1 段的音樂');
+		expect(session.notice).toBe('已換音樂 1 的音樂');
 	});
 
 	it('缺音樂的段刪掉了（缺的都沒了）：缺音樂的提示換成刪段的這一步', async () => {
 		const { editor, session } = testEditor();
 		await editor.file.open(zip(audioFlow()));
 		session.change(flowOf(deleteSegment(session.flow!, 's1', { confirmed: true })));
-		expect(session.notice).toBe('已刪第 1 段');
+		expect(session.notice).toBe('已刪音樂 1');
 	});
 
 	it('音樂都在：開好、存好的提示只寫檔名，音樂照樣存進去', async () => {
@@ -877,28 +877,61 @@ describe('流程檔：兩個分頁（每支流程一份草稿）', () => {
 	});
 });
 
-describe('流程檔：窄螢幕上方列的「回首頁」', () => {
+describe('流程檔：「回首頁」（選單、雲端流程的上方列、窄螢幕）', () => {
 	beforeEach(() => vi.useFakeTimers());
 	afterEach(() => vi.useRealTimers());
 
-	it('有改動：跟「新建」一樣先問；「取消」留著，「丟掉」才回首頁，草稿跟著丟掉、不列在最近的流程', async () => {
-		const { editor, session, drafts } = await connected();
+	it('有改動（還沒停手 1 秒）：不問（U10），回首頁前就把改過的寫進草稿，最近的流程寫還沒存，打開改的還在', async () => {
+		const { editor, session } = await connected();
 		await editor.file.open(zip(audioFlow(), { a1: new Uint8Array([7, 7]) }));
 		session.change(addChant(session.flow!));
-		await vi.advanceTimersByTimeAsync(1000);
-		expect(drafts.latest()).not.toBeNull();
-		await editor.file.leaveToHome();
-		expect(editor.file.asking).toBe(true);
-		expect(editor.file.askingToOpen).toBe(false);
-		await editor.file.answer('cancel');
+		editor.file.leaveToHome();
+		expect(editor.file.asking).toBe(false);
+		expect(session.flow).toBeNull();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(editor.file.recent).toMatchObject([{ name: '練習用', unsaved: true }]);
+		await editor.file.openRecent(editor.file.recent[0].id);
 		expect(session.flow!.segments.map((s) => s.kind)).toEqual(['music', 'chant']);
+	});
 
-		await editor.file.leaveToHome();
+	it('表單裡打了字還沒送出（加隊員、新動作）：先問；「取消」留著，「不要了」才回首頁，改過的照樣留在草稿裡（B25）', async () => {
+		const pendingInput = fakePendingInput();
+		const drafts = fakeDraftStore();
+		const { editor, session } = testEditor(null, { draftStore: drafts.store, pendingInput });
+		editor.file.connect();
+		await vi.advanceTimersByTimeAsync(0);
+		editor.file.create(newFlow('全國賽'));
+		session.change(addChant(session.flow!));
+		pendingInput.unsentForm = true;
+		editor.file.leaveToHome();
+		expect(editor.file.asking).toBe(true);
+		expect(editor.file.askingChanges).toBe(false);
+		expect(editor.file.askingTyped).toBe(true);
+		// 只是打的字：沒有先存檔
+		await editor.file.answer('save');
+		expect(editor.file.asking).toBe(true);
+		await editor.file.answer('cancel');
+		expect(session.flow!.name).toBe('全國賽');
+
+		editor.file.leaveToHome();
 		await editor.file.answer('discard');
 		expect(session.flow).toBeNull();
 		await vi.advanceTimersByTimeAsync(0);
-		expect(editor.file.recent).toEqual([]);
-		expect(drafts.latest()).toBeNull();
+		expect(editor.file.recent).toMatchObject([{ name: '全國賽', unsaved: true }]);
+	});
+
+	it('存好了馬上回首頁、關分頁：存檔當下就寫好草稿，之後不再寫整個檔（B10）', async () => {
+		const { editor, session, drafts, saves } = await connected();
+		await editor.file.open(zip(audioFlow(), { a1: new Uint8Array([7, 7]) }));
+		session.change(addChant(session.flow!));
+		await editor.file.save();
+		expect(drafts.latest()).toEqual(saves[0]);
+		const written = drafts.writes.length;
+		editor.file.pageHidden();
+		editor.file.leaveToHome();
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(drafts.writes.length).toBe(written);
+		expect(editor.file.recent).toMatchObject([{ name: '練習用', unsaved: false }]);
 	});
 
 	it('剛建好、沒改過的流程：不問，回到首頁，留在草稿裡，列在最近的流程（寫建好的時間：沒改過，回首頁不再寫，B27）', async () => {

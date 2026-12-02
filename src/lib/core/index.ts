@@ -173,6 +173,7 @@ export {
 	setPositions,
 	setTeamWalks,
 	setWalks,
+	walkChanges,
 	walkSpanAt,
 	walkSpeedWhy
 } from './formation';
@@ -261,14 +262,14 @@ export {
 } from './video-frame';
 export type { VideoFrameData, VideoRow } from './video-frame';
 
-export { actionRange, firstBeatPreview, playbackPlan, playStartSec, rangeEnd, rangeSeconds, resumeSec, type RepeatRange } from './playback';
+export { actionRange, clampRange, firstBeatPreview, playbackPlan, playStartSec, rangeEnd, rangeSeconds, resumeSec, type RepeatRange } from './playback';
 export type { MetronomeClick, PlaybackClip, PlaybackPlan } from './playback';
 
 export { actionHints, duplicateNames, musicOverrunSec, samePoint, stackedMembers } from './hints';
 
 export { deleteSegment, moveSegment, splitSegment } from './segment-order';
 
-export { insertBeats, readInsertLength } from './insert-beats';
+export { actionsAcross, growForInsert, insertBeats, readInsertLength } from './insert-beats';
 export { readNumber } from './read-number';
 export type { NumberRule } from './read-number';
 export {

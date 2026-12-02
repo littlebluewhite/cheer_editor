@@ -65,3 +65,23 @@ describe('動作表單的紅字（B38）', () => {
 		expect(acrossAlert()).toBeUndefined();
 	});
 });
+
+describe('動作跨段被擋：說這段到哪裡結束、最多幾拍，帶去加長段（U41）', () => {
+	it('紅字寫段尾和最多幾拍；按「到段設定加長這一段」打開這一段的段設定', async () => {
+		await crossSegment();
+		expect(acrossAlert()!.textContent).toBe('動作不能跨段（音樂 1 只到 4-8），最多 32 拍；要更長就加長這一段，要跨段就拆成兩個，已還原');
+		await fireEvent.click(screen.getByRole('button', { name: '到段設定加長這一段' }));
+		expect(screen.getByRole('dialog', { name: '音樂 1 設定' })).toBeTruthy();
+	});
+
+	it('別的原因被擋：沒有「到段設定加長這一段」', async () => {
+		const page = editorPage(twoSegments());
+		render(Page, page.props);
+		await fireEvent.click(document.querySelector('[data-lane="m1"] [data-action-id="x1"]')!);
+		const length = screen.getByLabelText('長度');
+		await fireEvent.input(length, { target: { value: '0' } });
+		await fireEvent.change(length);
+		expect(screen.getByRole('alert')).toBeTruthy();
+		expect(screen.queryByRole('button', { name: '到段設定加長這一段' })).toBeNull();
+	});
+});

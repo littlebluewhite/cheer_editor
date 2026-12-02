@@ -12,6 +12,11 @@ export interface PendingInput {
 	/** 焦點所在的欄位打了字還沒送出（打了又刪回原來的字也算）。 */
 	readonly pending: boolean;
 	/**
+	 * 畫面上還沒送出的表單（加隊員、新動作）裡打了字：焦點不在那裡也算（點了別的按鈕，字還在框裡）。
+	 * 表單標 data-unsent 說自己有字（#407）：送出前字不在流程、也不在草稿裡，換流程、關分頁前先問。
+	 */
+	readonly unsentForm: boolean;
+	/**
 	 * 現在送出：欄位的值跟上次送出的不一樣，就跟離開欄位一樣發 change。之後就沒有沒送出的字。
 	 * 中文輸入法還在選字時不送（不然注音、拼音會進流程），選完照樣算沒送出。
 	 */
@@ -114,6 +119,9 @@ export const domPendingInput: PendingInput = {
 	get pending() {
 		subscribe();
 		return !!typing && typing.typed && document.activeElement === typing.el;
+	},
+	get unsentForm() {
+		return !!document.querySelector('[data-unsent]');
 	},
 	flush() {
 		const t = typing;

@@ -2,7 +2,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
-import { addSegment, createFlow, loadSegmentAudio, recordAttempt, updateSegment, type Flow } from '#lib/core';
+import { addAction, addSegment, createFlow, insertFormation, loadSegmentAudio, recordAttempt, updateSegment, type Flow } from '#lib/core';
 import type { DecodedAudio } from '#lib/audio/decode.js';
 import { createFakeEngine } from '#lib/audio/fake-engine.js';
 import { flowOf, libSample } from '#lib/test-flows.js';
@@ -100,6 +100,73 @@ describe('段設定的長度', () => {
 		expect(field(dialog, '八拍數').value).toBe('4');
 		expect(field(dialog, '最後一個八拍有幾拍').value).toBe('8');
 	});
+
+	it('照音樂長度算要縮短：確認框寫會縮成多長（U90）', async () => {
+		// 4 個八拍的段、3-1 有小A 的騰翻；音樂 4 秒（150 BPM 是 10 拍）：縮成 1 個八拍又 2 拍，騰翻放不下
+		const flow = flowOf(
+			addAction(flowOf(loadSegmentAudio(libSample(), 's1', '歌.mp3')), {
+				segmentId: 's1',
+				category: 'tumbling',
+				name: '',
+				start: 32,
+				length: 8,
+				note: '',
+				members: [{ memberId: 'm2', role: null }]
+			})
+		);
+		await open(flow, 4, true);
+		const dialog = await settings('音樂 1');
+		await fireEvent.click(dialog.getByRole('button', { name: '照音樂長度算' }));
+		expect(dialog.getByRole('alertdialog').querySelector('p')!.textContent).toBe('音樂 1 縮短成 1 個八拍又 2 拍（4.0 秒）後，放不進段裡的刪掉');
+	});
+});
+
+describe('刪段的確認框（U136）', () => {
+	/** 音樂 2（12.8 秒起，8 個八拍）裡 40 個「技巧」（小美，一拍一個）、2 張站位。 */
+	function crowded(): Flow {
+		let flow = flowOf(addSegment(libSample(), 'music'));
+		for (let i = 0; i < 40; i++) {
+			flow = flowOf(
+				addAction(flow, { segmentId: 's2', category: 'stunt', name: '', start: i * 2, length: 2, note: '', members: [{ memberId: 'm1', role: null }] })
+			);
+		}
+		for (const sec of [12.8 + 3.2, 12.8 + 6.4]) flow = flowOf(insertFormation(flow, sec));
+		return flow;
+	}
+
+	it('寫出總數；同名的動作超過 10 條先收成一行', async () => {
+		await open(crowded(), 30);
+		const dialog = await settings('音樂 2');
+		await fireEvent.click(dialog.getByRole('button', { name: '刪除這一段' }));
+		const confirm = within(dialog.getByRole('alertdialog'));
+		expect(confirm.getByText(/^刪掉音樂 2/).textContent).toBe('刪掉音樂 2，下面這些也會一起刪掉（40 個動作、2 張站位）');
+		expect(confirm.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+			'動作「技巧」共 40 個，1-1 到 5-8',
+			'站位 2（2-1）',
+			'站位 3（3-1）'
+		]);
+	});
+});
+
+describe('段縮短時的重複範圍（U87）', () => {
+	it('B 在新的段尾後面：B 夾到段尾，重複照開，提示說移了', async () => {
+		const { editor, session } = await open(libSample(), 30);
+		editor.playback.useRange({ a: { segmentId: 's1', at: 16 }, b: { segmentId: 's1', at: 54 } });
+		const dialog = await settings('音樂 1');
+		await fireEvent.change(field(dialog, '八拍數'), { target: { value: '3' } });
+		expect(editor.playback.rangeAt).toEqual({ a: { segmentId: 's1', at: 16 }, b: { segmentId: 's1', at: 48 } });
+		expect(editor.playback.repeat).toBe(true);
+		expect(session.notice).toBe('已改音樂 1 的八拍數；重複範圍的 B 移到新的段尾');
+	});
+
+	it('A 也在段外：範圍放不下就拿掉，提示說拿掉了', async () => {
+		const { editor, session } = await open(libSample(), 30);
+		editor.playback.useRange({ a: { segmentId: 's1', at: 40 }, b: { segmentId: 's1', at: 54 } });
+		const dialog = await settings('音樂 1');
+		await fireEvent.change(field(dialog, '八拍數'), { target: { value: '2' } });
+		expect(editor.playback.rangeAt).toBeNull();
+		expect(session.notice).toBe('已改音樂 1 的八拍數；重複範圍放不下，拿掉了');
+	});
 });
 
 describe('段設定的數字欄用共用解析（#410）', () => {
@@ -163,15 +230,43 @@ describe('從播放頭切段（#167）', () => {
 		expect(screen.getByRole('button', { name: /^音樂 2/ })).toBeTruthy();
 	});
 
-	it('切好了：對話框裡寫「已把第 1 段切成兩段」（提示泡泡被對話框蓋住）；復原了就不寫（N21）', async () => {
+	it('切好了：對話框裡寫「已把音樂 1 切成兩段」（提示泡泡被對話框蓋住，用段名，U39）；復原了就不寫（N21）', async () => {
 		const { editor, session } = await open(oneMusic(), 30);
 		editor.playback.seek(13.6);
 		const dialog = await settings('音樂 1');
 		await fireEvent.click(dialog.getByRole('button', { name: '從播放頭這個八拍切成兩段' }));
-		expect(dialog.getByRole('status').textContent).toBe('已把第 1 段切成兩段；要回原狀請按復原');
+		expect(dialog.getByRole('status').textContent).toBe('已把音樂 1 切成兩段；要回原狀請按復原');
 		session.undo();
 		await tick();
 		expect(dialog.queryByRole('status')).toBeNull();
+	});
+});
+
+describe('刪段、排段的提示用段名（U39）', () => {
+	/** 音樂 1、口號 1、口號 2（第 3 段） */
+	const three = () => flowOf(addSegment(flowOf(addSegment(libSample(), 'chant')), 'chant'));
+
+	it('刪口號 2：提示寫「已刪口號 2」，復原寫「已復原：刪口號 2」', async () => {
+		const { session } = await open(three(), 30);
+		const dialog = await settings('口號 2');
+		await fireEvent.click(dialog.getByRole('button', { name: '刪除這一段' }));
+		expect(session.notice).toBe('已刪口號 2');
+		session.undo();
+		expect(session.notice).toBe('已復原：刪口號 2');
+	});
+
+	it('口號 1 往前移：提示寫「已把口號 1 移到音樂 1 前面」', async () => {
+		const { session } = await open(three(), 30);
+		const dialog = await settings('口號 1');
+		await fireEvent.click(dialog.getByRole('button', { name: '往前移' }));
+		expect(session.notice).toBe('已把口號 1 移到音樂 1 前面');
+	});
+
+	it('改口號 2 的秒數：提示寫段名', async () => {
+		const { session } = await open(three(), 30);
+		const dialog = await settings('口號 2');
+		await fireEvent.change(field(dialog, '長度（秒）'), { target: { value: '12' } });
+		expect(session.notice).toBe('已改口號 2 的秒數');
 	});
 });
 
@@ -338,7 +433,7 @@ describe('段設定的拿掉音樂、重算八拍數、測速範圍（#230、#41
 		await fireEvent.click(dialog.getByRole('button', { name: '照音樂長度算' }));
 		// 3 秒 × 120 ÷ 60 = 6 拍：Lib 裁短到 1-6，下法刪掉、紀錄不見
 		const confirm = within(screen.getByRole('alertdialog'));
-		expect(confirm.getByText(/縮短後/).textContent).toContain('會一起清掉 1 次紀錄（清掉的紀錄按「復原」會回來）');
+		expect(confirm.getByText(/縮短成/).textContent).toContain('會一起清掉 1 次紀錄（清掉的紀錄按「復原」會回來）');
 		expect(confirm.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
 			'裁短：動作「技巧·Lib」（1-1 起）8 拍 → 6 拍，會刪掉 1 個環節（清掉 1 次的記號）'
 		]);
@@ -413,5 +508,29 @@ describe('段設定的錯誤寫在那一格旁邊（U03）', () => {
 		await fireEvent.change(load, { target: { files: [new File([new Uint8Array([1])], 'not-music.mp3')] } });
 		const alert = await vi.waitFor(() => dialog.getByRole('alert'));
 		expect(before(load, alert) && before(alert, field(dialog, 'BPM'))).toBe(true);
+		// 說下一步：換哪幾種檔（U70）
+		expect(alert.textContent).toBe('這個音樂檔讀不出來：可能壞了或不是音樂，請換一個 mp3、m4a 或 wav 檔');
+	});
+});
+
+describe('切不開段：說下一步怎麼做（U70）', () => {
+	it('播放頭在別段：叫人把播放頭移到這一段要切開的八拍', async () => {
+		const { editor } = await open(flowOf(addSegment(libSample(), 'music')), 30);
+		// 音樂 1 是 4 個八拍（12.8 秒）：播放頭放在音樂 2
+		editor.playback.seek(14);
+		const dialog = await settings('音樂 1');
+		await fireEvent.click(dialog.getByRole('button', { name: '從播放頭這個八拍切成兩段' }));
+		expect(dialog.getByRole('alert').textContent).toBe('播放頭不在這一段：先關掉段設定，把播放頭移到這一段裡要切開的那個八拍');
+	});
+
+	it('有動作跨過切點：叫人先移開或改短那個動作，或換一個八拍切', async () => {
+		const across = flowOf(
+			addAction(libSample(), { segmentId: 's1', category: 'tumbling', name: '', start: 28, length: 8, note: '', members: [{ memberId: 'm2', role: null }] })
+		);
+		const { editor } = await open(across, 30);
+		editor.playback.seek(36 * 0.2);
+		const dialog = await settings('音樂 1');
+		await fireEvent.click(dialog.getByRole('button', { name: '從播放頭這個八拍切成兩段' }));
+		expect(dialog.getByRole('alert').textContent).toBe('動作「騰翻」（2-7 起）跨過 3-1，切不開：先把那個動作移開或改短，或換一個八拍切');
 	});
 });

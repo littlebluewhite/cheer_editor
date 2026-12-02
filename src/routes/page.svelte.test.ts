@@ -53,7 +53,8 @@ describe('段、八拍尺、上方列', () => {
 		expect(screen.getByRole('dialog', { name: '音樂 1 設定' })).toBeTruthy();
 		await fireEvent.click(screen.getByRole('button', { name: '關閉' }));
 		expect(screen.queryByRole('dialog')).toBeNull();
-		await fireEvent.click(screen.getByRole('button', { name: /音樂 1/ }));
+		// 段列上的「音樂 1」（提示旁的「復原：加音樂 1」也有這幾個字）
+		await fireEvent.click(screen.getByRole('button', { name: /^音樂 1/ }));
 		expect(screen.getByRole('dialog', { name: '音樂 1 設定' })).toBeTruthy();
 	});
 

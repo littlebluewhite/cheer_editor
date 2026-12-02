@@ -104,8 +104,8 @@ describe('段縮短', () => {
 		// 6 拍 = 12 個半拍：x1（0–16）跨出段尾，x2（32–48）、f2（16）、f3（48）在段外
 		expect(updateSegment(flow, 's1', { eights: 1, lastBeats: 6 })).toEqual({
 			kind: 'confirm',
-			message: '音樂 1 縮短後，超出段尾的動作裁短到段尾，放不進段裡的刪掉',
-			why: { code: 'segment_shrink', segment: { code: 'time_segment_music', n: 1 }, what: { code: 'segment_shrink_both' } },
+			message: '音樂 1 縮短成 6 拍（2.4 秒）後，超出段尾的動作裁短到段尾，放不進段裡的刪掉',
+			why: { code: 'segment_shrink', segment: { code: 'time_segment_music', n: 1 }, length: { code: 'segment_new_length', length: { code: 'time_length_beats', n: 6 }, sec: { code: 'time_seconds', n: '2.4' } }, what: { code: 'segment_shrink_both' } },
 			items: [
 				'裁短：動作「技巧·Lib」（1-1 起）8 拍 → 6 拍',
 				'刪掉：動作「跳躍·T」（3-1 起）',
@@ -135,16 +135,16 @@ describe('段縮短', () => {
 		const r = updateSegment(libSample(), 's1', { eights: 1, lastBeats: 6 });
 		expect(r).toMatchObject({
 			kind: 'confirm',
-			message: '音樂 1 縮短後，超出段尾的動作裁短到段尾',
-			why: { code: 'segment_shrink', segment: { code: 'time_segment_music', n: 1 }, what: { code: 'segment_shrink_trim' } },
+			message: '音樂 1 縮短成 6 拍（2.4 秒）後，超出段尾的動作裁短到段尾',
+			why: { code: 'segment_shrink', segment: { code: 'time_segment_music', n: 1 }, length: { code: 'segment_new_length', length: { code: 'time_length_beats', n: 6 }, sec: { code: 'time_seconds', n: '2.4' } }, what: { code: 'segment_shrink_trim' } },
 			confirmLabel: '確定裁短'
 		});
 	});
 
 	it('只會刪掉：訊息只寫刪掉；裁短又刪掉：兩樣都寫；確定鈕都寫「確定刪除」（N19）', () => {
 		expect(updateSegment(sample(), 's1', { eights: 3, lastBeats: 8 })).toMatchObject({
-			message: '音樂 1 縮短後，放不進段裡的刪掉',
-			why: { code: 'segment_shrink', segment: { code: 'time_segment_music', n: 1 }, what: { code: 'segment_shrink_drop' } },
+			message: '音樂 1 縮短成 3 個八拍（9.6 秒）後，放不進段裡的刪掉',
+			why: { code: 'segment_shrink', segment: { code: 'time_segment_music', n: 1 }, length: { code: 'segment_new_length', length: { code: 'time_eights', n: 3 }, sec: { code: 'time_seconds', n: '9.6' } }, what: { code: 'segment_shrink_drop' } },
 			confirmLabel: '確定刪除'
 		});
 		expect(updateSegment(sample(), 's1', { eights: 1, lastBeats: 6 })).toMatchObject({ confirmLabel: '確定刪除' });
@@ -215,8 +215,8 @@ describe('段縮短', () => {
 		);
 		expect(updateSegment(flow, 's2', { seconds: 5 })).toMatchObject({
 			kind: 'confirm',
-			message: '口號 1 縮短後，超出段尾的動作裁短到段尾，放不進段裡的刪掉',
-			why: { code: 'segment_shrink', segment: { code: 'time_segment_chant', n: 1 }, what: { code: 'segment_shrink_both' } },
+			message: '口號 1 縮短成 5.0 秒後，超出段尾的動作裁短到段尾，放不進段裡的刪掉',
+			why: { code: 'segment_shrink', segment: { code: 'time_segment_chant', n: 1 }, length: { code: 'time_seconds', n: '5.0' }, what: { code: 'segment_shrink_both' } },
 			// 口號段的時間寫「秒」（T11）
 			items: ['裁短：動作「舞蹈」（3.0 秒起）5.0 秒 → 2.0 秒', '刪掉：站位 4（7.0 秒）']
 		});

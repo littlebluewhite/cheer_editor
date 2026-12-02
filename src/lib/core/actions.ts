@@ -24,7 +24,7 @@ import { falloutQuestion, settle, type CueFallout, type Settled } from './settle
 import { allSquadIds, squadProblem, squadsOf, withSquadOrder } from './success-rate';
 import { newId } from './ids';
 import { tooLong } from './text-length';
-import { atWhy, EPS, HALF_BEATS_PER_EIGHT, lengthText, lengthWhy, sizeWhy, toPosition, toSeconds, unitSec, units } from './time';
+import { HALF_BEATS_PER_BEAT, atWhy, EPS, HALF_BEATS_PER_EIGHT, labelWhy, lengthText, lengthWhy, segmentSpans, sizeWhy, toPosition, toSeconds, unitSec, units } from './time';
 
 /** 找不到動作（id 不在流程裡、或它的段不見了）。 */
 const NOT_FOUND: Why = { code: 'actions_not_found' };
@@ -215,10 +215,11 @@ export function shapeProblem(flow: Flow, action: Action): Why | null {
 	}
 	if (action.start >= units(segment)) return { code: 'actions_start_outside', size: sizeWhy(segment) };
 	if (action.start + action.length > units(segment)) {
-		// 最後一段後面沒有段可以拆：寫還剩多長。
+		// 寫這段到哪裡結束、從開始算最多多長，教練才知道要加長多少（U41）；最後一段後面沒有段，不說拆成兩個。
 		const room = units(segment) - action.start;
-		if (flow.segments.at(-1) !== segment || room < 1) return { code: 'actions_across' };
-		return { code: 'actions_over_end', length: lengthWhy(segment, room) };
+		const end = segment.kind === 'music' ? atWhy(segment, units(segment) - HALF_BEATS_PER_BEAT) : atWhy(segment, units(segment));
+		const where = { segment: labelWhy(segmentSpans(flow).find((s) => s.segment === segment)!), end, length: lengthWhy(segment, room) };
+		return { code: flow.segments.at(-1) !== segment ? 'actions_across' : 'actions_over_end', ...where };
 	}
 	if (action.members.length === 0) return { code: 'actions_no_members' };
 	for (const cue of action.cues ?? []) {

@@ -102,7 +102,7 @@ describe('最後一段', () => {
 		await fireEvent.input(field('開始'), { target: { value: '4-1' } });
 		await fireEvent.input(field('長度'), { target: { value: '16' } });
 		await fireEvent.click(screen.getByRole('button', { name: '新增動作' }));
-		expect(screen.getByRole('alert').textContent).toBe('超過這段的結尾，最多 8 拍');
+		expect(screen.getByRole('alert').textContent).toBe('超過這段的結尾（音樂 1 只到 4-8），最多 8 拍；要更長就加長這一段');
 	});
 });
 

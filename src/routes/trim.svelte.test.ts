@@ -83,8 +83,8 @@ describe('段變短的確認清單', () => {
 		// 6 拍 = 12 個半拍：Lib 裁短到 1-6，下法刪掉；站位 2（1-8）在段外
 		await fireEvent.change(settings.getByLabelText('最後一個八拍有幾拍'), { target: { value: '6' } });
 		const confirm = screen.getByRole('alertdialog');
-		expect(within(confirm).getByText(/縮短後/).textContent).toBe(
-			'音樂 1 縮短後，超出段尾的動作裁短到段尾，放不進段裡的刪掉，會一起清掉 1 次紀錄（清掉的紀錄按「復原」會回來）'
+		expect(within(confirm).getByText(/縮短成/).textContent).toBe(
+			'音樂 1 縮短成 6 拍（2.4 秒）後，超出段尾的動作裁短到段尾，放不進段裡的刪掉，會一起清掉 1 次紀錄（清掉的紀錄按「復原」會回來）'
 		);
 		expect(within(confirm).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
 			'裁短：動作「技巧·Lib」（1-1 起）8 拍 → 6 拍，會刪掉 1 個環節（清掉 1 次的記號）',
@@ -100,18 +100,18 @@ describe('段變短的確認清單', () => {
 		expect(session.flow!.formations).toHaveLength(1);
 	});
 
-	it('只會裁短、沒有要刪的：訊息不寫刪掉、按鈕寫「確定裁短」；按了提示「已改第 1 段的八拍數」旁邊有復原（N19、N21）', async () => {
+	it('只會裁短、沒有要刪的：訊息不寫刪掉、按鈕寫「確定裁短」；按了提示「已改音樂 1 的八拍數」旁邊有復原（N19、N21）', async () => {
 		const { session, props } = editorPage(flowOf(updateSegment(libSample(), 's1', { eights: 1, lastBeats: 8 })));
 		render(Page, props);
 		await fireEvent.click(screen.getByRole('button', { name: /^音樂 1/ }));
 		const settings = within(screen.getByRole('dialog', { name: '音樂 1 設定' }));
 		await fireEvent.change(settings.getByLabelText('最後一個八拍有幾拍'), { target: { value: '6' } });
 		const confirm = screen.getByRole('alertdialog');
-		expect(within(confirm).getByText(/縮短後/).textContent).toBe('音樂 1 縮短後，超出段尾的動作裁短到段尾');
+		expect(within(confirm).getByText(/縮短成/).textContent).toBe('音樂 1 縮短成 6 拍（2.4 秒）後，超出段尾的動作裁短到段尾');
 		expect(within(confirm).queryByRole('button', { name: '確定刪除' })).toBeNull();
 		await fireEvent.click(within(confirm).getByRole('button', { name: '確定裁短' }));
 		expect(session.flow!.actions[0].length).toBe(12);
-		expect(session.notice).toBe('已改第 1 段的八拍數');
+		expect(session.notice).toBe('已改音樂 1 的八拍數');
 		expect(session.noticeButton?.label).toBe('復原');
 	});
 });

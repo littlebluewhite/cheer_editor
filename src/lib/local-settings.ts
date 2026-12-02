@@ -87,6 +87,30 @@ export function saveLastFlow(draftId: string): void {
 	}
 }
 
+const TAB_FLOW_KEY = 'cheer-editor:tabFlow';
+
+/**
+ * 這個分頁正在編的本機流程（草稿 id，U55）：重新整理後首頁最上面寫「剛剛在編」。沒在編（在首頁、雲端流程）是 ''。
+ * 存在 sessionStorage：每個分頁各記各的，別的分頁不會跟著寫；讀不到、寫不進去（私密視窗、Node）就當沒有。
+ */
+export function loadTabFlow(): string {
+	try {
+		return sessionStorage.getItem(TAB_FLOW_KEY) ?? '';
+	} catch {
+		return '';
+	}
+}
+
+/** 存 ''（在首頁）就刪掉。 */
+export function saveTabFlow(draftId: string): void {
+	try {
+		if (draftId) sessionStorage.setItem(TAB_FLOW_KEY, draftId);
+		else sessionStorage.removeItem(TAB_FLOW_KEY);
+	} catch {
+		// 存不了就不寫剛剛在編
+	}
+}
+
 const SAVE_TO_KEY = 'cheer-editor:saveTo:';
 
 /** App 裡一支本機流程（草稿 id）存檔存到哪（殼給的書籤，#385）：跟草稿一起記，App 關掉再開也蓋回同一個檔。沒記是 null。 */
