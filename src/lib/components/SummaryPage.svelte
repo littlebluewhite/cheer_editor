@@ -87,6 +87,15 @@
 	/** 篩選放在 session：切到記錄、編排再回來還是它。 */
 	const picks = $derived(session.view.summary);
 	const filter = $derived({ ...periodRange(date, picks.period), practice: picks.practice === 'all' ? undefined : picks.practice });
+	/** 印出來的標題列寫的日期和篩選；日期寫完整的，期間的「今天」不寫（印的那天不一定是今天）。 */
+	const printFilters = $derived(
+		t.summary_print_filters({
+			date,
+			period: picks.period === 'today' ? monthDay(date) : PERIODS.find((p) => p.key === picks.period)!.label,
+			practice: PRACTICES.find((p) => p.key === picks.practice)!.label,
+			rate: RATES.find((r) => r.key === picks.rate)!.label
+		})
+	);
 	const blocks = $derived(recordableActions(flow).map((action) => ({ action, table: rateTable(flow, action, filter) })));
 
 	/** 一格：大字的 %（沒有紀錄是 null）和次數。 */
@@ -143,6 +152,11 @@
 		<RunThroughSheet {date} {join} onclose={closeSheet} />
 	{:else}
 		<RunThroughBar {date} onrecord={(run) => ((join = run ?? null), (recording = true), (open = null))} />
+		<!-- 只有印出來才有（U20）：紙上看得出是哪支流程、哪天、篩了什麼 -->
+		<header class="print-head">
+			<h2>{t.summary_print_title({ routine: flow.name })}</h2>
+			<p>{printFilters}</p>
+		</header>
 		<div class="filters">
 			<div class="seg" role="group" aria-label={t.summary_period()}>
 				<span>{t.summary_period()}</span>
@@ -465,11 +479,26 @@
 		font-size: 10px;
 		color: var(--muted);
 	}
-	/* 印出來：只印表格，欄位跟著紙寬縮（人多時字可以拆行），不印篩選、按鈕和明細 */
+	/* 印出來才有的標題列（U20）：流程名字、日期、篩選 */
+	.print-head {
+		display: none;
+	}
+	.print-head h2 {
+		margin: 0;
+		font-size: 16px;
+	}
+	.print-head p {
+		margin: 2px 0 0;
+		font-size: 12px;
+	}
+	/* 印出來：只印標題列和表格，欄位跟著紙寬縮（人多時字可以拆行），不印篩選、按鈕和明細 */
 	@media print {
 		.filters,
 		.detail {
 			display: none;
+		}
+		.print-head {
+			display: block;
 		}
 		.scroll {
 			overflow: visible;

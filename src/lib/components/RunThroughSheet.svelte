@@ -187,6 +187,8 @@
 			<p>{t.run_through_together_hint()}</p>
 		{/if}
 		<p>{t.run_through_how()}</p>
+		<!-- 只有印出來才有（U20）：紙上看得出是哪支流程、哪天 -->
+		<p class="print-only">{t.run_through_print_meta({ routine: flow.name, date: run.date })}</p>
 	</header>
 
 	{#if together}
@@ -209,6 +211,8 @@
 		<section class="block" class:off aria-label={whyText(actionWhy(action))}>
 			<div class="head">
 				<h4><span class="swatch" style:--c={actionColor(action)}></span>{whyText(actionWhy(action))}</h4>
+				<!-- 按鈕不印：紙上寫出這個動作沒做，不是沒填（U20） -->
+				{#if off}<span class="print-only">{t.run_through_skipped()}</span>{/if}
 				<button type="button" class="stop" aria-pressed={off} onclick={() => table.toggleSkip(action.id)}>{t.run_through_not_done()}</button>
 				{#if index < blocks.length - 1}
 					<button type="button" class="stop" aria-pressed={table.restSkipped(action.id)} onclick={() => table.toggleRest(action.id)}
@@ -442,6 +446,10 @@
 		display: flex;
 		gap: 8px;
 	}
+	/* 印出來才有（U20）：流程名字和日期、「這次沒做」 */
+	.print-only {
+		display: none;
+	}
 	@media (pointer: coarse) {
 		.slot {
 			min-height: 56px;
@@ -459,6 +467,14 @@
 		.stop,
 		footer {
 			display: none;
+		}
+		header p.print-only {
+			display: block;
+			color: var(--text);
+		}
+		.head .print-only {
+			display: inline;
+			font-weight: 600;
 		}
 		.scroll {
 			overflow: visible;

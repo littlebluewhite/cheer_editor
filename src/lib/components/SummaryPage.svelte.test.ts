@@ -88,7 +88,7 @@ describe('總表', () => {
 			'不到 75%',
 			'— 沒有紀錄'
 		]);
-		// 騰翻小美 4 次 3 次 ✓：剛好 75%，格子的顏色和圖例上那個顏色寫的範圍
+		// 騰翻小美再記兩次 ✓：4 次成功 3 次，剛好 75%。圖例上跟這格同色的那一項，寫的範圍要包含 75%
 		const flow = sampleFlow();
 		const tumbling = flow.actions[1].successRate!;
 		for (const [i, mark] of (['✓', '✓'] as const).entries())
@@ -104,6 +104,17 @@ describe('總表', () => {
 		expect(within(screen.getByRole('group', { name: '期間' })).getByRole('button', { name: /^最近 7 天/ }).textContent).toBe(
 			'最近 7 天（10/29–11/4）'
 		);
+	});
+
+	it('印出來有標題列：流程名字，日期和篩選（期間、練法、大字看），跟著篩選變（U20）', async () => {
+		setup();
+		expect(screen.getByRole('heading', { name: '測試　總表' })).toBeTruthy();
+		// 畫面上的全形空白，比對時當成一般空白
+		expect(screen.getByText('日期 2026-11-04 期間：11/4 練法：全部 大字看：成功率')).toBeTruthy();
+		await fireEvent.click(screen.getByRole('button', { name: /^最近 7 天/ }));
+		await fireEvent.click(screen.getByRole('button', { name: '只看全上' }));
+		await fireEvent.click(screen.getByRole('button', { name: '完成率' }));
+		expect(screen.getByText('日期 2026-11-04 期間：最近 7 天（10/29–11/4） 練法：只看全上 大字看：完成率')).toBeTruthy();
 	});
 
 	it('只有一個環節的動作：不重複顯示「整次」那一列', () => {
