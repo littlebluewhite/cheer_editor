@@ -247,7 +247,7 @@ describe('刪隊員', () => {
 					more: { code: 'members_delete_renumber', count: 2, more: '' }
 				}
 			},
-			items: ['動作「技巧·Lib」（音樂 1 1-1 起）：他是上層', '動作「跳躍·T」（音樂 1 3-1 起）：只有他，會整個刪掉'],
+			items: ['動作「技巧·Lib」（音樂 1 的 1-1 起）：他是上層', '動作「跳躍·T」（音樂 1 的 3-1 起）：只有他，會整個刪掉'],
 			whyItems: [
 				{
 					code: 'members_delete_item_role',
@@ -317,7 +317,7 @@ describe('刪隊員', () => {
 	it('分組的動作：看他那一組，寫第幾組會沒有那個角色', () => {
 		expect(deleteMember(libSample(), 'm1')).toMatchObject({
 			message: '刪掉隊員「小美」（標記 1、上層）：他在 1 個動作裡，「技巧·Lib」第 1 組會沒有上層；後面 3 個人的號碼會往前遞補',
-			items: ['動作「技巧·Lib」（音樂 1 1-1 起）：他是第 1 組的上層']
+			items: ['動作「技巧·Lib」（音樂 1 的 1-1 起）：他是第 1 組的上層']
 		});
 	});
 

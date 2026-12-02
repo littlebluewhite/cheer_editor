@@ -334,6 +334,12 @@ describe('貼上名單加隊員', () => {
 		]);
 	});
 
+	it('頓號「、」也當三欄的分隔：表單選的性別、全局角色不套到這一行；標題列「名字、性別、全局角色」跳過（U11）', () => {
+		const r = addMemberLines(newFlow(), '名字、性別、全局角色\n阿明、男、底層', picked);
+		expect(r).toMatchObject({ kind: 'ok', errors: [], rejected: [] });
+		expect(okFlow(r).members).toMatchObject([{ name: '阿明', gender: 'M', globalRole: 'base' }]);
+	});
+
 	it('跳過標題列', () => {
 		for (const header of ['名字\t性別\t全局角色', '姓名,性別,角色', 'name gender role']) {
 			const r = addMemberLines(newFlow(), `${header}\n小A\t女\t上層`, none);
@@ -408,16 +414,29 @@ describe('貼上名單加隊員', () => {
 	});
 
 	it('超過 40 人：一個都不加，寫還能加幾人，其他錯誤也一起列出', () => {
-		const full = okFlow(addMemberLines(newFlow(), Array.from({ length: 39 }, (_, i) => `隊員${i + 1}`).join('\n'), picked));
-		expect(addMemberLines(full, '小A\n小B\t男孩\t底層', picked)).toEqual({
+		const full = okFlow(addMemberLines(newFlow(), Array.from({ length: 38 }, (_, i) => `隊員${i + 1}`).join('\n'), picked));
+		expect(addMemberLines(full, '小A\n小B\t男孩\t底層\n小C\n小D', picked)).toEqual({
 			kind: 'blocked',
-			message: '「小B」：性別要寫「男」或「女」\n一支流程最多 40 人，這次加 2 人，只能再加 1 人',
+			message: '「小B」：性別要寫「男」或「女」\n一支流程最多 40 人，這次加 3 人，只能再加 2 人',
 			why: {
 				code: 'members_lines',
 				first: { code: 'members_named', names: { code: 'members_quoted', name: '小B' }, problem: { code: 'members_line_gender' } },
-				rest: { code: 'members_too_many', max: 40, count: 2, left: 1 }
+				rest: { code: 'members_too_many', max: 40, count: 3, left: 2 }
 			}
 		});
+	});
+
+	it('寫錯的行不算進 40 人上限：好的行剛好補滿就照加，寫錯的行留下（B36）', () => {
+		const ten = okFlow(addMemberLines(newFlow(), Array.from({ length: 10 }, (_, i) => `隊員${i + 1}`).join('\n'), picked));
+		const good = Array.from({ length: 30 }, (_, i) => `新人${i + 1}`);
+		const r = addMemberLines(ten, [...good, '小B\t男孩\t底層'].join('\n'), picked);
+		expect(r.kind).toBe('ok');
+		if (r.kind !== 'ok') return;
+		expect(r.flow.members).toHaveLength(40);
+		expect(r.rejected).toEqual(['小B\t男孩\t底層']);
+		expect(r.errors).toEqual([
+			{ code: 'members_named', names: { code: 'members_quoted', name: '小B' }, problem: { code: 'members_line_gender' } }
+		]);
 	});
 });
 

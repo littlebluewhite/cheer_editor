@@ -80,7 +80,7 @@ describe('刪隊員的確認', () => {
 		const box = screen.getByRole('alertdialog');
 		expect(box.textContent).toContain('「技巧·Lib」第 1 組會沒有上層');
 		expect(box.textContent).toContain('後面 4 個人的號碼會往前遞補');
-		expect(box.textContent).toContain('動作「技巧·Lib」（音樂 1 1-1 起）：他是第 1 組的上層');
+		expect(box.textContent).toContain('動作「技巧·Lib」（音樂 1 的 1-1 起）：他是第 1 組的上層');
 	});
 });
 
@@ -99,17 +99,45 @@ describe('打號碼排順序', () => {
 		expect(session.flow!.members.map((m) => m.name)).toEqual(['小美', '小A', '小B', '小芳', '阿強']);
 	});
 
-	it('打超過人數就排到最後；打的不是號碼、按 Esc 就不動', async () => {
+	it('打的不是 1–人數的整數（abc、2.5、0、-3、99）：框變紅、那一列下面寫範圍、不動；再打字就收掉，按 Esc 不改（U44）', async () => {
 		const session = await setup(five());
 		await fireEvent.click(screen.getByRole('button', { name: '改第 1 位隊員的號碼' }));
-		await fireEvent.change(screen.getByLabelText('第 1 位隊員的號碼'), { target: { value: '99' } });
-		expect(names()).toEqual(['小A', '小B', '小芳', '阿強', '小美']);
-		await fireEvent.click(screen.getByRole('button', { name: '改第 1 位隊員的號碼' }));
-		await fireEvent.change(screen.getByLabelText('第 1 位隊員的號碼'), { target: { value: 'abc' } });
-		await fireEvent.click(screen.getByRole('button', { name: '改第 1 位隊員的號碼' }));
-		await fireEvent.keyDown(screen.getByLabelText('第 1 位隊員的號碼'), { key: 'Escape' });
+		const no = screen.getByLabelText('第 1 位隊員的號碼') as HTMLInputElement;
+		for (const text of ['abc', '2.5', '0', '-3', '99']) {
+			await fireEvent.change(no, { target: { value: text } });
+			expect(screen.getByLabelText('第 1 位隊員的號碼')).toBe(no);
+			expect(no.getAttribute('aria-invalid')).toBe('true');
+			const alert = screen.getByRole('alert');
+			expect(alert.textContent).toBe('號碼要是 1–5 的整數');
+			expect(alert.closest('li')).toBe(no.closest('li'));
+			expect(no.getAttribute('aria-errormessage')).toBe(alert.id);
+			expect(no.value).toBe(text);
+		}
+		await fireEvent.input(no, { target: { value: '２' } });
+		expect(screen.queryByRole('alert')).toBeNull();
+		expect(no.getAttribute('aria-invalid')).toBeNull();
+		await fireEvent.keyDown(no, { key: 'Escape' });
 		expect(screen.queryByLabelText('第 1 位隊員的號碼')).toBeNull();
-		expect(session.flow!.members.map((m) => m.name)).toEqual(['小A', '小B', '小芳', '阿強', '小美']);
+		expect(session.flow!.members.map((m) => m.name)).toEqual(['小美', '小A', '小B', '小芳', '阿強']);
+		expect(session.canUndo).toBe(false);
+	});
+
+	it('全形數字也認得：打「３」移到第三個', async () => {
+		await setup(five());
+		await fireEvent.click(screen.getByRole('button', { name: '改第 1 位隊員的號碼' }));
+		await fireEvent.change(screen.getByLabelText('第 1 位隊員的號碼'), { target: { value: ' ３ ' } });
+		expect(names()).toEqual(['小A', '小B', '小美', '小芳', '阿強']);
+	});
+
+	it('號碼打錯了、點到別的地方：號碼框收起來，紅字一起收掉', async () => {
+		await setup(five());
+		await fireEvent.click(screen.getByRole('button', { name: '改第 2 位隊員的號碼' }));
+		const no = screen.getByLabelText('第 2 位隊員的號碼');
+		await fireEvent.change(no, { target: { value: '0' } });
+		expect(screen.getByRole('alert')).toBeTruthy();
+		await fireEvent.blur(no);
+		expect(screen.queryByLabelText('第 2 位隊員的號碼')).toBeNull();
+		expect(screen.queryByRole('alert')).toBeNull();
 	});
 
 	it('改號碼時按 Esc：焦點回到那一列的圓圈，不掉到整個頁面（#205）', async () => {

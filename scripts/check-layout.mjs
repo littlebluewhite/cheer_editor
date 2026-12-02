@@ -4406,7 +4406,7 @@ await check('被截短的字（「…」、輸入框裝不下）都有 title 寫
  * 不在這裡的字一律要 4.5:1。
  */
 const CONTRAST_ALLOW = [
-	{ sel: '.lab.idle .name', 原因: '泳道裡這一刻「閒」的人名字刻意調淡：淡下去才一眼看出誰在忙（旁邊有深色的「閒」字）', 最少: 2 },
+	{ sel: '.lab.idle .name', 原因: '泳道裡這一刻「閒」的人名字刻意調淡：淡下去才一眼看出誰在忙（旁邊有深色的「空檔」字）', 最少: 2 },
 	{ sel: '.walk-tools .clash-mark', 原因: '圖例的 ✕ 是圖形不是字（WCAG 1.4.11 只要 3:1），顏色要跟場上的撞位 ✕ 一樣才對得起來', 最少: 3 },
 	{
 		sel: 'button.bar > b, button.bar > .role',
@@ -4661,6 +4661,77 @@ await check('流程設定：任務角色的名字框放得下 8 個字（U91）'
 	const r = await js(`const i = document.querySelector('.flow-dialog .role-list input');
 		return { 字寬: i.scrollWidth, 框寬: i.clientWidth };`);
 	return { ok: r.字寬 <= r.框寬, value: r };
+});
+
+// ---------- 隊員名單（#425） ----------
+
+/** 開一份流程（libSample 再照 more 改），切到隊員分頁。 */
+async function openMembers(more = '') {
+	await setViewport(1440, 900);
+	await openPracticeFlow(more);
+	await js(`document.getElementById('tab-members').click()`);
+	await waitFor(() => js(`return !!document.querySelector('.members li .no')`));
+	await sleep(200);
+}
+
+/**
+ * 在頁面裡跑：名單上擠到的標記、名字欄的左邊（對齊就只有一個值）、排錯的列。
+ * 排錯：電腦上名字、選單、按鈕在同一行；觸控（pointer: coarse）時名字自己一行，選單和按鈕在下一行。
+ */
+const ROSTER_JS = `const nos = [...document.querySelectorAll('.members li .no')];
+		const coarse = matchMedia('(pointer: coarse)').matches;
+		const rowOf = (li) => {
+			const name = li.querySelector('.name-cell').getBoundingClientRect();
+			const select = li.querySelector('select').getBoundingClientRect();
+			const remove = li.querySelector('.remove').getBoundingClientRect();
+			const below = select.top >= name.bottom - 0.5 && Math.abs(remove.top - select.top) < 12;
+			const same = Math.abs(select.top - name.top) < 12 && Math.abs(remove.top - name.top) < 12;
+			return coarse ? below : same;
+		};
+		// 圓圈高度是固定的：字擠成上下兩行時圓圈不會變高，要量字排成幾行、有沒有超出圓圈
+		const squeezed = (n) => {
+			const range = document.createRange();
+			range.selectNodeContents(n);
+			const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+			const text = range.getBoundingClientRect();
+			const box = n.getBoundingClientRect();
+			return lines > 1 || text.left < box.left - 0.5 || text.right > box.right + 0.5;
+		};
+		return {
+			擠到的標記: nos.filter(squeezed).map((n) => n.textContent + ' ' + Math.round(n.getBoundingClientRect().width) + 'px'),
+			名字欄的左邊: [...new Set([...document.querySelectorAll('.members li .name-cell input')].map((i) => Math.round(i.getBoundingClientRect().left)))],
+			排錯的列: [...document.querySelectorAll('.members li')].filter((li) => !rowOf(li)).map((li) => li.querySelector('.name-cell input').value)
+		};`;
+
+await check('隊員名單：標記是開頭字時，兩個字的標記拉成膠囊、不疊成兩行、不超出；每一列的名字欄還是對齊；觸控時名字一行、選單和按鈕排第二行（B28）', async () => {
+	await openMembers(`flow = core.addMembers(flow, ['王小明', '王小美', '隊員01'].map((name) => ({ name, gender: 'F', globalRole: 'base' }))).flow;
+		flow = core.setMarkers(flow, 'initial').flow;`);
+	const value = { 1440: await js(ROSTER_JS) };
+	await setTouchViewport(1024, 768);
+	value['1024 觸控'] = await js(ROSTER_JS);
+	await clearTouch();
+	await setViewport(1440, 900);
+	const good = (r) => r.擠到的標記.length === 0 && r.名字欄的左邊.length === 1 && r.排錯的列.length === 0;
+	return { ok: good(value[1440]) && good(value['1024 觸控']), value };
+});
+
+await check('隊員名單：點號碼圓圈改號碼，框至少 36 px 寬（兩位數不擠），名字欄不會被推走（U44）', async () => {
+	await openMembers();
+	const circle = await rectOf('.members li .no');
+	const moved = await staysPut({ 名字欄: '.members li .name-cell input' }, () => click(circle.x, circle.y), `document.querySelector('.members .no-input')`);
+	const width = await js(`return Math.round(document.querySelector('.members .no-input')?.getBoundingClientRect().width ?? 0)`);
+	return { ok: moved.ok && width >= 36, value: { 號碼框寬: width, ...moved.value } };
+});
+
+await check('隊員名單：滿 40 人時加隊員的名字框和選單是灰底，看起來就不能打（U67）', async () => {
+	await setViewport(1440, 900);
+	await openBigFlow();
+	await js(`document.getElementById('tab-members').click()`);
+	await waitFor(() => js(`return !!document.querySelector('.members .add textarea:disabled')`));
+	const r = await js(`const bg = (sel) => getComputedStyle(document.querySelector(sel)).backgroundColor;
+		return { 名字框: bg('.members .add textarea'), 選單: bg('.members .add select'), 表單: bg('.members .add') };`);
+	const gray = (c) => c !== 'rgb(255, 255, 255)' && c !== r.表單;
+	return { ok: gray(r.名字框) && gray(r.選單), value: r };
 });
 
 if (pageErrors.length) {
