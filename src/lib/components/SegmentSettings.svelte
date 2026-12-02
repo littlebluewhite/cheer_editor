@@ -392,10 +392,6 @@
 							{@attach numberField('firstBeatSec', () => music?.firstBeatSec)}
 						/>
 					</label>
-					<span class="nudge">
-						<button type="button" class="ghost" aria-label={m.segment_settings_first_beat_earlier()} disabled={audioLoading || music.firstBeatSec <= 0} onclick={() => nudgeFirstBeat(-0.01)}>−0.01</button>
-						<button type="button" class="ghost" aria-label={m.segment_settings_first_beat_later()} disabled={audioLoading} onclick={() => nudgeFirstBeat(0.01)}>+0.01</button>
-					</span>
 					{#if !readonly}{@render listen()}{/if}
 				</div>
 				{@render fieldErrors(['bpm', 'firstBeatSec'])}
@@ -446,6 +442,12 @@
 							<span class:off={zoomed}>{m.segment_settings_wave_zoom()}</span>
 							<span class:off={!zoomed}>{m.segment_settings_wave_whole()}</span>
 						</button>
+						<!-- 第一拍微調放在波形下面：放在第一拍欄位旁邊，那一排在 1440 寬就會折成兩行 -->
+						<span class="nudge">
+							<span class="hint">{m.segment_settings_first_beat()}</span>
+							<button type="button" class="ghost" aria-label={m.segment_settings_first_beat_earlier()} disabled={music.firstBeatSec <= 0} onclick={() => nudgeFirstBeat(-0.01)}>−0.01</button>
+							<button type="button" class="ghost" aria-label={m.segment_settings_first_beat_later()} onclick={() => nudgeFirstBeat(0.01)}>+0.01</button>
+						</span>
 					</div>
 				{/if}
 				<p class="hint">
@@ -569,6 +571,10 @@
 	.nudge {
 		display: inline-flex;
 		gap: 2px;
+		align-items: center;
+	}
+	.nudge .hint {
+		margin-right: 4px;
 	}
 	.nudge button {
 		font-variant-numeric: tabular-nums;
