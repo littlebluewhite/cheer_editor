@@ -262,7 +262,7 @@ describe('復原「新增動作」：播放頭和開始回到新增前（B08）'
 		await fireEvent.keyDown(window, { key: 'z', metaKey: true });
 		expect(field('名稱').value).toBe('抬人');
 		expect(page.editor.playback.sec).toBeCloseTo(9.6);
-		await fireEvent.click(screen.getByRole('button', { name: '開新的動作表單' }));
+		await fireEvent.click(screen.getByRole('button', { name: /^再加一個動作/ }));
 		expect(field('開始').value).toBe('4-1');
 	});
 
@@ -283,7 +283,7 @@ describe('復原「新增動作」：播放頭和開始回到新增前（B08）'
 		await fireEvent.keyDown(window, { key: 'z', metaKey: true, shiftKey: true });
 		expect(page.editor.playback.sec).toBeCloseTo(3.2);
 		expect(field('名稱').value).toBe('抬人');
-		expect(screen.getByRole('button', { name: '開新的動作表單' })).toBeTruthy();
+		expect(screen.getByRole('button', { name: /^再加一個動作/ })).toBeTruthy();
 	});
 });
 
