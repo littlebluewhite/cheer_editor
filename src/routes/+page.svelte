@@ -56,7 +56,7 @@
 	import { joinText, reasonText, whyText } from '#lib/reason-text.js';
 	import { droppedTexts } from '#lib/cloud-steps.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { isTextEntry, ownsKey } from '#lib/key-owner.js';
+	import { isTextEntry, ownsKey, spacePlaysIn } from '#lib/key-owner.js';
 	import ActionDetail from '#lib/components/ActionDetail.svelte';
 	import Bookmarks from '#lib/components/Bookmarks.svelte';
 	import ActionForm from '#lib/components/ActionForm.svelte';
@@ -70,7 +70,7 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import LanguagePicker from '#lib/components/LanguagePicker.svelte';
 	import Modal from '#lib/components/Modal.svelte';
-	import { covered, covers, saveKey } from '#lib/overlay.svelte.js';
+	import { covered, covers, dialogOpen, saveKey, topDialog } from '#lib/overlay.svelte.js';
 	import MemberPanel from '#lib/components/MemberPanel.svelte';
 	import MemberPicker from '#lib/components/MemberPicker.svelte';
 	import NewFlowForm from '#lib/components/NewFlowForm.svelte';
@@ -199,6 +199,8 @@
 	}
 
 	let openSegmentId = $state<string | null>(null);
+	/** 「放入音樂」選好的檔：剛建好的段設定打開就載入（U07）；打開別段時不帶。 */
+	let openSegmentFile = $state.raw<File | null>(null);
 	let settingsOpen = $state(false);
 	/** 雲端流程的分享對話框開著。 */
 	let shareOpen = $state(false);
@@ -671,6 +673,8 @@
 
 	/** 編輯畫面：它外面的對話框（段設定、流程設定、八拍表、輸出影片、「還沒存」的問題…）蓋在上面時點不到、Tab 不到（#lib/overlay.svelte.ts 判斷）。 */
 	let editorEl = $state<HTMLElement>();
+	/** 有對話框開著（段設定、八拍表、名詞對照表…）：提示改放在對話框上層，看得到、「復原」按得到（U02）。 */
+	const toastOnTop = $derived(dialogOpen());
 
 	/**
 	 * 下一個操作（按下滑鼠、手指、鍵盤）就收掉提示泡泡；按在泡泡上（「復原」、✕）不算。先收，操作自己的提示才放得上去。
@@ -684,6 +688,10 @@
 	// 空白鍵：它不用（按鈕、勾選框、節拍器、重複、檢視、段按鈕…）就一律播放／暫停（Enter 照樣按下）。
 	/** 按下的空白鍵拿去播放／暫停了：放開時也攔下來。 */
 	let spaceUsed = false;
+	/** 上方列的播放鈕：用滑鼠選完播放速度，焦點移過來（U74）。 */
+	let playButton = $state<HTMLButtonElement>();
+	/** 播放速度是用滑鼠（不是鍵盤）選的。 */
+	let speedByPointer = false;
 
 	/** 復原、重做：焦點在輸入框裡時，先把打了還沒送出的字送出去，再退回流程，欄位照退回的流程重畫。 */
 	function undoKey(redoing: boolean) {
@@ -723,9 +731,12 @@
 		if (e.key === ' ') {
 			// 元件自己用了空白鍵（例：隊員號碼的圓圈）就不播放
 			if (e.repeat || e.defaultPrevented) return;
-			// 對話框開著時只能暫停（播放自己管，頁面告訴它對話框有沒有開）
+			// 對話框開著時只能暫停（播放自己管，頁面告訴它對話框有沒有開）；段設定裡也能開始播，跟它的播放鈕一樣（U12、U72）
 			// Shift＋空白鍵：停的時候做跟「停下來回到起播點」相反的事
-			spaceUsed = !ownsKey(target, ' ') && playback.space(covered(), e.shiftKey);
+			const segDialog = document.querySelector('[data-space-plays]');
+			const segmentId = spacePlaysIn(target, segDialog && topDialog(segDialog) ? segDialog : null);
+			spaceUsed =
+				!ownsKey(target, ' ') && (segmentId ? (playback.toggleIn(segmentId, e.shiftKey), true) : playback.space(covered(), e.shiftKey));
 			if (spaceUsed) e.preventDefault();
 			return;
 		}
@@ -835,9 +846,9 @@
 		style:--timeline-h={timelineDivider.px === null ? undefined : `clamp(${TIMELINE_MIN_PX}px, ${timelineDivider.px}px, calc(100dvh - ${fieldKeepPx()}px))`}
 		style:--inspector-w="{inspectorPx}px"
 	>
-		<!-- 提示（存檔、開檔的結果…）：編排時浮在場地上，練習時浮在練習畫面上 -->
+		<!-- 提示（存檔、開檔的結果…）：編排時浮在場地上，練習時浮在練習畫面上；對話框開著時放到對話框上層（見 .dialog-toast） -->
 		{#snippet noticeToast()}
-			<NoticeToast onundo={undo} />
+			{#if !toastOnTop}<NoticeToast onundo={undo} />{/if}
 		{/snippet}
 		<!-- 「我」選單：手機的檢視畫面和電腦的檢視模式右邊欄共用（一次只出現一個） -->
 		{#snippet mePicker(hint: string)}
@@ -868,6 +879,7 @@
 				<button
 					type="button"
 					class="play"
+					bind:this={playButton}
 					class:on={playback.playing}
 					class:loading={musicLoading}
 					aria-label={playback.playing ? m.editor_pause() : musicLoading ? m.editor_music_loading() : m.editor_play()}
@@ -964,7 +976,13 @@
 					aria-label={m.editor_speed()}
 					title={m.editor_speed_title()}
 					value={String(playback.rate)}
-					onchange={(e) => playback.setRate(Number(e.currentTarget.value))}
+					onpointerdown={() => (speedByPointer = true)}
+					onkeydown={() => (speedByPointer = false)}
+					onchange={(e) => {
+						playback.setRate(Number(e.currentTarget.value));
+						// 用滑鼠選完：焦點移到播放鈕，直接按空白鍵就播（U74）。用鍵盤換的留在選單，方向鍵可以接著換
+						if (speedByPointer && playButton && !playButton.disabled) playButton.focus();
+					}}
 				>
 					{#each SPEEDS as rate (rate)}<option value={String(rate)}>{rate}x</option>{/each}
 				</select>
@@ -1493,7 +1511,7 @@
 				<div class="panel" id="panel-action" role="tabpanel" aria-labelledby="tab-action" hidden={!session.editable || editor.inspectorTab !== 'action'}>
 					<MemberPicker />
 					<WalkForm />
-					<ActionForm {cellAt} onopensegment={(id) => (openSegmentId = id)} />
+					<ActionForm {cellAt} onopensegment={(id) => ((openSegmentId = id), (openSegmentFile = null))} />
 				</div>
 				<div class="panel" id="panel-members" role="tabpanel" aria-labelledby="tab-members" hidden={!session.editable || editor.inspectorTab !== 'members'}>
 					<MemberPanel />
@@ -1536,7 +1554,13 @@
 			></div>
 
 			<section class="timeline-host" aria-label={m.editor_timeline()} tabindex="-1" hidden={view === 'practice'} bind:this={timelineHost}>
-				<Timeline onopensegment={(id) => (openSegmentId = id)} clashes={allClashes} />
+				<Timeline
+					onopensegment={(id, file) => {
+						openSegmentId = id;
+						openSegmentFile = file ?? null;
+					}}
+					clashes={allClashes}
+				/>
 			</section>
 		{/if}
 		{#if view === 'practice'}
@@ -1570,6 +1594,7 @@
 		{#key openSegmentId}
 			<SegmentSettings
 				segmentId={openSegmentId}
+				file={openSegmentFile}
 				{waveXToSec}
 				onclose={() => {
 					playback.stopPreview();
@@ -1635,6 +1660,10 @@
 				</div>
 			{/snippet}
 		</Modal>
+	{/if}
+	{#if toastOnTop}
+		<!-- 對話框（段設定、八拍表…）開著時，提示浮在對話框上層：⌘Z 退了對話框外的東西也看得到退了什麼（U02） -->
+		<div class="dialog-toast"><NoticeToast onundo={undo} /></div>
 	{/if}
 {:else}
 	{#snippet startForm()}
@@ -3748,7 +3777,8 @@
 	}
 	.brand {
 		flex: 1;
-		min-width: 0;
+		/* 名字很長時帳號選單先縮（B23），網站名字至少留這麼寬，不擠成一字一行 */
+		min-width: 5em;
 		font-weight: 800;
 		color: var(--ink);
 	}
@@ -3860,6 +3890,12 @@
 		font-size: 12px;
 	}
 
+	/* 對話框開著時的提示：釘在視窗下方中間，蓋過對話框的背景（50）和八拍表（60） */
+	.dialog-toast :global(div.toast) {
+		position: fixed;
+		bottom: max(16px, env(safe-area-inset-bottom));
+		z-index: 70;
+	}
 	/* 首頁的提示浮在視窗下方中間（NoticeToast 自己是 absolute，這裡釘在視窗上） */
 	.home-toast :global(div.toast) {
 		position: fixed;

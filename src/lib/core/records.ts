@@ -308,8 +308,17 @@ export function undoRecords(before: Flow, after: Flow, current: Flow): Flow {
 	});
 }
 
-/** 重做一步：換上改之後的流程（after），帶著現在的紀錄，再把這一步（before → after）拿掉的紀錄拿掉一次。 */
+/**
+ * 重做一步：換上改之後的流程（after），帶著現在的紀錄，再把這一步（before → after）拿掉的紀錄拿掉一次。
+ * 復原時對不上而丟掉的紀錄（after 有、before 沒有，例：這一步分出的組之後才記的那幾次）跟復原一樣加回來（U22）：
+ * 重做時 before 是復原換上的、after 是復原前的流程（LocalUndo 放進重做那一邊的兩份）。
+ */
 export function redoRecords(before: Flow, after: Flow, current: Flow): Flow {
+	return undoRecords(after, before, stripRecords(before, after, current));
+}
+
+/** 換上 after，帶著現在的紀錄，再把 before → after 拿掉的紀錄拿掉一次。 */
+function stripRecords(before: Flow, after: Flow, current: Flow): Flow {
 	return replayRecords(after, before, after, current, (_action, currentRecords, lost) => {
 		const beforeById = byId(lost.before);
 		const afterById = byId(lost.after);

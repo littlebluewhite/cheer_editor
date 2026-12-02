@@ -536,3 +536,213 @@ describe('切不開段：說下一步怎麼做（U70）', () => {
 		expect(dialog.getByRole('alert').textContent).toBe('動作「騰翻」（2-7 起）跨過 3-1，切不開：先把那個動作移開或改短，或換一個八拍切');
 	});
 });
+
+describe('還沒有段時「放入音樂」（U07）', () => {
+	const empty = () => flowOf(createFlow({ name: '全國賽', field: { strips: 9, layout: 'vertical' } }));
+	const mp3 = () => new File([new Uint8Array([1])], '主歌.mp3', { type: 'audio/mpeg' });
+
+	it('選了檔：建好音樂段、打開它的段設定、載入音樂照長度算好；BPM 還是預設的提醒照樣出來', async () => {
+		const { session } = await open(empty(), 30);
+		await fireEvent.change(screen.getByLabelText('♪ 放入音樂'), { target: { files: [mp3()] } });
+		const dialog = within(screen.getByRole('dialog', { name: '音樂 1 設定' }));
+		await vi.waitFor(() => expect(field(dialog, '八拍數').value).toBe('10'));
+		expect(session.flow!.audio.map((a) => a.name)).toEqual(['主歌.mp3']);
+		expect(dialog.getAllByRole('note').map((n) => n.textContent)).toEqual([expect.stringContaining('BPM 還是預設的 150')]);
+	});
+
+	it('選檔時按取消：不加段', async () => {
+		const { session } = await open(empty(), 30);
+		await fireEvent.change(screen.getByLabelText('♪ 放入音樂'), { target: { files: [] } });
+		expect(session.flow!.segments).toEqual([]);
+		expect(screen.queryByRole('dialog')).toBeNull();
+	});
+
+	it('讀不出來的檔：段建好了，原因寫在段設定的音樂檔那一區', async () => {
+		const page = editorPage(empty(), { decode: async () => Promise.reject(new Error('壞了')) });
+		render(Page, page.props);
+		await fireEvent.change(screen.getByLabelText('♪ 放入音樂'), { target: { files: [mp3()] } });
+		const dialog = within(screen.getByRole('dialog', { name: '音樂 1 設定' }));
+		await vi.waitFor(() => expect(dialog.getByRole('alert').textContent).toContain('這個音樂檔讀不出來'));
+	});
+
+	it('有段以後就沒有「放入音樂」', async () => {
+		await open(oneMusic(), 30);
+		expect(screen.queryByLabelText('♪ 放入音樂')).toBeNull();
+	});
+});
+
+describe('段設定裡播放、暫停（U12、U72、U73）', () => {
+	/** 音樂 1（a1，150 BPM、8 個八拍 = 25.6 秒）→ 音樂 2（同一個檔）；音樂檔 60 秒。 */
+	async function twoMusic(engine = createFakeEngine()) {
+		let flow = flowOf(loadSegmentAudio(oneMusic(), 's1', '歌.mp3'));
+		flow = flowOf(addSegment(flow, 'music'));
+		flow = flowOf(updateSegment(flow, 's2', { audioId: 'a1' }));
+		return { ...(await open(flow, 60, true, engine)), engine };
+	}
+
+	/** 焦點所在的地方按空白鍵（放開也按）；回傳按下時有沒有被攔下來（false 就是頁面拿去用了）。 */
+	async function space() {
+		const el = document.activeElement!;
+		const down = await fireEvent.keyDown(el, { key: ' ' });
+		await fireEvent.keyUp(el, { key: ' ' });
+		return down;
+	}
+
+	const pauseIn = (dialog: ReturnType<typeof within>) => dialog.queryByRole('button', { name: '暫停' });
+
+	it('停著打開段設定：空白鍵、「播放這一段」都能開始播，邊聽邊敲擊測速（U12）', async () => {
+		await twoMusic();
+		const dialog = await settings('音樂 1');
+		expect(await space()).toBe(false);
+		expect(pauseIn(dialog)).toBeTruthy();
+		await fireEvent.click(pauseIn(dialog)!);
+		await fireEvent.click(dialog.getByRole('button', { name: '播放這一段' }));
+		expect(pauseIn(dialog)).toBeTruthy();
+	});
+
+	it('播放頭不在這一段：從這一段的開頭播（U12）', async () => {
+		const { editor } = await twoMusic();
+		editor.playback.seek(3);
+		const dialog = await settings('音樂 2');
+		await fireEvent.click(dialog.getByRole('button', { name: '播放這一段' }));
+		expect(editor.playback.sec).toBeCloseTo(25.6);
+		// 播放頭本來就在這一段：照播放頭播
+		await fireEvent.click(pauseIn(dialog)!);
+		editor.playback.seek(30);
+		await tick();
+		await fireEvent.click(dialog.getByRole('button', { name: '播放這一段' }));
+		expect(editor.playback.sec).toBeCloseTo(30);
+	});
+
+	it('段設定裡的「暫停」和空白鍵一樣：停下來回到起播點（U72）', async () => {
+		const { editor, engine } = await twoMusic();
+		editor.playback.seek(5);
+		const dialog = await settings('音樂 1');
+		for (const stop of [() => fireEvent.click(pauseIn(dialog)!), space]) {
+			await space();
+			// 喇叭播了 2 秒
+			engine.audible = engine.clips[0].when + 2;
+			await new Promise((r) => requestAnimationFrame(() => r(null)));
+			await tick();
+			expect(editor.playback.sec).toBeCloseTo(7);
+			await stop();
+			expect(pauseIn(dialog)).toBeNull();
+			expect(editor.playback.sec).toBeCloseTo(5);
+		}
+	});
+
+	it('點過別的按鈕（往後移、拿掉音樂）後空白鍵還是播放／暫停，不再按一次那顆鈕；敲擊測速照樣吃空白鍵（U73）', async () => {
+		const { session } = await twoMusic();
+		const dialog = await settings('音樂 1');
+		await fireEvent.click(dialog.getByRole('button', { name: '往後移' }));
+		expect(session.flow!.segments.map((s) => s.id)).toEqual(['s2', 's1']);
+		const earlier = dialog.getByRole('button', { name: '往前移' });
+		earlier.focus();
+		expect(await fireEvent.keyDown(earlier, { key: ' ' })).toBe(false);
+		// 瀏覽器是放開空白鍵才按下按鈕：放開也攔下來
+		expect(await fireEvent.keyUp(earlier, { key: ' ' })).toBe(false);
+		expect(pauseIn(dialog)).toBeTruthy();
+		expect(session.flow!.segments.map((s) => s.id)).toEqual(['s2', 's1']);
+		dialog.getByRole('button', { name: '拿掉音樂' }).focus();
+		expect(await space()).toBe(false);
+		expect(pauseIn(dialog)).toBeNull();
+		// 敲擊測速：空白鍵交給瀏覽器按下它（jsdom 不會照按鍵按，這裡只看頁面沒攔下來、沒播放）
+		dialog.getByRole('button', { name: '敲擊測速' }).focus();
+		expect(await space()).toBe(true);
+		expect(pauseIn(dialog)).toBeNull();
+	});
+
+	it('點了「拿掉音樂」（按鈕不見了，焦點掉出段設定）：空白鍵照樣能開始播', async () => {
+		await twoMusic();
+		const dialog = await settings('音樂 1');
+		// 瀏覽器點按鈕時焦點放到它上面（jsdom 的 click 不會）
+		const remove = dialog.getByRole('button', { name: '拿掉音樂' });
+		remove.focus();
+		await fireEvent.click(remove);
+		expect(dialog.queryByRole('button', { name: '拿掉音樂' })).toBeNull();
+		expect(document.activeElement).toBe(document.body);
+		expect(await space()).toBe(false);
+		expect(pauseIn(dialog)).toBeTruthy();
+	});
+
+	it('確認框（刪段）開著時：確認框的按鈕照樣用空白鍵按下', async () => {
+		await open(libSample(), 30);
+		const dialog = await settings('音樂 1');
+		await fireEvent.click(dialog.getByRole('button', { name: '刪除這一段' }));
+		within(dialog.getByRole('alertdialog')).getByRole('button', { name: '取消' }).focus();
+		expect(await space()).toBe(true);
+		expect(pauseIn(dialog)).toBeNull();
+	});
+
+	it('試聽中按空白鍵：停掉試聽，不另外開始播', async () => {
+		const { engine } = await twoMusic();
+		const dialog = await settings('音樂 1');
+		await fireEvent.click(dialog.getByRole('button', { name: '▶ 從第一拍聽 2 個八拍' }));
+		expect(engine.clicks).toHaveLength(16);
+		expect(await space()).toBe(false);
+		expect(engine.clicks).toEqual([]);
+		expect(dialog.getByRole('button', { name: '▶ 從第一拍聽 2 個八拍' })).toBeTruthy();
+		expect(pauseIn(dialog)).toBeNull();
+	});
+});
+
+describe('波形放大到第一拍附近（U13）', () => {
+	async function firstBeatAt(sec: number, engine = createFakeEngine()) {
+		let flow = flowOf(loadSegmentAudio(oneMusic(), 's1', '歌.mp3'));
+		flow = flowOf(updateSegment(flow, 's1', { firstBeatSec: sec }));
+		await open(flow, 60, true, engine);
+		return settings('音樂 1');
+	}
+
+	it('放大：第一拍前一個八拍到後兩個八拍（試聽的 2 個八拍都看得到）；點波形照放大的範圍算；再按看整首', async () => {
+		const dialog = await firstBeatAt(10);
+		const wave = dialog.getByRole('img', { name: '波形' });
+		await fireEvent.click(dialog.getByRole('button', { name: '放大第一拍附近' }));
+		// 150 BPM：一個八拍 3.2 秒
+		expect(wave.getAttribute('viewBox')).toBe('6.8 0 9.6 2');
+		vi.spyOn(wave, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 640, 100));
+		// 640 px = 9.6 秒：1 px = 0.015 秒
+		await fireEvent.click(wave, { clientX: 200 });
+		expect(field(dialog, '第一拍（秒）').value).toBe('9.8');
+		await fireEvent.click(dialog.getByRole('button', { name: '看整首' }));
+		expect(wave.getAttribute('viewBox')).toBe('0 0 60 2');
+	});
+
+	it('放大時拿掉音樂：波形回到整段（放大鈕不見了，不會卡在放大）', async () => {
+		const dialog = await firstBeatAt(10);
+		await fireEvent.click(dialog.getByRole('button', { name: '放大第一拍附近' }));
+		await fireEvent.click(dialog.getByRole('button', { name: '拿掉音樂' }));
+		// 第一拍 10 秒、段長 25.6 秒
+		expect(dialog.getByRole('img', { name: '波形' }).getAttribute('viewBox')).toBe('0 0 35.6 2');
+	});
+
+	it('第一拍靠近 0：放大範圍從 0 開始（點不到 0 前面）', async () => {
+		const dialog = await firstBeatAt(1);
+		await fireEvent.click(dialog.getByRole('button', { name: '放大第一拍附近' }));
+		expect(dialog.getByRole('img', { name: '波形' }).getAttribute('viewBox')).toBe('0 0 9.6 2');
+	});
+
+	it('第一拍可以 ±0.01 秒微調；在 0 不能再早', async () => {
+		const dialog = await firstBeatAt(0.02);
+		const earlier = dialog.getByRole('button', { name: '第一拍早 0.01 秒' }) as HTMLButtonElement;
+		await fireEvent.click(dialog.getByRole('button', { name: '第一拍晚 0.01 秒' }));
+		expect(field(dialog, '第一拍（秒）').value).toBe('0.03');
+		for (let i = 0; i < 3; i++) await fireEvent.click(earlier);
+		expect(field(dialog, '第一拍（秒）').value).toBe('0');
+		expect(earlier.disabled).toBe(true);
+	});
+
+	it('試聽時波形上有播放位置線，跟著喇叭走；停了就沒有', async () => {
+		const engine = createFakeEngine();
+		const dialog = await firstBeatAt(10, engine);
+		const line = () => dialog.getByRole('img', { name: '波形' }).querySelector('line.now');
+		expect(line()).toBeNull();
+		await fireEvent.click(dialog.getByRole('button', { name: '▶ 從第一拍聽 2 個八拍' }));
+		engine.audible = engine.clicks[0].when + 1;
+		await new Promise((r) => requestAnimationFrame(() => r(null)));
+		await tick();
+		expect(Number(line()!.getAttribute('x1'))).toBeCloseTo(11);
+		await fireEvent.click(dialog.getByRole('button', { name: '■ 停止試聽' }));
+		expect(line()).toBeNull();
+	});
+});

@@ -104,4 +104,25 @@ describe('編輯器 module：雲端流程（Node）', () => {
 		expect(s.session.flow!.bookmarks ?? []).toEqual([]);
 		expect(s.session.notice).toBe('書籤「口號」也拿掉了');
 	});
+
+	it('分出新的組、之後記了那組，復原再重做：那組記的回來，伺服器上也還在（U22）', async () => {
+		const s = await cloudEditor();
+		s.session.ask.send({ name: 'setSquad', args: ['x1', ['m4'], 3] });
+		await flush();
+		// 雲端流程的新組 id 是亂數
+		const g3 = s.session.flow!.actions[0].members.find((m) => m.memberId === 'm4')!.squad!;
+		const attempt = { date: '2026-11-04', who: g3, practice: 'drill' as const, whole: true, marks: { p1: '✓' as const } };
+		s.session.recordAsk().send({ name: 'recordAttempt', args: ['x1', attempt] });
+		await flush();
+		const records = () => s.session.flow!.actions[0].successRate!.records.map((r) => r.who);
+		expect(records()).toEqual([g3]);
+
+		s.session.undo();
+		await flush();
+		expect(records()).toEqual([]);
+		s.session.redo();
+		await flush();
+		expect(records()).toEqual([g3]);
+		expect((s.state.flows[0].records ?? []).filter((r) => !r.gone).map((r) => r.attempt.who)).toEqual([g3]);
+	});
 });

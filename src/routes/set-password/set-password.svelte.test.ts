@@ -56,11 +56,14 @@ describe('設密碼頁', () => {
 		expect(screen.getByText('設好後，你在其他裝置都會登出。同一台 iPad 上，App 和瀏覽器各存各的、各登各的：這台的瀏覽器也會登出。')).toBeTruthy();
 	});
 
-	it('密碼只打一次，旁邊「顯示」', async () => {
+	it('密碼只打一次，旁邊「顯示」；按了變「隱藏」，再按藏回去（U143）', async () => {
 		await openLink();
 		expect(screen.getAllByLabelText(/密碼/)).toHaveLength(1);
 		await fireEvent.click(screen.getByRole('button', { name: '顯示' }));
 		expect(password().type).toBe('text');
+		await fireEvent.click(screen.getByRole('button', { name: '隱藏' }));
+		expect(password().type).toBe('password');
+		expect(screen.getByRole('button', { name: '顯示' })).toBeTruthy();
 	});
 
 	it('下面算字數「N／至少 15 個字」：中文、空白、emoji 都算一個字', async () => {
@@ -94,8 +97,15 @@ describe('設密碼頁', () => {
 		expect(went).toEqual([]);
 	});
 
-	it('設好：不自動登入，跳登入頁、帶著 email', async () => {
+	it('邀請設好：直接登入，回首頁（U160）', async () => {
 		const { went, state } = await openLink();
+		await submit('啦啦隊 加油 👨‍👩‍👧 abc 12');
+		expect(state.signedIn).toBe('mei@example.com');
+		expect(went).toEqual(['/']);
+	});
+
+	it('重設密碼設好：照舊不自動登入，跳登入頁、帶著 email', async () => {
+		const { went, state } = await openLink('tok1', 'reset');
 		await submit('啦啦隊 加油 👨‍👩‍👧 abc 12');
 		expect(state.signedIn).toBeNull();
 		expect(went).toEqual(['/login?email=mei%40example.com&passwordSet=1']);
@@ -104,7 +114,8 @@ describe('設密碼頁', () => {
 	it('連結過期、用過、亂改：「這個連結不能用了」和可能的原因，沒有密碼欄', async () => {
 		await openLink('亂改的');
 		expect(screen.getByRole('heading', { name: '這個連結不能用了' })).toBeTruthy();
-		expect(screen.getByText('可能超過時間（邀請 24 小時、重設密碼 1 小時），或已經用過了。')).toBeTruthy();
+		// 也可能是後來又要了新的信，舊信的連結就作廢了（U29）
+		expect(screen.getByText('可能超過時間（邀請 24 小時、重設密碼 1 小時）、已經用過了，或你後來又要了新的信：只有最新那封的連結能用。')).toBeTruthy();
 		expect(screen.queryByLabelText('密碼')).toBeNull();
 		expect(screen.getByRole('link', { name: '重寄一封信' }).getAttribute('href')).toBe('/forgot-password');
 	});
@@ -118,7 +129,7 @@ describe('設密碼頁', () => {
 		expect(screen.getByRole('heading', { name: '設密碼' })).toBeTruthy();
 		expect(screen.queryByRole('heading', { name: '這個連結不能用了' })).toBeNull();
 		await submit('啦啦隊 加油 👨‍👩‍👧 abc 12');
-		expect(went).toEqual(['/login?email=mei%40example.com&passwordSet=1']);
+		expect(went).toEqual(['/']);
 	});
 
 	it('送出時連結剛好不能用了：換成「這個連結不能用了」', async () => {

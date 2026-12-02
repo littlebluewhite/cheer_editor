@@ -32,7 +32,7 @@ async function openSheet(flow: Flow) {
 }
 
 describe('八拍表的內容', () => {
-	it('站位寫走位的出發時間；口號段的動作寫從幾秒到幾秒和長度', async () => {
+	it('站位寫走位的出發時間；口號段的動作寫「段內」從幾秒到幾秒和長度（U101）', async () => {
 		// 範例流程（150 BPM，一個八拍 3.2 秒）：第 3 個八拍開頭（3-1）插站位 2，小美換位置，預設往前一個八拍（2-1）出發；
 		// 後面加口號 1（10 秒），2.3 秒開始喊 2 秒
 		let flow = flowOf(insertFormation(libSample(), 6.4));
@@ -45,7 +45,7 @@ describe('八拍表的內容', () => {
 		await openSheet(flow);
 		const captions = [...sheet().querySelectorAll('figcaption')].map((f) => f.textContent);
 		expect(captions).toEqual(['站位 1・1-1', '站位 2・3-1（2-1 出發）']);
-		expect(sheet().textContent).toContain('2.3 到 4.3 秒・2.0 秒');
+		expect(sheet().textContent).toContain('段內 2.3 到 4.3 秒・2.0 秒');
 	});
 
 	it('每張小站位圖的範圍都一樣（全部站位裡有人的地方合起來）', async () => {

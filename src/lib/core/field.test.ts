@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CELL_M, fieldGeometry, fieldNumbers, frontLabelAt, fullView, NUMBER_BAND } from './index';
+import { CELL_M, fieldGeometry, fieldNumbers, frontLabelAt, fullView, miniView, NUMBER_BAND } from './index';
 
 describe('場地幾何', () => {
 	it('9 條直放是 16.46 × 12.80 m、9 × 7 格', () => {
@@ -150,6 +150,32 @@ describe('場地上的號碼位置', () => {
 		const { strips, cells } = fieldNumbers(vertical, view, 0.3, 0.26);
 		expect(strips[0].at[1]).toBeCloseTo(view.y + 1.1 * 0.3);
 		expect(cells[0].at[0]).toBeCloseTo(view.x + 0.65 * 0.26);
+	});
+
+	it('八拍表的小站位圖：條號那一邊多留一條，條號寫在有人的範圍外面，不跟圓點疊在一起（B29）', () => {
+		const f = 0.5;
+		// 有人的範圍（已經留邊）：站在第 1 條前面一點、靠後面的地方，號碼條不在畫面裡
+		const box = { x: -8, y: -5, width: 6, height: 4 };
+		const v = miniView(vertical, box, f);
+		expect(v).toEqual({ x: -8, y: -5 - 1.4 * f, width: 6, height: 4 + 1.4 * f });
+		for (const { at } of fieldNumbers(vertical, v, f, f, Infinity).strips) {
+			// 字的底（基線）在範圍上面，字頂還在畫面裡
+			expect(at[1]).toBeLessThan(box.y);
+			expect(at[1] - f).toBeGreaterThanOrEqual(v.y - 1e-9);
+		}
+		const h = miniView(horizontal, box, f);
+		expect(h).toEqual({ x: -8 - 1.4 * f, y: -5, width: 6 + 1.4 * f, height: 4 });
+		for (const { at } of fieldNumbers(horizontal, h, f, f, Infinity).strips) {
+			// 置中寫的兩位數（約 1.1 個字高寬）整個在範圍左邊、畫面裡
+			expect(at[0] + 0.55 * f).toBeLessThan(box.x);
+			expect(at[0] - 0.55 * f).toBeGreaterThanOrEqual(h.x - 1e-9);
+		}
+	});
+
+	it('號碼條給 Infinity：號碼一律貼著畫面邊上，號碼條在畫面裡也一樣（小站位圖：有人站在外圍框外面也不疊）', () => {
+		const view = fullView(vertical);
+		const { strips } = fieldNumbers(vertical, { ...view, y: view.y - 2 }, 0.3, 0.26, Infinity);
+		expect(strips[0].at[1]).toBeCloseTo(view.y - 2 + 1.1 * 0.3);
 	});
 
 	it('「正面／裁判」寫在外圍框下面 0.7 m、正中間', () => {

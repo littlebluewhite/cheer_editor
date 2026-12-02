@@ -485,7 +485,7 @@ describe('編輯 session：改完跳播放頭', () => {
 	/** session 接上一個只記下「跳到哪、要不要重播」的播放。 */
 	function withJumps(flow: Flow) {
 		const jumps: { sec: number; replay: boolean }[] = [];
-		const s = new EditorSession(flow, { opened() {}, changed() {}, jump: (sec, replay) => void jumps.push({ sec, replay }) });
+		const s = new EditorSession(flow, { sec: 0, opened() {}, changed() {}, jump: (sec, replay) => void jumps.push({ sec, replay }) });
 		return { s, jumps };
 	}
 

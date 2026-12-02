@@ -26,6 +26,8 @@ use crate::mail::Mail;
 
 /// 密碼最少幾個字（看得到的字：一個中文字、一個空白、一個 emoji 都算一個）。
 pub const MIN_PASSWORD_CHARS: usize = 15;
+/// 帳號名字最多幾個字（看得到的字，跟密碼一樣算）：太長會把各頁表頭擠壞（B23）。
+pub const MAX_NAME_CHARS: usize = 30;
 const INVITE_LIFETIME: Duration = Duration::hours(24);
 const RESET_LIFETIME: Duration = Duration::hours(1);
 /// 從登入那天算，30 天一定要重登；一直在用也不延長。
@@ -112,6 +114,17 @@ pub enum PasswordProblem {
     Breached,
 }
 
+/// 帳號名字最多幾個字，給前端（`MAX_NAME_CHARS` 那個數字；ts-rs 只產生型別，所以寫成數字型別 `30`，
+/// 前端的常數宣告成這個型別，兩邊不一樣就編譯不過；這個數字和 `MAX_NAME_CHARS` 一樣，server/src/accounts.rs 的測試對著）。
+#[derive(TS)]
+#[ts(export, type = "30")]
+pub struct MaxNameChars;
+
+/// 名字（前後空白已經去掉）能不能用：不是空的、不超過 `MAX_NAME_CHARS` 個看得到的字。
+pub fn name_ok(name: &str) -> bool {
+    !name.is_empty() && name.graphemes(true).count() <= MAX_NAME_CHARS
+}
+
 // ---------- 第一個管理員 ----------
 
 /// `create-admin`：讓這個 email 的人當管理員（原本的管理員不再是），寄一封設密碼信。
@@ -135,6 +148,7 @@ pub async fn create_admin(state: &AppState, email: &str, name: Option<&str>) -> 
                 .map(str::trim)
                 .filter(|n| !n.is_empty())
                 .context("這個 email 還沒有帳號，要給名字（--name）")?;
+            anyhow::ensure!(name_ok(name), "名字最多 {MAX_NAME_CHARS} 個字：{name}");
             let (id,): (i64,) =
                 sqlx::query_as("INSERT INTO users (email, name) VALUES ($1, $2) RETURNING id")
                     .bind(email)
@@ -247,8 +261,8 @@ pub async fn password_link(
     })
 }
 
-/// 設密碼：連結不能用回 410；密碼不收回 422（連結留著）；設好回 204，連結用掉，
-/// 這個人每台裝置都登出。不自動登入。
+/// 設密碼：連結不能用回 410；密碼不收回 422（連結留著）；設好連結用掉，這個人每台裝置都登出。
+/// 邀請（第一次設密碼）設好直接登入這台（U160）：回 200、我是誰和登入 cookie。重設密碼不自動登入，回 204。
 pub async fn set_password(
     State(state): State<AppState>,
     Json(req): Json<SetPasswordRequest>,
@@ -289,8 +303,25 @@ pub async fn set_password(
         .bind(link.user_id)
         .execute(&mut *tx)
         .await?;
+    let cookie = match link.purpose {
+        LinkPurpose::Invite => Some(new_session(&mut tx, link.user_id, state.clock.now()).await?),
+        LinkPurpose::Reset => None,
+    };
     tx.commit().await?;
     signed_out(&state, link.user_id);
+    if let Some(cookie) = cookie {
+        let (email, name, is_admin): (String, String, bool) =
+            sqlx::query_as("SELECT email, name, is_admin FROM users WHERE id = $1")
+                .bind(link.user_id)
+                .fetch_one(&state.db)
+                .await?;
+        let me = Me {
+            email,
+            name,
+            is_admin,
+        };
+        return Ok(([(header::SET_COOKIE, cookie)], Json(me)).into_response());
+    }
     // 重設後寄通知信：帳號被別人用了，他也會知道。密碼已經設好，寄不出去只記在 log。
     if link.purpose == LinkPurpose::Reset {
         let mail = Mail {
@@ -345,20 +376,30 @@ pub async fn login(
             .execute(&state.db)
             .await?;
     }
+    let mut db = state.db.acquire().await?;
+    let cookie = new_session(&mut db, user_id, now).await?;
+    Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]).into_response())
+}
+
+/// 新的登入狀態（30 天）：回要給瀏覽器的 Set-Cookie。
+async fn new_session(
+    db: &mut sqlx::PgConnection,
+    user_id: i64,
+    now: DateTime<Utc>,
+) -> anyhow::Result<String> {
     let token = random_token()?;
     sqlx::query("INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ($1, $2, $3, $4)")
         .bind(sha256(&token))
         .bind(user_id)
         .bind(now)
         .bind(now + SESSION_LIFETIME)
-        .execute(&state.db)
+        .execute(&mut *db)
         .await?;
     // Max-Age 只是讓瀏覽器關掉後還留著；到期與否是伺服器照 sessions.expires_at 算。
-    let cookie = format!(
+    Ok(format!(
         "{SESSION_COOKIE}={token}; Max-Age={}; Path=/; Secure; HttpOnly; SameSite=Lax",
         COOKIE_MAX_AGE.num_seconds()
-    );
-    Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]).into_response())
+    ))
 }
 
 /// 我是誰：沒登入、登入狀態到期或被刪了回 401（`SignedOut`：是不是滿 30 天到期的）。
@@ -596,5 +637,18 @@ impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         tracing::error!(err = %self.0, "伺服器出錯");
         StatusCode::INTERNAL_SERVER_ERROR.into_response()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_name_limit_given_to_the_frontend_is_the_same_number() {
+        assert_eq!(
+            MaxNameChars::inline(&ts_rs::Config::default()),
+            MAX_NAME_CHARS.to_string()
+        );
     }
 }

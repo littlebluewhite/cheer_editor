@@ -310,7 +310,8 @@ export {
 	fieldGeometry,
 	fieldNumbers,
 	frontLabelAt,
-	fullView
+	fullView,
+	miniView
 } from './field';
 export type {
 	FieldConfig,

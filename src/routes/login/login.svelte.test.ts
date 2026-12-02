@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeOfflineStore, fakeServer, flush } from '#lib/test-fakes.js';
 import Login from './+page.svelte';
 
@@ -9,9 +9,9 @@ Element.prototype.scrollIntoView = () => {};
 const lin = { email: 'lin@example.com', name: '林教練', isAdmin: false, password: '我們這一隊今年一定會贏 go go' };
 
 /** 登入頁；went 是登入後要去的網址。 */
-function loginPage(search = '') {
+function loginPage(search = '', signedIn: string | null = null) {
 	history.replaceState(null, '', `/login${search}`);
-	const fake = fakeServer({ users: [lin] });
+	const fake = fakeServer({ users: [lin], signedIn });
 	const went: string[] = [];
 	render(Login, { server: fake.server, go: (url: string) => went.push(url) });
 	return { ...fake, went };
@@ -26,6 +26,7 @@ async function submit(email: string, password: string) {
 
 describe('登入頁', () => {
 	beforeEach(() => history.replaceState(null, '', '/'));
+	afterEach(() => vi.useRealTimers());
 
 	it('有 Email、密碼、登入；寫「沒有帳號？請管理員加你。」和不登入也能用，「回首頁」連到首頁', () => {
 		loginPage();
@@ -38,23 +39,71 @@ describe('登入頁', () => {
 		expect(home.every((a) => a.getAttribute('href') === '/')).toBe(true);
 	});
 
-	it('密碼旁邊「顯示」：按了看得到打的字', async () => {
+	it('密碼旁邊「顯示」：按了看得到打的字，按鈕變「隱藏」（U143）', async () => {
 		loginPage();
 		const password = screen.getByLabelText('密碼') as HTMLInputElement;
 		expect(password.type).toBe('password');
 		await fireEvent.click(screen.getByRole('button', { name: '顯示' }));
 		expect(password.type).toBe('text');
+		await fireEvent.click(screen.getByRole('button', { name: '隱藏' }));
+		expect(password.type).toBe('password');
 	});
 
-	it('打錯：「email 或密碼不對」，下面小字「一直進不去？請找管理員。」；沒有這個人也一樣', async () => {
-		const { went } = loginPage();
-		for (const email of ['lin@example.com', 'nobody@example.com']) {
-			await submit(email, '不對的密碼不對的密碼不對的密碼');
+	it('打錯：「email 或密碼不對」，下面小字說帳號可能被停用、請找管理員（U142）；沒有這個人、被停用也一樣', async () => {
+		const { went, state } = loginPage();
+		state.users.push({ email: 'wang@example.com', name: '王教練', isAdmin: false, password: lin.password, disabled: true });
+		for (const [email, password] of [
+			['lin@example.com', '不對的密碼不對的密碼不對的密碼'],
+			['nobody@example.com', lin.password],
+			['wang@example.com', lin.password]
+		]) {
+			await submit(email, password);
 			const alert = screen.getByRole('alert');
 			expect(alert.textContent).toContain('email 或密碼不對');
-			expect(alert.textContent).toContain('一直進不去？請找管理員。');
+			expect(alert.textContent).toContain('一直進不去？帳號可能停用了（例：要求刪除帳號），請找管理員。');
 		}
 		expect(went).toEqual([]);
+	});
+
+	it('已經登入了：寫「你已經登入了」和是誰，給「回首頁」，沒有登入表單（U141）', async () => {
+		loginPage('', lin.email);
+		await flush();
+		expect(screen.getByRole('heading', { name: '你已經登入了' })).toBeTruthy();
+		expect(screen.getByText('現在登入的是林教練（lin@example.com）。')).toBeTruthy();
+		expect(screen.getAllByRole('link', { name: '回首頁' }).some((a) => a.closest('main'))).toBe(true);
+		expect(screen.queryByLabelText('密碼')).toBeNull();
+	});
+
+	it('問不到伺服器是誰登入：照樣給登入表單', async () => {
+		history.replaceState(null, '', '/login');
+		const fake = fakeServer({ users: [lin], signedIn: lin.email });
+		fake.state.unreachable = true;
+		render(Login, { server: fake.server, go: () => {} });
+		await flush();
+		expect(screen.getByLabelText('密碼')).toBeTruthy();
+		expect(screen.queryByRole('heading', { name: '你已經登入了' })).toBeNull();
+	});
+
+	it('試太多次：寫幾點可以再試，到了那時候紅字自己收掉（U137）', async () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+		vi.setSystemTime(new Date(2026, 11, 3, 18, 40, 10));
+		const { state } = loginPage();
+		state.retryAfter = 30;
+		await fireEvent.input(screen.getByLabelText('Email'), { target: { value: 'lin@example.com' } });
+		await fireEvent.input(screen.getByLabelText('密碼'), { target: { value: lin.password } });
+		await fireEvent.click(screen.getByRole('button', { name: '登入' }));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(screen.getByRole('alert').textContent).toContain('試太多次了，請 18:40:40 以後再試');
+		await vi.advanceTimersByTimeAsync(29_000);
+		expect(screen.getByRole('alert')).toBeTruthy();
+		await vi.advanceTimersByTimeAsync(1_000);
+		expect(screen.queryByRole('alert')).toBeNull();
+
+		// 一分鐘以上：寫到分（進位，不會說早了）
+		state.retryAfter = 90;
+		await fireEvent.click(screen.getByRole('button', { name: '登入' }));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(screen.getByRole('alert').textContent).toContain('試太多次了，請 18:43 以後再試');
 	});
 
 	it('登入成功回首頁', async () => {
@@ -64,10 +113,12 @@ describe('登入頁', () => {
 		expect(went).toEqual(['/']);
 	});
 
-	it('剛設好密碼：上面綠色一行「密碼設好了，請用新密碼登入。」，email 已經填好', () => {
+	it('剛設好密碼：上面綠色一行「密碼設好了，請用新密碼登入。」，email 已經填好，游標在密碼欄（U143）', async () => {
 		loginPage('?email=lin%40example.com&passwordSet=1');
+		await flush();
 		expect(screen.getByRole('status').textContent).toBe('密碼設好了，請用新密碼登入。');
 		expect((screen.getByLabelText('Email') as HTMLInputElement).value).toBe('lin@example.com');
+		expect(document.activeElement).toBe(screen.getByLabelText('密碼'));
 	});
 
 	it('「忘記密碼？」到忘記密碼頁，帶著打好的 email', async () => {
@@ -78,19 +129,14 @@ describe('登入頁', () => {
 		expect(forgot()).toBe('/forgot-password?email=lin%40example.com');
 	});
 
-	it('試太多次：「試太多次了，請 N 秒後再試」，下面「忘記密碼的話，按『忘記密碼』重設。」；一分鐘以上寫分鐘', async () => {
+	it('試太多次：下面「忘記密碼的話，按「忘記密碼？」重設。」（U143 引號跟全站一樣），不說密碼不對', async () => {
 		const { state, went } = loginPage();
 		state.retryAfter = 30;
 		await submit('nobody@example.com', lin.password);
-		let alert = screen.getByRole('alert');
-		expect(alert.textContent).toContain('試太多次了，請 30 秒後再試');
-		expect(alert.textContent).toContain('忘記密碼的話，按『忘記密碼』重設。');
+		const alert = screen.getByRole('alert');
+		expect(alert.textContent).toContain('試太多次了');
+		expect(alert.textContent).toContain('忘記密碼的話，按「忘記密碼？」重設。');
 		expect(alert.textContent).not.toContain('email 或密碼不對');
-
-		state.retryAfter = 90;
-		await submit('lin@example.com', lin.password);
-		alert = screen.getByRole('alert');
-		expect(alert.textContent).toContain('試太多次了，請 2 分鐘後再試');
 		expect(went).toEqual([]);
 	});
 
