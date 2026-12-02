@@ -330,7 +330,7 @@ const ZH = {
 	members_no_name: '請填隊員名字',
 	members_pick_gender: '請選性別',
 	members_pick_global_role: '請選全局角色',
-	members_line_columns: '一行寫一個名字，或「名字、性別、全局角色」三欄（用 Tab、空白或逗號隔開）',
+	members_line_columns: '一行寫一個名字，或「名字、性別、全局角色」三欄（用 Tab、空白、逗號或頓號隔開）',
 	members_line_gender: '性別要寫「男」或「女」',
 	members_line_global_role: '全局角色要寫「底層」或「上層」',
 	members_line_task_role: '「{role}」是任務角色（每個動作各自設），全局角色要寫「底層」或「上層」',
@@ -365,10 +365,10 @@ const ZH = {
 	members_gender_f: '女',
 	members_gender_m: '男',
 	members_record_item: '動作「{action}」{item}',
-	members_delete_item: '動作「{action}」（{segment} {from}）',
-	members_delete_item_emptied: '動作「{action}」（{segment} {from}）：只有他，會整個刪掉',
-	members_delete_item_role: '動作「{action}」（{segment} {from}）：他是{role}',
-	members_delete_item_squad_role: '動作「{action}」（{segment} {from}）：他是第 {squad} 組的{role}',
+	members_delete_item: '動作「{action}」（{segment} 的 {from}）',
+	members_delete_item_emptied: '動作「{action}」（{segment} 的 {from}）：只有他，會整個刪掉',
+	members_delete_item_role: '動作「{action}」（{segment} 的 {from}）：他是{role}',
+	members_delete_item_squad_role: '動作「{action}」（{segment} 的 {from}）：他是第 {squad} 組的{role}',
 
 	// segment-order.ts
 	segment_order_no_segment: '找不到這一段',

@@ -265,7 +265,7 @@ export type { VideoFrameData, VideoRow } from './video-frame';
 export { actionRange, clampRange, firstBeatPreview, playbackPlan, playStartSec, rangeEnd, rangeSeconds, resumeSec, type RepeatRange } from './playback';
 export type { MetronomeClick, PlaybackClip, PlaybackPlan } from './playback';
 
-export { actionHints, duplicateNames, musicOverrunSec, samePoint, stackedMembers } from './hints';
+export { actionHints, duplicateNames, musicOverrunSec, sameNameAs, samePoint, stackedMembers } from './hints';
 
 export { deleteSegment, moveSegment, splitSegment } from './segment-order';
 
