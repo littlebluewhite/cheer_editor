@@ -45,13 +45,14 @@
 		type Clash,
 		type Cue,
 		type CueKind,
+		type Action,
 		type Flow,
 		type FormationWalk,
 		type TimePosition,
 		type Walk
 	} from '#lib/core';
 	import { actionColor, CATEGORY_COLORS } from './category-colors';
-	import { getEditorSession } from '#lib/editor-session.svelte.js';
+	import { getEditorSession, joinNotes } from '#lib/editor-session.svelte.js';
 	import { getEditor } from '#lib/editor.svelte.js';
 	import { roleText, whyText } from '#lib/reason-text.js';
 	// 泳道一人一條（{#each flow.members as m}），m 是隊員：畫面的句子叫 msg
@@ -294,10 +295,26 @@
 		if (!action || Math.abs(dx) < DRAG_PX) return;
 		const { startSec, endSec } = actionSeconds(flow, action);
 		const dSec = dx / pxPerSec;
+		const before = flow;
 		// 放開時色條已經彈回原位，還原不用再做什麼。
 		const revert = () => {};
-		if (mode === 'move') session.ask.send({ name: 'moveAction', args: [id, startSec + dSec] }, { revert });
+		if (mode === 'move') session.ask.send({ name: 'moveAction', args: [id, startSec + dSec] }, { revert, done: (r) => moved(before, action, r) });
 		else session.ask.send({ name: 'resizeAction', args: [id, endSec + dSec] }, { revert });
+	}
+
+	/**
+	 * 拖完色條補一句：拖進別段（停在段內放得下的地方）說「動作不能跨段」（U40），拖過段尾裁短了也說（U80）。
+	 * 已經停在那裡、流程沒變（不算一步）：只說這一句，不接在上一步的提示後面。
+	 */
+	function moved(before: Flow, was: Action, r: { flow: Flow; across: boolean }) {
+		const now = r.flow.actions.find((a) => a.id === was.id);
+		const notes = [
+			...(r.across ? [msg.timeline_no_cross()] : []),
+			...(now && now.length < was.length ? [msg.timeline_clipped()] : [])
+		];
+		if (!notes.length) return;
+		if (session.flow === before) session.notice = joinNotes(notes);
+		else for (const text of notes) session.noteChange(text);
 	}
 
 	/** 拉右邊時新的長度和結束拍（「16.5 拍・在 3-1& 結束」，口號段「2.5 秒・在 3.5 秒 結束」）；out = 放開會被擋。 */
