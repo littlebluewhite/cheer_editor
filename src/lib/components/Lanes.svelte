@@ -60,7 +60,7 @@
 	import { m as msg } from '#lib/paraglide/messages.js';
 	import { isTouchScreen } from '#lib/editor-layout.js';
 	import { isLongMarker } from '#lib/marker.js';
-	import { followPointer, touchOnUnpicked } from './pointer';
+	import { edgeScroll, followPointer, touchOnUnpicked } from './pointer';
 
 	interface Props {
 		/** 時間軸 1 秒幾 px。 */
@@ -280,16 +280,30 @@
 		if (e.button !== 0 || touchOnUnpicked(e, id === selectedActionId)) return;
 		const mode = (e.target as Element).closest('[data-resize]') ? 'resize' : 'move';
 		drag = { id, mode, x0: e.clientX, dx: 0, memberId };
+		// 拖到時間軸左右邊緣：時間軸自己捲過去，色條照捲了多少跟著走（U76）
+		const scroller = (e.target as Element).closest<HTMLElement>('.timeline');
+		const scroll0 = scroller?.scrollLeft ?? 0;
+		let clientX = e.clientX;
+		const update = () => {
+			if (drag) drag.dx = clientX - drag.x0 + (scroller ? scroller.scrollLeft - scroll0 : 0);
+		};
+		const edge = scroller && edgeScroll(scroller, labs[memberId]?.offsetWidth ?? 0, update);
 		followPointer(
 			e,
 			(ev) => {
-				if (drag) drag.dx = ev.clientX - drag.x0;
+				clientX = ev.clientX;
+				edge?.move(clientX);
+				update();
 			},
 			() => {
+				edge?.stop();
 				if (drag) drop(drag.id, drag.mode, drag.dx);
 				drag = null;
 			},
-			() => (drag = null)
+			() => {
+				edge?.stop();
+				drag = null;
+			}
 		);
 	}
 

@@ -57,6 +57,47 @@ export function onEscape(cancel: () => void): () => void {
 	return off;
 }
 
+/** 拖到離捲動區邊緣這麼近（px）就開始自己捲。 */
+const EDGE_PX = 32;
+/** 自己捲最快一格畫面捲幾 px（拖到邊緣外面時）。 */
+const EDGE_MAX_STEP = 16;
+
+/**
+ * 拖東西拖到橫向捲動區的左右邊緣（離邊 EDGE_PX 以內，或拖出去）時，按著不動也慢慢捲過去，越靠邊越快（U76）。
+ * inset：左邊被黏住的欄位（例：時間軸的名字欄）蓋住的寬度，從它的右緣算邊緣。
+ * onscroll：捲了一下（滑鼠可能沒動）就叫它，拖的東西照新的捲動位置重算。
+ * 拖的時候每次移動呼叫 move(clientX)；放開、取消時呼叫 stop()。
+ */
+export function edgeScroll(scroller: HTMLElement, inset: number, onscroll: () => void) {
+	let x: number | null = null;
+	let frame = 0;
+	const step = () => {
+		frame = 0;
+		if (x === null) return;
+		const r = scroller.getBoundingClientRect();
+		const lo = r.left + inset + EDGE_PX;
+		const hi = r.right - EDGE_PX;
+		const into = x > hi ? x - hi : x < lo ? x - lo : 0;
+		if (!into) return;
+		const before = scroller.scrollLeft;
+		scroller.scrollLeft += Math.sign(into) * Math.max(1, Math.round(Math.min(1, Math.abs(into) / EDGE_PX) * EDGE_MAX_STEP));
+		if (scroller.scrollLeft === before) return;
+		onscroll();
+		frame = requestAnimationFrame(step);
+	};
+	return {
+		move(clientX: number) {
+			x = clientX;
+			if (!frame) frame = requestAnimationFrame(step);
+		},
+		stop() {
+			x = null;
+			cancelAnimationFrame(frame);
+			frame = 0;
+		}
+	};
+}
+
 /** 手指按在還沒選中的東西上：不拖，讓畫面捲動；點一下會選中它，選中了才拖得動（docs/adr/0005-ipad-touch.md）。 */
 export function touchOnUnpicked(e: PointerEvent, picked: boolean): boolean {
 	return e.pointerType === 'touch' && !picked;

@@ -286,9 +286,10 @@
 		flex: none;
 		height: 100%;
 	}
-	/* 縮圖的左邊對齊站位的時間點。 */
+	/* 縮圖的左邊對齊站位的時間點。疊在時間軸畫的播放頭線（站位列那一段）上面：按在縮圖上是點縮圖。 */
 	.th {
 		position: absolute;
+		z-index: 1;
 		top: 6px;
 		width: 80px;
 		height: 64px;

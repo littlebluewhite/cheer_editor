@@ -69,6 +69,15 @@ describe('播放頭', () => {
 		await fireEvent.pointerUp(window, { clientX: 8 * 16 });
 		expect(screen.getByLabelText('目前位置').textContent).toBe('音樂 1 3-5');
 	});
+
+	it('播放頭線經過站位列的那一段也能拖（B35）', async () => {
+		setup();
+		const line = document.querySelector<HTMLElement>('.film-pin .ph-film')!;
+		await fireEvent.pointerDown(line, { clientX: 0, button: 0 });
+		await fireEvent.pointerMove(window, { clientX: 8 * 16 });
+		await fireEvent.pointerUp(window, { clientX: 8 * 16 });
+		expect(screen.getByLabelText('目前位置').textContent).toBe('音樂 1 3-5');
+	});
 });
 
 describe('點站位列、泳道的空白處移播放頭（U09）', () => {

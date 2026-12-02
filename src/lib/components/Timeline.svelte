@@ -6,7 +6,7 @@
 	// （「−」「＋」以播放頭為準，Ctrl／⌘＋滾輪、觸控板或 iPad 兩指捏合以滑鼠、兩指中間為準），
 	// 「符合寬度」讓整支流程剛好放滿現在的寬度（連最後一張站位的縮圖），換視窗大小也維持放滿，直到自己按「＋」「−」。
 	// 流程比畫面短時，開檔、加段後自動放滿（比畫面長時維持 ×1，不自動縮小）。
-	// 播放頭跑出看得到的範圍時（播放中），自動捲過去。
+	// 播放頭跑出看得到的範圍時（播放中），自動捲過去；拖播放頭、色條到左右邊緣時也慢慢捲過去（U76）。
 	// 「段」那一格的「插入八拍」：在播放頭空出幾個八拍（或幾拍，口號段幾秒），這段後面的東西一起往後延。
 	// 流程從 session 拿；站位縮圖列、泳道也自己從 session 拿選取、送改動，時間軸不轉手。
 	import { tick, untrack } from 'svelte';
@@ -45,7 +45,7 @@
 	import FormationRow, { THUMB_W } from './FormationRow.svelte';
 	import Icon from './Icon.svelte';
 	import Lanes from './Lanes.svelte';
-	import { followPointer } from './pointer';
+	import { edgeScroll, followPointer } from './pointer';
 	import { invalid } from './field-error';
 	import { revealAlert } from './reveal';
 
@@ -116,7 +116,7 @@
 	);
 	/** 現在剛好放滿（流程比畫面長、自動時用 ×1 的不算）：後面只留一點點空白。 */
 	const fitted = $derived(!!fill && fitZoom > 0 && (fill === 'fit' || fitZoom >= 1));
-	/** 正在八拍尺上拖：這時不自動捲（一捲尺就跟著跑，滑鼠換算的秒數會亂跳）。 */
+	/** 正在八拍尺上拖：這時不跟著播放頭自動捲（一捲尺就跟著跑，滑鼠換算的秒數會亂跳）；拖到邊緣才捲（edgeScroll）。 */
 	let scrubbing = false;
 	const px = $derived(pxPerSec * zoom);
 	const spans = $derived(segmentSpans(flow));
@@ -130,6 +130,14 @@
 	/** 段名要往右移多少（px），才在看得到的地方：最多移到段尾前 NAME_ROOM。 */
 	const nameShift = (left: number, w: number) => Math.min(Math.max(0, scrollX - left), Math.max(0, w - NAME_ROOM));
 	const width = $derived(totalSeconds(flow) * px);
+	/**
+	 * 時間軸內容多寬（px，含名字欄）：流程後面多留 TAIL_PX 空白，捲到最後還有地方看。
+	 * 剛好放滿、或整支（連最後一張縮圖）放得進看得到的寬時只留一點點：捲不動，開頭不會被捲走藏起來（B43）。
+	 */
+	const innerW = $derived.by(() => {
+		const all = LABEL_W + Math.max(width + FIT_TAIL_PX, lastFormationSec * px + THUMB_W);
+		return fitted || all <= viewW ? all : LABEL_W + width + TAIL_PX;
+	});
 
 	/** 放大縮小一格；anchor 是不動的那一點，離時間軸左緣幾 px（含名字欄）。 */
 	async function zoomBy(step: number, anchor: number) {
@@ -367,11 +375,22 @@
 		// 點在八拍數字上：停在那個八拍的第 1 拍（數字寫在刻度右邊，照位置算會停到後面一兩拍）
 		const label = (e.target as HTMLElement).closest<HTMLElement>('[data-mark-sec]');
 		playback.seek(label ? Number(label.dataset.markSec) : toSec(e));
+		// 拖到時間軸左右邊緣：自己捲過去，播放頭照新的捲動位置跟著走（U76）
+		let last = e;
+		const edge = edgeScroll(scroller, LABEL_W, () => playback.seek(toSec(last)));
+		const done = () => {
+			edge.stop();
+			scrubbing = false;
+		};
 		followPointer(
 			e,
-			(ev) => playback.seek(toSec(ev)),
-			() => (scrubbing = false),
-			() => (scrubbing = false)
+			(ev) => {
+				last = ev;
+				edge.move(ev.clientX);
+				playback.seek(toSec(ev));
+			},
+			done,
+			done
 		);
 	}
 
@@ -408,7 +427,7 @@
 <div class="timeline" bind:this={scroller} style:--lab-w={`${LABEL_W}px`} {onwheel} {@attach pinchZoom} {@attach measure} onscroll={() => (scrollX = scroller.scrollLeft)}>
 	<div
 		class="inner"
-		style:width={`${LABEL_W + (fitted ? Math.max(width + FIT_TAIL_PX, lastFormationSec * px + THUMB_W) : width + TAIL_PX)}px`}
+		style:width={`${innerW}px`}
 	>
 		<div class="row segs">
 			<div class="lab">
@@ -538,10 +557,11 @@
 				<div class="ph-head" style:left={`${playback.sec * px}px`}></div>
 			</div>
 		</div>
-		<!-- 站位列跟段列、八拍尺一起固定在上面（40 人時往下捲泳道，站位列不跟著捲走）；它蓋住播放頭的線，自己畫一段 -->
+		<!-- 站位列跟段列、八拍尺一起固定在上面（40 人時往下捲泳道，站位列不跟著捲走）；它蓋住播放頭的線，自己畫一段，也拖得動（B35） -->
 		<div class="film-pin">
 			<FormationRow pxPerSec={px} />
-			<div class="ph-film" style:left={`${LABEL_W + playback.sec * px}px`}></div>
+			<!-- svelte-ignore a11y_no_static_element_interactions -->
+			<div class="ph-film" style:left={`${LABEL_W + playback.sec * px}px`} onpointerdown={startSeek}></div>
 		</div>
 		{#if spans.length === 0}
 			<!-- 第一次用找得到放音樂的地方（U07）：一顆大的「放入音樂」，選檔、建好音樂段。放在段列下面自己一排（段列只有 32px 高） -->
@@ -563,9 +583,16 @@
 				<span>{m.timeline_no_members()}</span>
 			</div>
 		{/if}
-		<!-- 播放頭的線本身也能拖（跟在八拍尺上拖一樣） -->
+		<!-- 播放頭的線本身也能拖（跟在八拍尺上拖一樣）。捲過播放頭（它在名字欄那裡）就不畫：
+		     最後一條泳道下面沒有名字欄蓋著，不然線會畫在名字欄的位置（B43） -->
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
-		<div class="ph" data-playhead-line style:left={`${LABEL_W + playback.sec * px}px`} onpointerdown={startSeek}></div>
+		<div
+			class="ph"
+			data-playhead-line
+			style:left={`${LABEL_W + playback.sec * px}px`}
+			style:visibility={playback.sec * px < scrollX - 1 ? 'hidden' : undefined}
+			onpointerdown={startSeek}
+		></div>
 	</div>
 </div>
 
@@ -681,7 +708,7 @@
 		z-index: 7;
 		background: var(--surface, #fff);
 	}
-	/* 站位列裡的播放頭線：在名字欄底下，點不到（不擋點縮圖） */
+	/* 站位列裡的播放頭線：在名字欄、縮圖（z 1）底下，不擋點縮圖；空白處那段按住拖得動（B35） */
 	.ph-film {
 		position: absolute;
 		top: 0;
@@ -689,7 +716,15 @@
 		width: 2px;
 		margin-left: -1px;
 		background: var(--now, #f2542d);
-		pointer-events: none;
+		cursor: ew-resize;
+	}
+	.ph-film::before {
+		content: '';
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		left: -3px;
+		right: -3px;
 	}
 	.lab {
 		position: sticky;

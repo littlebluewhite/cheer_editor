@@ -5198,8 +5198,9 @@ await check('#428 1440×900 播放頭線經過站位列的那一段：按住往�
 
 await check('#428 1440×1000 時間軸縮到比畫面窄：捲不動，開頭不被藏起來；捲過播放頭時，播放頭線不畫在左邊名字欄底下（B43）', async () => {
 	await setViewport(1440, 1000);
-	await openLongFlow();
-	for (let i = 0; i < 10; i++) await js(`document.querySelector('.timeline button[aria-label="時間軸縮小"]')?.click()`);
+	// 45 個八拍（144 秒）縮到 ×0.5：流程 1152 px，連名字欄放得進 1440 寬；原本後面多留的 200 px 空白讓它能多捲 60 px
+	await openLongFlow(`flow = core.updateSegment(flow, 's1', { eights: 45, lastBeats: 8 }).flow;`);
+	for (let i = 0; i < 2; i++) await js(`document.querySelector('.timeline button[aria-label="時間軸縮小"]')?.click()`);
 	await sleep(300);
 	const small = await js(`const t = document.querySelector('.timeline'); t.scrollLeft = 1000;
 		await new Promise((r) => setTimeout(r, 100));
@@ -5224,7 +5225,7 @@ await check('#428 1440×1000 時間軸縮到比畫面窄：捲不動，開頭不
 		const v = { 捲了: t.scrollLeft, 播放頭線x: Math.round(x - tl.left), 量的高度: Math.round(y - tl.top), 時間軸高: Math.round(tl.height), 點到: hit?.outerHTML.slice(0, 50) ?? null };
 		t.scrollLeft = 0;
 		return v;`);
-	const ok = small.捲了 === 0 && small.內容寬 <= small.看得到的寬 && big.捲了 === 40 && big.點到 !== null && !big.點到.includes('data-playhead-line');
+	const ok = small.倍數 === '×0.5' && small.捲了 === 0 && small.內容寬 <= small.看得到的寬 && big.捲了 === 40 && big.點到 !== null && !big.點到.includes('data-playhead-line');
 	return { ok, value: { 縮小: small, 放大後捲一點: big } };
 });
 
