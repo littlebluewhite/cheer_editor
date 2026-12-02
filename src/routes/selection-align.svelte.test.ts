@@ -41,6 +41,22 @@ describe('對齊、平均分開', () => {
 		expect([has('鏡像'), has('對齊 ▾'), has('平均分開')]).toEqual([true, true, true]);
 	});
 
+	it('選的人變多，工具列只往後加項目，前面的項目不換位置：「跟第 [_] 張」一直在最前面（U78）', async () => {
+		render(Page, editorPage(libSample()).props);
+		/** 工具列上的項目照順序：「跟第 [_] 張」那一組寫 nth，其他寫按鈕的字。 */
+		const items = () =>
+			[...screen.getByRole('toolbar', { name: '選人工具列' }).children].map((el) =>
+				el.classList.contains('nth') ? 'nth' : el.textContent?.trim()
+			);
+		expect(items()).toEqual(['nth']);
+		await select('m1');
+		expect(items()).toEqual(['nth', '鏡像']);
+		await select('m1', 'm2');
+		expect(items()).toEqual(['nth', '鏡像', '對齊 ▾']);
+		await select('m1', 'm2', 'm3');
+		expect(items()).toEqual(['nth', '鏡像', '對齊 ▾', '平均分開']);
+	});
+
 	it('對齊 ▾ 選「排成一橫排」：在沒有站位的那一拍插一張、往後帶，⌘Z 一步回去', async () => {
 		const page = editorPage(flowOf(insertFormation(libSample(), 8)));
 		render(Page, page.props);

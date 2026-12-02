@@ -22,14 +22,10 @@ export interface SelectionAction {
 	nth?: true;
 }
 
-/** 全部的項目：字照畫面的語言（每次叫的時候寫）。 */
+/**
+ * 全部的項目：字照畫面的語言（每次叫的時候寫）。照 min 排：選的人變多只往後加項目，前面的不換位置（U78）。
+ */
 const actions = (): SelectionAction[] => [
-	{
-		label: m.session_mirror(),
-		title: m.session_mirror_title(),
-		min: 1,
-		place: (flow, pos, zoom) => mirrorPositions(flow.field, pos, zoom)
-	},
 	{
 		label: m.session_same_as(),
 		title: m.session_same_as_title(),
@@ -37,6 +33,12 @@ const actions = (): SelectionAction[] => [
 		nth: true,
 		place: (flow, pos, _zoom, n) =>
 			Object.fromEntries(Object.keys(pos).map((id) => [id, flow.formations[n - 1].pos[id]]))
+	},
+	{
+		label: m.session_mirror(),
+		title: m.session_mirror_title(),
+		min: 1,
+		place: (flow, pos, zoom) => mirrorPositions(flow.field, pos, zoom)
 	},
 	{
 		label: m.session_row(),
