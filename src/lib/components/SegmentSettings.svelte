@@ -360,21 +360,6 @@
 				{@render fieldErrors(['bpm', 'firstBeatSec'])}
 				{@render errorAtSpot('tempo')}
 				{#if fitNote}<p class="hint">{fitNote}</p>{/if}
-				<!-- 載入、換了音樂後的提醒：看得到的警告框，不是一閃就沒的提示（U06） -->
-				{#if defaultBpmLoaded}
-					<div class="hint-warn note-row" role="note">
-						<span>{m.segment_settings_default_bpm({ bpm: music.bpm, n: MIN_TAPS })}</span>
-						<button type="button" onclick={() => tapButton?.focus()}>{m.segment_settings_go_tap()}</button>
-					</div>
-				{/if}
-				{#if audioChanged && audio && span}
-					<p class="hint-warn" role="note">
-						{m.segment_settings_audio_changed({
-							sec: Math.max(0, audio.durationSec - music.firstBeatSec).toFixed(1),
-							used: span.durationSec.toFixed(1)
-						})}
-					</p>
-				{/if}
 				<div class="row">
 					<button type="button" bind:this={tapButton} onclick={tap}>{m.segment_settings_tap()}</button>
 					<span class="hint" aria-live="polite">
@@ -433,6 +418,21 @@
 				</div>
 				{@render fieldErrors(['eights', 'lastBeats'])}
 				{@render errorAtSpot('length')}
+				<!-- 載入、換了音樂後的提醒：看得到的警告框，不是一閃就沒的提示（U06）。放在「照音樂長度算」那一排下面：改了 BPM、按了照音樂長度算，提醒收掉時，上面要按的鈕不會跑（U04） -->
+				{#if defaultBpmLoaded}
+					<div class="hint-warn note-row" role="note">
+						<span>{m.segment_settings_default_bpm({ bpm: music.bpm, n: MIN_TAPS })}</span>
+						<button type="button" onclick={() => tapButton?.focus()}>{m.segment_settings_go_tap()}</button>
+					</div>
+				{/if}
+				{#if audioChanged && audio && span}
+					<p class="hint-warn" role="note">
+						{m.segment_settings_audio_changed({
+							sec: Math.max(0, audio.durationSec - music.firstBeatSec).toFixed(1),
+							used: span.durationSec.toFixed(1)
+						})}
+					</p>
+				{/if}
 				{#if overrun > 0}
 					{@const then = fitBlocked ? m.segment_settings_fit_blocked({ reason: fitBlocked }) : m.segment_settings_fit_hint()}
 					<p class="hint-warn" role="note">

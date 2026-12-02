@@ -4129,8 +4129,40 @@ await check('1180×820（觸控，橫拿的 iPad）檢視模式的前後八拍�
 	return { ok: a.第幾個 === '7' && b.第幾個 === '10' && Math.abs(a.上緣 - b.上緣) <= 1, value: { 跳之前: a, 跳之後: b } };
 });
 
-/** 新建一支流程，加一個音樂段，載入一段 8 秒的靜音 wav，關掉再打開段設定（N48、#418）。 */
-async function openMusicSegment(w, h) {
+/** 段設定裡載入一段 seconds 秒的靜音 wav（檔名 name），等它載入好。 */
+async function loadWav(name, seconds = 8) {
+	await js(`const rate = 8000, n = rate * ${seconds}, b = new DataView(new ArrayBuffer(44 + n * 2));
+		const str = (o, s) => [...s].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
+		str(0, 'RIFF'); b.setUint32(4, 36 + n * 2, true); str(8, 'WAVE'); str(12, 'fmt '); b.setUint32(16, 16, true);
+		b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, rate, true); b.setUint32(28, rate * 2, true);
+		b.setUint16(32, 2, true); b.setUint16(34, 16, true); str(36, 'data'); b.setUint32(40, n * 2, true);
+		const input = document.querySelector('.seg-dialog label.file input');
+		const dt = new DataTransfer();
+		dt.items.add(new File([b.buffer], ${JSON.stringify(name)}, { type: 'audio/wav' }));
+		input.files = dt.files;
+		input.dispatchEvent(new Event('change', { bubbles: true }));`);
+	await waitFor(() => js(`const d = document.querySelector('.seg-dialog'); return !!d && d.textContent.includes(${JSON.stringify(name + '（')})`));
+	await sleep(200);
+}
+
+/** 段設定裡要量的東西加上 class，staysPut 用 selector 找。 */
+const markSegTargets = () =>
+	js(`const d = document.querySelector('.seg-dialog');
+		const label = (t) => [...d.querySelectorAll('label')].find((l) => l.textContent.trim().startsWith(t)).querySelector('input');
+		const button = (t) => [...d.querySelectorAll('button')].find((b) => b.textContent.trim().startsWith(t));
+		label('第一拍').classList.add('lay-first');
+		label('八拍數').classList.add('lay-eights');
+		button('敲擊測速').classList.add('lay-tap');
+		button('套用').classList.add('lay-apply');
+		button('照音樂長度算').classList.add('lay-fit');`);
+
+/** 段設定的 input 打字送出（change）。 */
+const typeSegField = (label, value) =>
+	js(`const i = [...document.querySelectorAll('.seg-dialog label')].find((l) => l.textContent.trim().startsWith(${JSON.stringify(label)})).querySelector('input');
+		i.value = ${JSON.stringify(value)}; i.dispatchEvent(new Event('change', { bubbles: true }));`);
+
+/** 新建一支流程，加一個音樂段，載入一段 8 秒的靜音 wav；reopen：關掉再打開段設定（N48、#418）。 */
+async function openMusicSegment(w, h, reopen = true) {
 	await setViewport(w, h);
 	// 新建一支流程，在最後加一個音樂段：段設定自己打開
 	await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` });
@@ -4146,30 +4178,15 @@ async function openMusicSegment(w, h) {
 		await new Promise((r) => setTimeout(r, 50));
 		[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === '＋音樂段').click();`);
 	await waitFor(() => js(`return !!document.querySelector('.seg-dialog')`));
-	await js(`const rate = 8000, n = rate * 8, b = new DataView(new ArrayBuffer(44 + n * 2));
-		const str = (o, s) => [...s].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
-		str(0, 'RIFF'); b.setUint32(4, 36 + n * 2, true); str(8, 'WAVE'); str(12, 'fmt '); b.setUint32(16, 16, true);
-		b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, rate, true); b.setUint32(28, rate * 2, true);
-		b.setUint16(32, 2, true); b.setUint16(34, 16, true); str(36, 'data'); b.setUint32(40, n * 2, true);
-		const input = document.querySelector('.seg-dialog label.file input');
-		const dt = new DataTransfer();
-		dt.items.add(new File([b.buffer], '靜音.wav', { type: 'audio/wav' }));
-		input.files = dt.files;
-		input.dispatchEvent(new Event('change', { bubbles: true }));`);
-	await waitFor(() => js(`const d = document.querySelector('.seg-dialog'); return !!d && !d.textContent.includes('沒有音樂檔')`));
-	await js(`document.querySelector('.seg-dialog .close').click();`);
-	await waitFor(() => js(`return !document.querySelector('.seg-dialog')`));
-	await js(`[...document.querySelectorAll('.timeline .seg')].at(-1).click();`);
-	await waitFor(() => js(`const d = document.querySelector('.seg-dialog'); return !!d && !d.textContent.includes('沒有音樂檔')`));
-	await sleep(200);
-	// 量的東西加上 class，staysPut 用 selector 找
-	await js(`const d = document.querySelector('.seg-dialog');
-		const label = (t) => [...d.querySelectorAll('label')].find((l) => l.textContent.trim().startsWith(t)).querySelector('input');
-		const button = (t) => [...d.querySelectorAll('button')].find((b) => b.textContent.trim() === t);
-		label('第一拍').classList.add('lay-first');
-		label('八拍數').classList.add('lay-eights');
-		button('敲擊測速').classList.add('lay-tap');
-		button('照音樂長度算').classList.add('lay-fit');`);
+	await loadWav('靜音.wav');
+	if (reopen) {
+		await js(`document.querySelector('.seg-dialog .close').click();`);
+		await waitFor(() => js(`return !document.querySelector('.seg-dialog')`));
+		await js(`[...document.querySelectorAll('.timeline .seg')].at(-1).click();`);
+		await waitFor(() => js(`const d = document.querySelector('.seg-dialog'); return !!d && !d.textContent.includes('沒有音樂檔')`));
+		await sleep(200);
+	}
+	await markSegTargets();
 }
 
 for (const [w, h] of [[1440, 900], [1024, 768]]) {
@@ -4177,9 +4194,45 @@ for (const [w, h] of [[1440, 900], [1024, 768]]) {
 		await openMusicSegment(w, h);
 		const r = await staysPut(
 			{ 第一拍: '.lay-first', 敲擊測速: '.lay-tap', 波形: '.seg-dialog .wave', 八拍數: '.lay-eights', 照音樂長度算: '.lay-fit' },
-			() => js(`const i = [...document.querySelectorAll('.seg-dialog label')].find((l) => l.textContent.trim().startsWith('BPM')).querySelector('input');
-				i.value = '120'; i.dispatchEvent(new Event('change', { bubbles: true }));`),
+			() => typeSegField('BPM', '120'),
 			`document.querySelector('.seg-dialog .lay-fit.attention')`
+		);
+		await press('Escape');
+		return r;
+	});
+
+	await check(`${w}×${h} 段設定剛載入音樂（BPM 還是預設的提醒開著）就改 BPM：敲擊測速、套用、波形、照音樂長度算不動（#418 U04、U06）`, async () => {
+		await openMusicSegment(w, h, false);
+		const r = await staysPut(
+			{ 敲擊測速: '.lay-tap', 套用: '.lay-apply', 波形: '.seg-dialog .wave', 照音樂長度算: '.lay-fit' },
+			() => typeSegField('BPM', '120'),
+			`document.querySelector('.seg-dialog .lay-fit.attention')`
+		);
+		await press('Escape');
+		return r;
+	});
+
+	await check(`${w}×${h} 段設定換一首歌（換了音樂的提醒開著）再按「照音樂長度算」：那顆鈕不動（#418 U04、U06）`, async () => {
+		await openMusicSegment(w, h);
+		await loadWav('另一首.wav', 12);
+		await markSegTargets();
+		const r = await staysPut(
+			{ 照音樂長度算: '.lay-fit', 敲擊測速: '.lay-tap', 波形: '.seg-dialog .wave' },
+			() => js(`document.querySelector('.seg-dialog .lay-fit').click();`),
+			`!document.querySelector('.seg-dialog .lay-fit.attention')`
+		);
+		await press('Escape');
+		return r;
+	});
+
+	await check(`${w}×${h} 段設定自己打八拍數（灰字說不是照音樂算的）再按「照音樂長度算」：那顆鈕、敲擊測速、波形不動（#418 U04、B09）`, async () => {
+		await openMusicSegment(w, h);
+		await typeSegField('八拍數', '3');
+		await sleep(200);
+		const r = await staysPut(
+			{ 照音樂長度算: '.lay-fit', 敲擊測速: '.lay-tap', 波形: '.seg-dialog .wave' },
+			() => js(`document.querySelector('.seg-dialog .lay-fit').click();`),
+			`[...document.querySelectorAll('.seg-dialog p.hint')].some((p) => p.textContent.startsWith('八拍數照'))`
 		);
 		await press('Escape');
 		return r;

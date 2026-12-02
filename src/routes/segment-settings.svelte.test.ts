@@ -339,8 +339,10 @@ describe('段設定的拿掉音樂、重算八拍數、測速範圍（#230、#41
 		expect(field(dialog, '八拍數').value).toBe('4');
 		expect(dialog.queryByText(/八拍數照/)).toBeNull();
 		expect(dialog.getByText(/沒有照音樂長度算/).textContent).toBe(
-			'八拍數沒有照音樂長度算：算了會裁短或刪掉段尾的動作、站位，所以載入時沒有自動算。要算就按「照音樂長度算」'
+			'八拍數沒有照音樂長度算：照音樂長度算會裁短或刪掉段尾的動作、站位'
 		);
+		// 「BPM 還是預設的」提醒框不能又說八拍數是照 150 算的（這次沒算）
+		expect(dialog.getByText(/BPM 還是預設的/).textContent).not.toContain('照它算');
 	});
 
 	it('選用已載入的音樂（沒自動算）：灰字說八拍數不是照這首音樂算的（B09）', async () => {
@@ -351,7 +353,7 @@ describe('段設定的拿掉音樂、重算八拍數、測速範圍（#230、#41
 		await fireEvent.change(dialog.getByLabelText(/用已載入的音樂/), { target: { value: 'a1' } });
 		expect(dialog.queryByText(/八拍數照/)).toBeNull();
 		expect(dialog.getByText(/不是照這首音樂/).textContent).toBe(
-			'八拍數不是照這首音樂的長度算的（自己打的、換過音樂，或選用已載入的音樂）。要照音樂算就按「照音樂長度算」'
+			'八拍數不是照這首音樂的長度算的（自己打的、換過音樂，或選用已載入的音樂）'
 		);
 	});
 
