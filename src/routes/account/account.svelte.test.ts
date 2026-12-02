@@ -68,6 +68,23 @@ describe('我的帳號頁', () => {
 		expect(screen.getByRole('button', { name: '林總教練 ▾' })).toBeTruthy();
 	});
 
+	it('名字最多 30 個字（B23）：下面算字數，超過說最多幾個字、「改名字」按不下去；emoji 一家人算一個字', async () => {
+		await accountPage();
+		const form = section('名字');
+		const name = within(form).getByLabelText('名字');
+		const button = within(form).getByRole('button', { name: '改名字' }) as HTMLButtonElement;
+		expect(within(form).getByText('3／最多 30 個字')).toBeTruthy();
+		await fireEvent.input(name, { target: { value: '林'.repeat(31) } });
+		expect(within(form).getByText('31／最多 30 個字')).toBeTruthy();
+		expect(within(form).getByRole('alert').textContent).toBe('名字最多 30 個字。');
+		expect(name.getAttribute('aria-invalid')).toBe('true');
+		expect(button.disabled).toBe(true);
+		await fireEvent.input(name, { target: { value: `👨‍👩‍👧${'林'.repeat(29)}` } });
+		expect(within(form).getByText('30／最多 30 個字')).toBeTruthy();
+		expect(within(form).queryByRole('alert')).toBeNull();
+		expect(button.disabled).toBe(false);
+	});
+
 	it('改密碼：寫「改好後，你在其他裝置都會登出」；新密碼算字數；改好說改好了，其他裝置登出、這台還登入著', async () => {
 		const { state } = await accountPage();
 		const form = section('改密碼');

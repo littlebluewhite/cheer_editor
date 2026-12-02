@@ -1,5 +1,5 @@
 <script lang="ts">
-	// 帳號選單「名字 ▾」：上面一行 email，下面「我的帳號」（#246）、「管理使用者」（#245，只有管理員有，App 裡沒有：#380）、「登出」。放在首頁和帳號的頁面，不放編輯頁的上方列（#190）。
+	// 帳號選單「名字 ▾」（名字太長用「…」截掉，不把表頭擠壞，B23）：上面一行 email，下面「我的帳號」（#246）、「管理使用者」（#245，只有管理員有，App 裡沒有：#380）、「登出」。放在首頁和帳號的頁面，不放編輯頁的上方列（#190）。
 	import { resolve } from '$app/paths';
 	import { host } from '#lib/host.js';
 	import type { Me } from '#lib/server-api.js';
@@ -30,7 +30,8 @@
 		aria-haspopup="menu"
 		aria-expanded={open}
 		aria-controls="{uid}-menu"
-		onclick={() => (open = !open)}>{me.name} ▾</button
+		title={me.name}
+		onclick={() => (open = !open)}><span class="name">{me.name}</span> ▾</button
 	>
 	{#if open}
 		<div
@@ -56,6 +57,19 @@
 </div>
 
 <style>
+	.account {
+		min-width: 0;
+	}
+	/* 名字很長（最多 30 個字）也只佔一小塊：手機上網站名字、語言、使用說明還放得下 */
+	.account > button {
+		max-width: min(16em, 22vw);
+	}
+	.name {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
 	.menu {
 		position: fixed;
 		inset: auto;

@@ -637,6 +637,8 @@
 	"account_hide": "隠す",
 	"account_log_out": "ログアウト",
 	"account_name_hint": "共有リストや成功率の記録でほかの人に表示される名前",
+	"account_name_count": "{count}／{max} 文字まで",
+	"account_name_too_long": "名前は {max} 文字までです。",
 	"account_name_saved": "名前を変更しました。",
 	"account_change_name": "名前を変更",
 	"account_email_hint": "メールアドレスの変更は管理者に依頼してください",

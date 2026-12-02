@@ -3147,13 +3147,17 @@ await check('登入那幾頁（登入、忘記密碼、設密碼、我的帳號�
 	try {
 		for (const [w, h] of TOUCH_SIZES) {
 			await setTouchViewport(w, h);
-			for (const [path, ready] of [
-				['/login', 'form button[type=submit]'],
+			for (const [path, ready, signedOut] of [
+				['/login', 'form button[type=submit]', true],
+				// 已經登入了打開登入頁：寫登入的是誰、「回首頁」（#438 U141）
+				['/login', '.already a.btn'],
 				['/forgot-password', 'form button[type=submit]'],
 				['/set-password#tok', 'form button[type=submit]'],
 				['/account', 'form button'],
 				['/users', 'table tbody tr:nth-child(4) button']
 			]) {
+				// 沒登入的登入頁：/api/me 不攔（vite dev 沒有伺服器，回的不是我是誰）
+				fakeApi['/api/me'] = signedOut ? undefined : { email, name: long, isAdmin: true };
 				await send('Page.navigate', { url: `http://127.0.0.1:${PORT}${path}` });
 				const shown = await waitFor(() => js(`return !!window.__svelte && !!document.querySelector(${JSON.stringify(ready)})`), 30).catch(() => false);
 				await sleep(200);
@@ -3165,6 +3169,65 @@ await check('登入那幾頁（登入、忘記密碼、設密碼、我的帳號�
 		await send('Fetch.disable');
 		fakeApi = null;
 		await clearTouch();
+	}
+	return { ok: bad.length === 0, value: bad };
+});
+
+await check('帳號那幾頁：密碼欄跟 Email 欄一樣高、字一樣大（#438 U138）；我的帳號的 Email 看得出不能改，底色跟名字欄不一樣（U139）', async () => {
+	const bad = [];
+	const me = { email: 'lin@example.com', name: '林教練', isAdmin: false };
+	fakeApi = { '/api/password-link': { email: me.email, name: me.name, purpose: 'invite' } };
+	await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/*' }] });
+	try {
+		for (const [w, h] of [[390, 844], [1440, 900]]) {
+			await setViewport(w, h);
+			for (const [path, ready] of [['/login', '#login-password'], ['/set-password#tok', '#new-password'], ['/account', '#current-password']]) {
+				fakeApi['/api/me'] = path === '/account' ? me : undefined;
+				await send('Page.navigate', { url: `http://127.0.0.1:${PORT}${path}` });
+				const shown = await waitFor(() => js(`return !!window.__svelte && !!document.querySelector(${JSON.stringify(ready)})`), 30).catch(() => false);
+				if (!shown) { bad.push({ 畫面: w, 頁: path, 沒出來: ready }); continue; }
+				await sleep(200);
+				const r = await js(`const look = (el) => ({ 高: Math.round(el.getBoundingClientRect().height), 字: getComputedStyle(el).fontSize, 底色: getComputedStyle(el).backgroundColor });
+					const email = look(document.querySelector('input[type=email]'));
+					const passwords = [...document.querySelectorAll('input[type=password]')].map(look);
+					const name = document.querySelector('section input:not([type])');
+					return { email, passwords, 名字底色: name ? look(name).底色 : null };`);
+				const same = r.passwords.length > 0 && r.passwords.every((p) => p.高 === r.email.高 && p.字 === r.email.字);
+				const readonlyLooks = path !== '/account' || (r.名字底色 && r.名字底色 !== r.email.底色);
+				if (!same || !readonlyLooks) bad.push({ 畫面: w, 頁: path, ...r });
+			}
+		}
+	} finally {
+		await send('Fetch.disable');
+		fakeApi = null;
+	}
+	return { ok: bad.length === 0, value: bad };
+});
+
+await check('帳號名字最長（30 個字）：手機首頁、帳號頁的表頭不換行擠高、不左右捲，名字按鈕用「…」截掉（#438 B23）', async () => {
+	const bad = [];
+	const long = '新北市立三重高中啦啦隊教練陳大文新北市立三重高中啦啦隊教';
+	fakeApi = { '/api/me': { email: 'lin@example.com', name: long, isAdmin: false }, '/api/flows': { mine: [], shared: [] } };
+	await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/*' }] });
+	try {
+		for (const [w, h] of [[390, 844], [768, 1024]]) {
+			await setViewport(w, h);
+			for (const [path, bar] of [['/', '.home-bar'], ['/account', 'header.top']]) {
+				await send('Page.navigate', { url: `http://127.0.0.1:${PORT}${path}` });
+				const shown = await waitFor(() => js(`return !!window.__svelte && !!document.querySelector(${JSON.stringify(bar)} + ' [aria-haspopup=menu]')`), 30).catch(() => false);
+				if (!shown) { bad.push({ 畫面: w, 頁: path, 沒出來: bar }); continue; }
+				await sleep(200);
+				const r = await js(`const bar = document.querySelector(${JSON.stringify(bar)});
+					const name = bar.querySelector('[aria-haspopup=menu]');
+					return { 表頭高: Math.round(bar.getBoundingClientRect().height), 名字按鈕高: Math.round(name.getBoundingClientRect().height),
+						名字截掉: name.scrollWidth > name.clientWidth || [...name.querySelectorAll('*')].some((e) => e.scrollWidth > e.clientWidth),
+						溢出: document.scrollingElement.scrollWidth > innerWidth };`);
+				if (r.表頭高 > 72 || r.名字按鈕高 > 48 || !r.名字截掉 || r.溢出) bad.push({ 畫面: w, 頁: path, ...r });
+			}
+		}
+	} finally {
+		await send('Fetch.disable');
+		fakeApi = null;
 	}
 	return { ok: bad.length === 0, value: bad };
 });

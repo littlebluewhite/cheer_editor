@@ -1,7 +1,8 @@
 <script lang="ts">
 	// 登入、設密碼、忘記密碼、我的帳號的頁面：上面一條（左邊網站名字回首頁；右邊沒登入時「回首頁」、
 	// 登入了是帳號選單），中間一張卡片（#190 的 A）。
-	// 卡片裡的表單長一樣：欄位、密碼的「顯示」、錯誤、提示的樣子都在這裡。
+	// 卡片裡的表單長一樣：欄位、密碼的「顯示」、錯誤、提示的樣子都在這裡。密碼欄（在 .with-show 裡）跟 Email 欄一樣高、字一樣大，
+	// 手機上 16px 不會被 Safari 自動放大（U138）；只顯示不能改的欄位（readonly）灰底（U139）。
 	import type { Snippet } from 'svelte';
 	import { resolve } from '$app/paths';
 	import AccountMenu from '#lib/components/AccountMenu.svelte';
@@ -85,10 +86,16 @@
 		font-size: 13px;
 		font-weight: 600;
 	}
-	.card :global(.field input) {
+	.card :global(.field input),
+	.card :global(.with-show input) {
 		font-weight: 400;
-		font-size: 15px;
+		font-size: 16px;
 		padding: 8px 10px;
+	}
+	.card :global(input[readonly]) {
+		background: var(--paper);
+		color: var(--muted);
+		cursor: default;
 	}
 	.card :global(.with-show) {
 		display: flex;

@@ -637,6 +637,8 @@
 	"account_hide": "Hide",
 	"account_log_out": "Sign out",
 	"account_name_hint": "The name others see in share lists and recorded reps",
+	"account_name_count": "{count}/{max} characters max",
+	"account_name_too_long": "Names can be at most {max} characters.",
 	"account_name_saved": "Name updated.",
 	"account_change_name": "Change name",
 	"account_email_hint": "To change your email, ask the admin",

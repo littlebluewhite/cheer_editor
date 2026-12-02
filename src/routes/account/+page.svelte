@@ -5,11 +5,13 @@
 	// 這台照登出做。這台還有沒傳的紀錄先傳上去；傳不上去（斷網、流程不在了）就先不送，跳登出那個小框說傳不上去（先不要、丟掉再送）。
 	// 送出後留在這頁說送出了、確認信寄到哪、後悔怎麼辦，給「回首頁」（U140）；確認框的移交連到使用說明。
 	// Email 只顯示：欄位灰底，說明「要改 email 請找管理員」掛在欄位上（U139）。
+	// 名字最多 30 個字（B23，跟伺服器同一個數字）：下面算字數，超過說最多幾個字、「改名字」按不下去。
 	// 管理員沒有這顆鈕，改寫一行怎麼辦。
 	// 沒登入就到登入頁。
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { charCount } from '#lib/core';
+	import { MAX_NAME_CHARS, nameLength } from '#lib/account-name.js';
 	import AccountCard from '#lib/components/AccountCard.svelte';
 	import ShowPassword from '#lib/components/ShowPassword.svelte';
 	import Modal from '#lib/components/Modal.svelte';
@@ -67,6 +69,7 @@
 	let passwordResult = $state.raw<ChangePasswordResult | { failed: unknown } | null>(null);
 	let busy = $state(false);
 	const count = $derived(charCount(password));
+	const nameCount = $derived(nameLength(name));
 	/** 改密碼沒改成是哪一格的錯：現在的密碼不對、新密碼太短或外洩過。寫在那一格下面，再打那一格就收掉（B44）。
 	 *  連不上、試太多次不是哪一格的錯，寫在按鈕上面。 */
 	const passwordAt = $derived(
@@ -216,12 +219,14 @@
 				<form onsubmit={changeName}>
 					<label class="field">
 						<span>{m.account_name()}</span>
-						<input required bind:value={name} oninput={() => (nameResult = null)} />
+						<input required bind:value={name} oninput={() => (nameResult = null)} {...invalid(nameCount > MAX_NAME_CHARS, `${uid}-name-error`)} />
 					</label>
 					<p class="hint">{m.account_name_hint()}</p>
+					<p class="count" class:over={nameCount > MAX_NAME_CHARS}>{m.account_name_count({ count: nameCount, max: MAX_NAME_CHARS })}</p>
+					{#if nameCount > MAX_NAME_CHARS}<p class="error" id="{uid}-name-error" {@attach revealAlert()}>{m.account_name_too_long({ max: MAX_NAME_CHARS })}</p>{/if}
 					{#if nameResult === 'ok'}<p class="ok" role="status">{m.account_name_saved()}</p>{/if}
 					{#if nameResult && nameResult !== 'ok'}<p class="error" {@attach revealAlert()}>{cloudFailText(nameResult.failed, m.server_unreachable())}</p>{/if}
-					<button type="submit" class="btn" disabled={busy || !name.trim()}>{m.account_change_name()}</button>
+					<button type="submit" class="btn" disabled={busy || !name.trim() || nameCount > MAX_NAME_CHARS}>{m.account_change_name()}</button>
 				</form>
 			</section>
 
@@ -361,6 +366,9 @@
 	}
 	.count.enough {
 		color: #2b7a2f;
+	}
+	.count.over {
+		color: var(--danger);
 	}
 	:global(.delete-account) {
 		width: min(420px, 100%);

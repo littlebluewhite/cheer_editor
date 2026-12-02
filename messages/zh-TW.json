@@ -637,6 +637,8 @@
 	"account_hide": "隱藏",
 	"account_log_out": "登出",
 	"account_name_hint": "別人在分享名單、成功率紀錄上看到的名字",
+	"account_name_count": "{count}／最多 {max} 個字",
+	"account_name_too_long": "名字最多 {max} 個字。",
 	"account_name_saved": "名字改好了。",
 	"account_change_name": "改名字",
 	"account_email_hint": "要改 email 請找管理員",
