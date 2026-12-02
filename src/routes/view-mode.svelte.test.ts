@@ -210,6 +210,19 @@ describe('檢視模式', () => {
 		expect(dot('m1').classList.contains('selected')).toBe(false);
 	});
 
+	it('選「我」：時間軸捲到我那一條泳道（U05）', async () => {
+		setup();
+		await fireEvent.click(viewBtn());
+		const scrolled: Element[] = [];
+		const spy = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
+			scrolled.push(this);
+		});
+		await fireEvent.change(screen.getByRole('combobox', { name: '我' }), { target: { value: 'm3' } });
+		await tick();
+		spy.mockRestore();
+		expect(scrolled.some((el) => el.closest('[data-lane]')?.getAttribute('data-lane') === 'm3')).toBe(true);
+	});
+
 	it('場上先點了小美，再選「我」是小A：場上改標小A（跟前後八拍寫的是同一個人）', async () => {
 		const session = setup();
 		session.selectMembers(['m1']);

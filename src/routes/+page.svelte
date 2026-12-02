@@ -308,7 +308,14 @@
 	const myId = $derived(flow?.members.some((m) => m.id === me) ? me : '');
 	function pickMe(id: string) {
 		me = id;
-		if (flow) saveFlowSetting('me', flow.name, id);	}
+		if (flow) saveFlowSetting('me', flow.name, id);
+		// 時間軸捲到我那一條泳道（人多時不用自己找，U05）；扣掉黏在上面的段列、八拍尺、站位列（.timeline 的 scroll-padding-top）
+		if (!id) return;
+		void tick().then(() => {
+			const lane = [...document.querySelectorAll('[data-lane]')].find((el) => el.getAttribute('data-lane') === id);
+			lane?.querySelector('.lab')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+		});
+	}
 	/** 手機的檢視畫面場地外圍框外的號碼條留多寬（公尺）：比電腦的窄，場地畫得比較大；站在外圍邊上的人會蓋到條號、格號。 */
 	const PHONE_NUMBER_BAND = 0.7;
 	/** 整支流程大家站過的地方：只能看的場地的「只看有人的地方」放大到這裡。只跟著流程重算，播放時範圍不變。 */
@@ -539,7 +546,11 @@
 	}
 
 	// ---------- 場地和時間軸的分界：拖它（或 ↑↓）改時間軸多高，存在這台電腦；雙擊回到預設 ----------
-	const TIMELINE_MIN_PX = 160;
+	/**
+	 * 時間軸最矮多高：黏在上面的段列、重複範圍、八拍尺、站位列（滑鼠 157 px、手指 183 px）下面，至少放得下 2 條泳道
+	 * 和橫向捲軸（人多、畫面矮時也看得到兩個人以上，U05）。預設高度（30vh）比這矮時也用這個。
+	 */
+	const TIMELINE_MIN_PX = touchScreen ? 270 : 228;
 	/** 場地那一塊（含分界）至少留這麼高：時間軸拖到最高，場地也不會只剩一小條。 */
 	const FIELD_MIN_PX = 340;
 	let topbar = $state<HTMLElement>();
@@ -843,6 +854,7 @@
 		class:viewing={!session.editable && !narrow}
 		class:narrow
 		class:print-hidden={printOpen}
+		style:--timeline-min="{TIMELINE_MIN_PX}px"
 		style:--timeline-h={timelineDivider.px === null ? undefined : `clamp(${TIMELINE_MIN_PX}px, ${timelineDivider.px}px, calc(100dvh - ${fieldKeepPx()}px))`}
 		style:--inspector-w="{inspectorPx}px"
 	>
@@ -2055,15 +2067,15 @@
 		/* dvh：iPad Safari 的網址列不會擋到下面的時間軸。 */
 		height: 100dvh;
 		display: grid;
-		/* 上方列｜場地＋右邊欄｜分界｜時間軸。時間軸預設 30vh，拖分界改的高度放在 --timeline-h。 */
-		grid-template-rows: auto minmax(0, 1fr) auto var(--timeline-h, minmax(200px, 30vh));
+		/* 上方列｜場地＋右邊欄｜分界｜時間軸。時間軸預設 30vh（至少 --timeline-min：放得下 2 條泳道），拖分界改的高度放在 --timeline-h。 */
+		grid-template-rows: auto minmax(0, 1fr) auto var(--timeline-h, minmax(var(--timeline-min), 30vh));
 		/* 場地｜右邊欄。右邊欄的寬度放在 --inspector-w（沒拖過時照螢幕大小自動分）。 */
 		grid-template-columns: minmax(0, 1fr) var(--inspector-w, 360px);
 		background: var(--paper);
 	}
 	/* 檢視模式是看的版面：時間軸預設矮一點（拖過分界就照拖的），場地拿到更多高度 */
 	.editor.viewing {
-		grid-template-rows: auto minmax(0, 1fr) auto var(--timeline-h, minmax(160px, 22vh));
+		grid-template-rows: auto minmax(0, 1fr) auto var(--timeline-h, minmax(var(--timeline-min), 22vh));
 	}
 	/* 檢視模式：只能編輯的控制項（標了 data-edit 的：時間軸的加段、插入八拍、站位 ✕、拉長度的把手、分組列…）
 	   一條規則藏起來，不用每個元件自己讀模式。播放頭、選取、練習的「記」照樣能用，所以不整塊 inert */
