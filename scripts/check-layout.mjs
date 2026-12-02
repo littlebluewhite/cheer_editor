@@ -3204,13 +3204,13 @@ await check('帳號那幾頁：密碼欄跟 Email 欄一樣高、字一樣大（
 	return { ok: bad.length === 0, value: bad };
 });
 
-await check('帳號名字最長（30 個字）：手機首頁、帳號頁的表頭不換行擠高、不左右捲，名字按鈕用「…」截掉（#438 B23）', async () => {
+await check('帳號名字最長（30 個字）：手機首頁、帳號頁的表頭不換行擠高、不左右捲，名字按鈕用「…」截掉，語言選單不被擠掉；一般長度（4 個字）的名字不截（#438 B23）', async () => {
 	const bad = [];
-	const long = '新北市立三重高中啦啦隊教練陳大文新北市立三重高中啦啦隊教';
-	fakeApi = { '/api/me': { email: 'lin@example.com', name: long, isAdmin: false }, '/api/flows': { mine: [], shared: [] } };
+	const long = '新北市立三重高中啦啦隊教練陳大文新北市立三重高中啦啦隊教練陳';
 	await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/*' }] });
 	try {
-		for (const [w, h] of [[390, 844], [768, 1024]]) {
+		for (const [w, h, name] of [[390, 844, long], [768, 1024, long], [390, 844, '小美教練']]) {
+			fakeApi = { '/api/me': { email: 'lin@example.com', name, isAdmin: false }, '/api/flows': { mine: [], shared: [] } };
 			await setViewport(w, h);
 			for (const [path, bar] of [['/', '.home-bar'], ['/account', 'header.top']]) {
 				await send('Page.navigate', { url: `http://127.0.0.1:${PORT}${path}` });
@@ -3219,10 +3219,12 @@ await check('帳號名字最長（30 個字）：手機首頁、帳號頁的表�
 				await sleep(200);
 				const r = await js(`const bar = document.querySelector(${JSON.stringify(bar)});
 					const name = bar.querySelector('[aria-haspopup=menu]');
+					const language = bar.querySelector('select');
 					return { 表頭高: Math.round(bar.getBoundingClientRect().height), 名字按鈕高: Math.round(name.getBoundingClientRect().height),
 						名字截掉: name.scrollWidth > name.clientWidth || [...name.querySelectorAll('*')].some((e) => e.scrollWidth > e.clientWidth),
+						語言選單擠掉: !!language && language.scrollWidth > language.clientWidth + 1,
 						溢出: document.scrollingElement.scrollWidth > innerWidth };`);
-				if (r.表頭高 > 72 || r.名字按鈕高 > 48 || !r.名字截掉 || r.溢出) bad.push({ 畫面: w, 頁: path, ...r });
+				if (r.表頭高 > 72 || r.名字按鈕高 > 48 || r.名字截掉 !== (name === long) || r.語言選單擠掉 || r.溢出) bad.push({ 畫面: w, 頁: path, 名字: name.length, ...r });
 			}
 		}
 	} finally {

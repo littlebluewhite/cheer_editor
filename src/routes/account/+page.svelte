@@ -298,7 +298,8 @@
 		<div class="account">
 			<h1>{m.account_title()}</h1>
 			<p class="ok" role="status">{m.account_delete_requested({ email: requested })}</p>
-			<a class="btn primary wide" href={resolve('/')}>{m.back_home()}</a>
+			<!-- 整頁重新載入：首頁從頭問一次是誰（跟原本送出後 go('/') 一樣） -->
+			<a class="btn primary wide" href={resolve('/')} data-sveltekit-reload>{m.back_home()}</a>
 		</div>
 	{/if}
 	<PrivacyLinks />

@@ -52,6 +52,8 @@
 		text-decoration: none;
 	}
 	.brand {
+		/* 名字很長時帳號選單先縮（B23），網站名字不被擠成一字一行 */
+		flex-shrink: 0;
 		font-weight: 700;
 		color: var(--mat-deep);
 	}

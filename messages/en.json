@@ -765,7 +765,7 @@
 	"login_unsent_one": "This device has {n} rep not uploaded yet; it uploads automatically once you sign in.",
 	"login_unsent": "This device has {n} reps not uploaded yet; they upload automatically once you sign in.",
 	"login_wrong": "Wrong email or password",
-	"login_wrong_hint": "Still can't get in? Your account may be disabled (for example, you asked to delete it). Ask the admin.",
+	"login_wrong_hint": "Still can't get in? Your account may be deactivated (for example, you asked to delete it). Ask the admin.",
 	"login_locked_hint": "If you forgot your password, use “Forgot password?” to reset it.",
 	"login_forgot": "Forgot password?",
 	"login_no_account": "No account? Ask the admin to add you.",

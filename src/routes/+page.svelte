@@ -3742,7 +3742,8 @@
 	}
 	.brand {
 		flex: 1;
-		min-width: 0;
+		/* 名字很長時帳號選單先縮（B23），網站名字至少留這麼寬，不擠成一字一行 */
+		min-width: 5em;
 		font-weight: 800;
 		color: var(--ink);
 	}
