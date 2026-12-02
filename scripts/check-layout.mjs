@@ -4748,7 +4748,7 @@ for (const [w, h] of [[375, 667], [320, 640]]) {
 
 await check('1440×900 自訂 1 條直放、還沒有人：「場上還沒有人」的框不比場地寬，不蓋到格號、條號、「正面／裁判」（#416，U65）', async () => {
 	await setViewport(1440, 900);
-	await openPracticeFlow(`flow = core.createFlow({ name: '一條', field: { strips: 1, layout: 'vertical' } }).flow;`);
+	await openFour(`flow = c.createFlow({ name: '一條', field: { strips: 1, layout: 'vertical' } }).flow;`);
 	await waitFor(() => js(`return !!document.querySelector('.field-empty')`));
 	await js(`document.querySelector('.field-toasts [aria-label="收起提示"]')?.click()`);
 	await sleep(400);
