@@ -73,6 +73,21 @@ describe('換組時問保留舊紀錄還是清掉重算', () => {
 		expect(mei).toBe(1);
 		expect(records).toEqual([1, 1, 2]);
 	});
+
+	it('沒回答就切到練習：當作取消，組不變、沒有「未存」；切回編排問題也不在了（U110）', async () => {
+		const session = openRecorded();
+		await selectLib();
+		await moveMeiTo2();
+		expect(dialog()).toBeTruthy();
+		await fireEvent.click(screen.getByRole('button', { name: '練習' }));
+		expect(screen.queryByRole('alertdialog')).toBeNull();
+		expect(session.questionOpen).toBe(false);
+		expect(session.unsaved).toBe(false);
+		await fireEvent.click(screen.getByRole('button', { name: '編排' }));
+		expect(screen.queryByRole('alertdialog')).toBeNull();
+		expect(document.querySelector('[data-member-id="m1"] .badge')?.textContent).toBe('1');
+		expect(libOf(session).mei).toBe(1);
+	});
 });
 
 describe('改隊員名字時問保留還是清掉', () => {
