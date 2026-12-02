@@ -198,9 +198,9 @@ describe('首頁：丟掉草稿可以復原（U63、U62）', () => {
 		drafts.all.set('n2', { bytes: writeFlowFile(newFlowOf('縣賽'), {}), savedAt: new Date(2026, 10, 5, 9, 0) });
 		drafts.all.set('n3', { bytes: writeFlowFile(newFlowOf('區賽'), {}), savedAt: new Date(2026, 10, 4, 9, 0) });
 		const page = editorPage(null, { draftStore: drafts.store });
-		render(Page, page.props);
+		const { unmount } = render(Page, page.props);
 		await flush();
-		return { drafts, ...page };
+		return { drafts, unmount, ...page };
 	}
 
 	async function discard(name: string) {
@@ -278,6 +278,46 @@ describe('首頁：丟掉草稿可以復原（U63、U62）', () => {
 		const { drafts } = await three();
 		await discard('縣賽');
 		window.dispatchEvent(new Event('pagehide'));
+		await vi.waitFor(() => expect(drafts.all.has('n2')).toBe(false));
+	});
+
+	it('還能復原時切到別的分頁（分頁藏起來，現在就刪了）：「已丟掉・復原」跟著收掉，不留一顆按了沒用的復原', async () => {
+		const { drafts } = await three();
+		await discard('縣賽');
+		Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+		try {
+			document.dispatchEvent(new Event('visibilitychange'));
+			await flush();
+		} finally {
+			delete (document as { visibilityState?: string }).visibilityState;
+		}
+		await vi.waitFor(() => expect(drafts.all.has('n2')).toBe(false));
+		expect(screen.queryByText(/^已丟掉/)).toBeNull();
+	});
+
+	it('用鍵盤：丟掉後按 Tab、點別的地方，「復原」還在（首頁的提示不因下一個操作收掉），Tab 得到', async () => {
+		await three();
+		await discard('縣賽');
+		await fireEvent.keyDown(document.activeElement!, { key: 'Tab' });
+		await fireEvent.pointerDown(document.body);
+		await flush();
+		expect(within(toast()).getByRole('button', { name: '復原' })).toBeTruthy();
+	});
+
+	it('還能復原時在首頁開到打不開的檔：還能復原', async () => {
+		const { drafts } = await three();
+		await discard('縣賽');
+		await openFile(new TextEncoder().encode('不是 zip'), '開啟流程檔', '壞的.zip');
+		expect(drafts.all.has('n2')).toBe(true);
+		await fireEvent.click(within(toast()).getByRole('button', { name: '復原' }));
+		await flush();
+		expect(recent('縣賽')).toBeTruthy();
+	});
+
+	it('還能復原時換到別的頁面（例：登入，頁面拆掉）：丟掉的那支真的刪', async () => {
+		const { drafts, unmount } = await three();
+		await discard('縣賽');
+		unmount();
 		await vi.waitFor(() => expect(drafts.all.has('n2')).toBe(false));
 	});
 

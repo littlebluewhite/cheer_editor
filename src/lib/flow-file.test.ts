@@ -885,6 +885,22 @@ describe('流程檔：兩個分頁（每支流程一份草稿）', () => {
 		await finishing;
 		expect(drafts.latest()).toBeNull();
 	});
+
+	it.each([
+		['分頁要關了（pagehide）', (t: Awaited<ReturnType<typeof openTab>>) => t.editor.file.pageHidden()],
+		['頁面拆掉（換到別的頁面）', (t: Awaited<ReturnType<typeof openTab>>) => t.close()]
+	])('還能復原時%s：當下就刪，不等 300 毫秒問別的分頁（頁面等不到）（U63）', async (_, leave) => {
+		const drafts = fakeDraftStore();
+		drafts.all.set('third', { bytes: writeFlowFile(audioFlow(), {}), savedAt: new Date() });
+		const tab = await openTab(drafts, fakeTabs());
+		const discarding = tab.editor.file.discardRecent('third');
+		await vi.advanceTimersByTimeAsync(300);
+		await discarding;
+		leave(tab);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(drafts.all.has('third')).toBe(false);
+		expect(tab.editor.file.discarded).toBeNull();
+	});
 });
 
 describe('流程檔：「回首頁」（選單、雲端流程的上方列、窄螢幕）', () => {

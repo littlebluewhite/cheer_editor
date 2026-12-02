@@ -191,6 +191,8 @@ export class FlowFile {
 		return () => {
 			stopHearing();
 			stopFiles();
+			// 首頁剛丟掉、還能復原的那支（換到別的頁面，例：登入）：現在就真的刪，不等別的分頁回答
+			void this.finishDiscard(false);
 			this.pageClosed();
 			channel?.close();
 			this.#channel = null;
@@ -328,8 +330,6 @@ export class FlowFile {
 		musicLater = false
 	): Promise<void> {
 		const session = this.#editor.session;
-		// 首頁丟掉、還能復原的那支先真的刪：開的可能就是同一個檔（草稿 id 一樣），不問它改過沒存的草稿、之後不再刪到剛開的
-		await this.finishDiscard();
 		const r = read ?? readFlowFile(bytes);
 		const cannotOpen = (reason: string) => {
 			const message = m.file_cannot_open({ name: fileName ?? (r.kind === 'ok' ? r.flow.name : m.file_draft()), reason });
@@ -341,6 +341,9 @@ export class FlowFile {
 			// 拿音樂檔來開：說音樂要去段設定載入（首頁還沒有段，先建流程）
 			return cannotOpen(session.flow ? m.file_is_audio_editing() : m.file_is_audio_home());
 		}
+		// 首頁丟掉、還能復原的那支先真的刪（打不開的檔不算開了，照樣能復原）：開的可能就是同一個檔（草稿 id 一樣），
+		// 不問它改過沒存的草稿、之後也不會刪到剛開的
+		await this.finishDiscard();
 		if (await this.#otherTabEditing(draftId)) return cannotOpen(m.file_other_tab());
 		// 從檔案開的、這台電腦上有這個檔改過沒存的草稿（不是這個分頁正開著的）：先問，不蓋掉修改
 		if (fileName !== null && !(session.flow && draftId === this.#draftId)) {
@@ -1215,16 +1218,22 @@ export class FlowFile {
 		return true;
 	}
 
+	/** 首頁剛丟掉、還能復原的那支（草稿 id、名字）；沒有是 null。真的刪了、復原了就沒有（頁面照這個收掉「復原」）。 */
+	get discarded(): { id: string; name: string } | null {
+		return this.#discarded;
+	}
+
 	/**
-	 * 剛丟掉、還能復原的那支真的刪（提示收掉了、又丟了一支、開了流程、分頁藏起來了）。這時別的分頁正在編它（等的時候
-	 * 在那邊打開了）、瀏覽器刪不掉就不刪，列回清單，還在首頁就說為什麼。沒有就什麼都不做。
+	 * 剛丟掉、還能復原的那支真的刪（提示收掉了、又丟了一支、開了流程、分頁藏起來了、頁面拆掉）。這時別的分頁正在編它
+	 * （等的時候在那邊打開了）、瀏覽器刪不掉就不刪，列回清單，還在首頁就說為什麼。沒有就什麼都不做。
+	 * askOtherTabs = false：分頁要關了、頁面要拆了，等不到別的分頁回答（300 毫秒），當下就刪。
 	 */
-	async finishDiscard(): Promise<void> {
+	async finishDiscard(askOtherTabs = true): Promise<void> {
 		const d = this.#discarded;
 		if (!d) return;
 		this.#discarded = null;
 		let kept: 'busy' | 'failed' | null = null;
-		if (await this.#otherTabEditing(d.id)) kept = 'busy';
+		if (askOtherTabs && (await this.#otherTabEditing(d.id))) kept = 'busy';
 		else {
 			this.#forgetDraft(d.id);
 			try {
@@ -1376,8 +1385,8 @@ export class FlowFile {
 	 * （iPad 收掉分頁不會問 beforeunload）。欄位裡打到一半的字跟停手 1 秒一樣不送出（N01）。
 	 */
 	pageHidden() {
-		// 首頁剛丟掉、還能復原的那支：分頁可能就這樣關了，現在就真的刪（不然重新整理又列出來）
-		void this.finishDiscard();
+		// 首頁剛丟掉、還能復原的那支：分頁可能就這樣關了，現在就真的刪（不然重新整理又列出來），等不到別的分頁回答
+		void this.finishDiscard(false);
 		if (!this.#editor.session.flow) return;
 		if (this.#draftTimer !== undefined) this.#saveDraftNow();
 	}

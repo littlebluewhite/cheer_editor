@@ -323,13 +323,21 @@
 	let opened = $state(0);
 	/** 首頁按了「丟掉」的那支最近的流程：先問。 */
 	let discarding = $state.raw<RecentFlow | null>(null);
-	/** 「已丟掉…」提示的「復原」（U63）：提示收掉了（按 ×、過了幾秒、換成別的提示）才真的刪那支的草稿。 */
+	/**
+	 * 「已丟掉…」提示的「復原」（U63）：提示收掉了（按 ×、過了幾秒、換成別的提示）才真的刪那支的草稿；
+	 * 先真的刪了（分頁藏起來了）就收掉提示，不留一顆按了沒用的「復原」。
+	 */
 	let undoDiscard: (() => void) | null = null;
 	$effect(() => {
 		const run = session.noticeButton?.run;
-		if (undoDiscard && run !== undoDiscard) {
+		const pending = editor.file.discarded;
+		if (!undoDiscard) return;
+		if (run !== undoDiscard) {
 			undoDiscard = null;
 			void editor.file.finishDiscard();
+		} else if (!pending) {
+			undoDiscard = null;
+			session.notice = '';
 		}
 	});
 
@@ -639,9 +647,12 @@
 	/** 編輯畫面：它外面的對話框（段設定、流程設定、八拍表、輸出影片、「還沒存」的問題…）蓋在上面時點不到、Tab 不到（#lib/overlay.svelte.ts 判斷）。 */
 	let editorEl = $state<HTMLElement>();
 
-	/** 下一個操作（按下滑鼠、手指、鍵盤）就收掉提示泡泡；按在泡泡上（「復原」、✕）不算。先收，操作自己的提示才放得上去。 */
+	/**
+	 * 下一個操作（按下滑鼠、手指、鍵盤）就收掉提示泡泡；按在泡泡上（「復原」、✕）不算。先收，操作自己的提示才放得上去。
+	 * 首頁不收（「已丟掉・復原」要 Tab 得到，U63）：過幾秒自己收、開了流程就收。
+	 */
 	function dismissNotice(e: Event) {
-		if (session.notice && !(e.target as Element | null)?.closest?.('.toast')) session.notice = '';
+		if (session.notice && flow && !(e.target as Element | null)?.closest?.('.toast')) session.notice = '';
 	}
 
 	// 焦點所在的東西自己用不用這個鍵（打字的地方、選單、對話框裡的按鈕…）只看 #lib/key-owner.js 一份規則（G 群）。
