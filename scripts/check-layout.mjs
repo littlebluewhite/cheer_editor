@@ -5309,6 +5309,56 @@ await check('八拍表的小站位圖：有人站在最後一排、最左一條�
 	return { ok: Object.values(value).every((v) => Array.isArray(v) && v.length === 0), value };
 });
 
+// ---------- 檢視模式（#431）：LAYOUT_ONLY='#431' 只跑這幾條 ----------
+
+await check('#431 1440×900 檢視模式打開段設定：「載入音樂檔」和數字欄位一看就是灰的、改不了（游標不是手指、不是白底）（U47）', async () => {
+	await openMusicSegment(1440, 900, false);
+	const look = () =>
+		js(`const d = document.querySelector('.seg-dialog');
+			if (!d) return null;
+			const s = (el) => { const c = getComputedStyle(el); return { 游標: c.cursor, 不透明: Number(c.opacity), 底: c.backgroundColor, 字: c.color }; };
+			const file = d.querySelector('label.file');
+			const nums = [...d.querySelectorAll('input[inputmode]')];
+			return { 載入音樂檔: s(file), 數字欄: nums.map(s), 幾個數字欄: nums.length, 停用: nums.every((i) => i.matches(':disabled')) };`);
+	const editing = await look();
+	await js(`document.querySelector('.seg-dialog .close').click();`);
+	await waitFor(() => js(`return !document.querySelector('.seg-dialog')`));
+	await js(`[...document.querySelectorAll('.topbar .mode button')].find((b) => b.textContent.trim() === '檢視').click()`);
+	await sleep(100);
+	await js(`[...document.querySelectorAll('.timeline .seg')].at(-1).click();`);
+	await waitFor(() => js(`const d = document.querySelector('.seg-dialog'); return !!d && !d.textContent.includes('沒有音樂檔')`));
+	await sleep(200);
+	const viewing = await look();
+	await press('Escape');
+	await js(`[...document.querySelectorAll('.topbar .mode button')].find((b) => b.textContent.trim() === '編輯').click()`);
+	const white = 'rgb(255, 255, 255)';
+	const greyed = (s) => s.游標 !== 'pointer' && s.游標 !== 'text' && (s.不透明 < 1 || s.底 !== white);
+	const ok =
+		!!editing && !!viewing && viewing.停用 && viewing.幾個數字欄 >= 3 &&
+		// 編輯時是正常的樣子（這條才量得出差別）
+		editing.載入音樂檔.游標 === 'pointer' && editing.數字欄.every((s) => s.底 === white) &&
+		greyed(viewing.載入音樂檔) && viewing.數字欄.every(greyed);
+	return { ok, value: { 編輯: editing, 檢視: viewing } };
+});
+
+await check('#431 1440×900 檢視模式的選單：灰的「流程設定」下面寫原因，整句在小窗裡（U92）', async () => {
+	await setViewport(1440, 900);
+	await openSample();
+	await js(`[...document.querySelectorAll('.topbar .mode button')].find((b) => b.textContent.trim() === '檢視').click()`);
+	await hitAndClick('.topbar .menu');
+	await waitFor(() => js(`return !!document.querySelector('.menu-pop')`), 100).catch(() => {});
+	const r = await js(`const pop = document.querySelector('.menu-pop');
+		const b = ${menuItem('流程設定')};
+		const why = document.getElementById('menu-settings-why');
+		if (!pop || !b || !why) return { 有小窗: !!pop, 有流程設定: !!b, 有原因: !!why };
+		const p = pop.getBoundingClientRect();
+		const inside = (r) => r.left >= p.left - 0.5 && r.right <= p.right + 0.5 && r.top >= p.top - 0.5 && r.bottom <= p.bottom + 0.5 && r.bottom <= innerHeight;
+		return { 停用: b.disabled, 原因: why.textContent.trim(), 原因在小窗裡: inside(why.getBoundingClientRect()), 字沒溢出: why.scrollWidth <= why.clientWidth + 1 };`);
+	await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+	await js(`[...document.querySelectorAll('.topbar .mode button')].find((b) => b.textContent.trim() === '編輯').click()`);
+	return { ok: r.停用 === true && !!r.原因 && r.原因在小窗裡 && r.字沒溢出, value: r };
+});
+
 if (pageErrors.length) {
 	console.log(`失敗  整個腳本跑完，頁面沒丟過例外`);
 	for (const e of pageErrors) console.log(`      在「${e.check}」時：${e.error.replaceAll('\n', '\n        ')}`);
