@@ -17,7 +17,8 @@ import {
 	writeFlowFile,
 	type Flow,
 	type Formation,
-	type NewAttempt
+	type NewAttempt,
+	type Segment
 } from './index';
 import { flowOf, ratedSample } from '../test-flows';
 
@@ -268,6 +269,14 @@ describe('從播放頭切段（#167）', () => {
 		expect(times(flow)).toEqual(times(before));
 		// 同一個檔、接著播：不算重疊
 		expect(audioOverlaps(flow, 's1')).toEqual([]);
+	});
+
+	it('照音樂長度算過的段切開：前半段不再是照音樂長度算的（拿掉 fitBpm），後半段照樣到音樂結尾，留著（B09）', () => {
+		const before = long();
+		const fitted = { ...before, segments: before.segments.with(0, { ...before.segments[0], fitBpm: 120 } as Segment) };
+		const flow = flowOf(splitSegment(fitted, 's1', 17));
+		expect('fitBpm' in flow.segments[0]).toBe(false);
+		expect(flow.segments[1]).toMatchObject({ id: 's3', fitBpm: 120 });
 	});
 
 	it('有動作跨過切點就擋下，說是哪個動作', () => {

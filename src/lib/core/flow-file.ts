@@ -17,7 +17,7 @@ import { phasesOverlap } from './beat-range';
 import { fitPhaseKinds, perPerson, PRACTICE_KINDS, squadsOf, successRateProblem, v10RateProblem, v6RateProblem } from './success-rate';
 
 /** 這個編輯器寫出的流程檔版本。改了流程檔格式就加 1，並在 UPGRADES 補一步。 */
-export const FORMAT_VERSION = 16;
+export const FORMAT_VERSION = 17;
 
 /** 流程檔裡那份 JSON 的檔名。 */
 const JSON_FILE = 'flow.json';
@@ -58,6 +58,7 @@ export type Upgrade = (doc: FlowDocument) => FlowDocument;
  * 第 15 版：新的 id 是種類字母加 12 個字的亂數（ADR 0014），不再記 lastIds（升級時拿掉）；舊的 id 不用改。
  *   全上的一次多了可有可無的 runThroughStartedAt（開的時間），動作多了可有可無的 squadOrder（新寫法的組 id 發出的先後）。
  * 第 16 版：流程多了可有可無的 bookmarks（書籤），沒有就是沒有書籤，所以資料不用動。
+ * 第 17 版：音樂段多了可有可無的 fitBpm（最後一次照音樂長度算八拍數時的 BPM），沒有就是沒照音樂長度算過，所以資料不用動。
  */
 const UPGRADES: Record<number, Upgrade> = {
 	1: (doc) => ({ formatVersion: 2, flow: doc.flow }),
@@ -74,7 +75,8 @@ const UPGRADES: Record<number, Upgrade> = {
 	12: (doc) => ({ formatVersion: 13, flow: fixedShoulderBase(doc.flow) }),
 	13: (doc) => ({ formatVersion: 14, flow: phasesShareBeatsBefore14(doc.flow) ? null : doc.flow }),
 	14: (doc) => ({ formatVersion: 15, flow: withoutLastIds(doc.flow) }),
-	15: (doc) => ({ formatVersion: 16, flow: doc.flow })
+	15: (doc) => ({ formatVersion: 16, flow: doc.flow }),
+	16: (doc) => ({ formatVersion: 17, flow: doc.flow })
 };
 
 /** 第 14 → 15 版：拿掉「已經發到第幾號」（lastIds）。新的 id 是亂數，不會撞到舊的 x1 這種 id。 */
@@ -426,7 +428,15 @@ const flowShape = shape({
 	audio: listOf(shape({ id: str, file: str, name: str })),
 	segments: listOf(
 		(v) =>
-			shape({ id: str, kind: oneOf(['music']), audioId: nullOr(str), bpm: num, firstBeatSec: num, halfBeats: int })(v) ||
+			shape({
+				id: str,
+				kind: oneOf(['music']),
+				audioId: nullOr(str),
+				bpm: num,
+				firstBeatSec: num,
+				halfBeats: int,
+				fitBpm: (f) => f === undefined || num(f)
+			})(v) ||
 			shape({ id: str, kind: oneOf(['chant']), tenths: int })(v)
 	),
 	formations: listOf(
