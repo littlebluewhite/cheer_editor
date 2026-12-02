@@ -125,6 +125,8 @@ export {
 	dailyTable,
 	percent,
 	periodRange,
+	RATE_FAIR,
+	RATE_GOOD,
 	rateBand,
 	rateCounts,
 	rateTable,

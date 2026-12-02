@@ -15,6 +15,8 @@
 		percent,
 		periodRange,
 		phaseWhy,
+		RATE_FAIR,
+		RATE_GOOD,
 		rateBand,
 		rateTable,
 		recordableActions,
@@ -163,9 +165,9 @@
 			<button type="button" onclick={printPage}><Icon name="print" />{t.print_print()}</button>
 		</div>
 		<ul class="legend" aria-label={t.summary_legend()}>
-			<li><span class="good"></span>{t.summary_legend_good()}</li>
-			<li><span class="fair"></span>75–89%</li>
-			<li><span class="poor"></span>{t.summary_legend_poor()}</li>
+			<li><span class="good"></span>{t.summary_legend_good({ pct: RATE_GOOD })}</li>
+			<li><span class="fair"></span>{t.summary_legend_fair({ from: RATE_FAIR, to: RATE_GOOD - 1 })}</li>
+			<li><span class="poor"></span>{t.summary_legend_poor({ pct: RATE_FAIR })}</li>
 			<li>{t.summary_legend_none()}</li>
 		</ul>
 

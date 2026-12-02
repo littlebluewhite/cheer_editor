@@ -1,6 +1,6 @@
 // 總表：放一個帶好紀錄的 session 進去，點按鈕、格子，讀畫面和 session 的流程。
 // 篩選、顏色、明細的基本行為在整頁測試（routes/practice.svelte.test.ts 的「練習：總表」）。
-import { fireEvent, render, screen, within } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { printPage } from '#lib/print.js';
 import { localStorageKey } from '#lib/paraglide/runtime.js';
@@ -79,15 +79,28 @@ describe('總表', () => {
 		expect(printPage).toHaveBeenCalledTimes(2);
 	});
 
-	it('顏色有圖例；「最近 7 天」寫出是哪幾天', () => {
+	it('顏色有圖例，跟格子同一個門檻：剛好 75% 是黃色，紅色寫「不到 75%」（B31）；「最近 7 天」寫出是哪幾天', () => {
 		setup();
 		const legend = within(screen.getByRole('list', { name: '顏色' }));
 		expect(legend.getAllByRole('listitem').map((li) => li.textContent?.trim())).toEqual([
 			'90% 以上',
 			'75–89%',
-			'75% 以下',
+			'不到 75%',
 			'— 沒有紀錄'
 		]);
+		// 騰翻小美 4 次 3 次 ✓：剛好 75%，格子的顏色和圖例上那個顏色寫的範圍
+		const flow = sampleFlow();
+		const tumbling = flow.actions[1].successRate!;
+		for (const [i, mark] of (['✓', '✓'] as const).entries())
+			tumbling.records.push({ id: `t${i}`, date: DATE, who: 'm1', practice: 'drill', whole: true, marks: { [tumbling.phases[0].id]: mark } });
+		cleanup();
+		setup(flow);
+		const [, cell] = within(screen.getByRole('region', { name: '騰翻' })).getAllByRole('row')[1].children;
+		expect(cell.textContent?.replace(/\s+/g, ' ').trim()).toBe('75% 4 次');
+		const range = within(screen.getByRole('list', { name: '顏色' }))
+			.getAllByRole('listitem')
+			.find((li) => li.querySelector(`.${cell.className.split(' ')[0]}`));
+		expect(range?.textContent?.trim()).toBe('75–89%');
 		expect(within(screen.getByRole('group', { name: '期間' })).getByRole('button', { name: /^最近 7 天/ }).textContent).toBe(
 			'最近 7 天（10/29–11/4）'
 		);

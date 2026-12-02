@@ -182,8 +182,12 @@ export function cellDetail(action: Action, who: string, phaseId: string | null, 
 	return [...days].sort(([a], [b]) => (a < b ? -1 : 1)).map(([date, marks]) => ({ date, marks }));
 }
 
-/** 格子的顏色：90% 以上 good（綠）、75–89% fair（黃）、75% 以下 poor（紅）；沒有紀錄是 null。用顯示的整數 %。 */
+/** 格子顏色的門檻（顯示的整數 %）：RATE_GOOD 以上綠、RATE_FAIR 以上黃、不到 RATE_FAIR 紅。總表的圖例也照這兩個數寫（B31）。 */
+export const RATE_GOOD = 90;
+export const RATE_FAIR = 75;
+
+/** 格子的顏色：90% 以上 good（綠）、75–89% fair（黃）、不到 75% poor（紅）；沒有紀錄是 null。用顯示的整數 %。 */
 export function rateBand(pct: number | null): 'good' | 'fair' | 'poor' | null {
 	if (pct === null) return null;
-	return pct >= 90 ? 'good' : pct >= 75 ? 'fair' : 'poor';
+	return pct >= RATE_GOOD ? 'good' : pct >= RATE_FAIR ? 'fair' : 'poor';
 }
