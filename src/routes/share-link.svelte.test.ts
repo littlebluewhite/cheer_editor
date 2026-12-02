@@ -236,4 +236,14 @@ describe('用分享連結打開', () => {
 		await visit('/#share=old', null, [wangsFlow({ link: 'abc' })]);
 		expect(screen.getByRole('alert').textContent).toBe('這個分享連結不能用了：可能已經關掉，或換了一條新的。');
 	});
+
+	it('同一個分頁只換網址 # 後面（貼上新的連結）：重新讀，舊連結的錯誤不見、打開新的（#436 B34）', async () => {
+		const s = await visit('/#share=old', null, [wangsFlow({ link: 'abc' })]);
+		expect(screen.getByRole('alert')).toBeTruthy();
+		location.hash = '#share=abc';
+		await flush();
+		await flush();
+		expect(s.page.session.flow?.name).toBe('測試');
+		expect(screen.queryByRole('alert')).toBeNull();
+	});
 });

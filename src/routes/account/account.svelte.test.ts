@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 import type { UnsentRecords } from '#lib/offline-store.js';
-import { fakeHost, fakeOfflineStore, fakeServer, fakeShell, flush, type FakeCloudFlow } from '#lib/test-fakes.js';
+import { fakeHost, fakeOfflineStore, fakeServer, fakeShell, flush, networkOf, type FakeCloudFlow } from '#lib/test-fakes.js';
 import { libSample } from '#lib/test-flows.js';
 import Account from './+page.svelte';
 
@@ -22,7 +22,7 @@ async function accountPage(signedIn: string | null = lin.email, unsent: UnsentRe
 	const fake = fakeServer({ users: [{ ...lin, isAdmin }, wang], signedIn, breached: [LEAKED], flows });
 	const offline = fakeOfflineStore({ unsent });
 	const went: string[] = [];
-	render(Account, { server: fake.server, go: (url: string) => went.push(url), offline: offline.store });
+	render(Account, { server: fake.server, go: (url: string) => went.push(url), offline: offline.store, network: networkOf(fake.server) });
 	await flush();
 	return { ...fake, went, offline };
 }
@@ -136,24 +136,52 @@ describe('我的帳號頁', () => {
 		expect(offline.copyIds()).toEqual([]);
 	});
 
-	it('這台還有沒傳的成功率紀錄（#260）：登出先跳小框，「先不要登出」留著，「丟掉，登出」才登出', async () => {
+	it('這台還有沒傳的成功率紀錄（#260）、斷網：登出先跳小框叫人先連上網路，「先不要登出」留著，「丟掉，登出」才登出', async () => {
 		const row = { id: 'tabc123def456', date: '2026-11-07', action: '技巧·Lib', who: '第 1 組 小美', marks: '✓··', runThrough: false };
 		const record = { actionId: 'x1', attempt: { id: 'tabc123def456', date: '2026-11-07', who: 'g1', practice: 'drill' as const, whole: true, marks: { p1: '✓' as const } } };
-		const { state, went, offline } = await accountPage(lin.email, [{ flowId: 'c1', flowName: '區賽', records: [{ record, row }], amends: [], dropped: [] }]);
+		const { state, went, offline, network } = await accountPage(lin.email, [{ flowId: 'c1', flowName: '區賽', records: [{ record, row }], amends: [], dropped: [] }]);
+		network('offline');
 		await fireEvent.click(screen.getByRole('button', { name: '登出這台裝置' }));
 		await flush();
 		const box = screen.getByRole('dialog', { name: '還有 1 筆成功率紀錄沒傳' });
+		expect(within(box).getByText('登出就丟掉，別人看不到。先連上網路，等它傳完再登出。')).toBeTruthy();
 		await fireEvent.click(within(box).getByRole('button', { name: '先不要登出' }));
 		expect(state.signedIn).toBe(lin.email);
 		expect(went).toEqual([]);
 
 		await fireEvent.click(screen.getByRole('button', { name: '登出這台裝置' }));
 		await flush();
+		// 小框開著時連上網路，按「丟掉，登出」（登出要連得上伺服器）
+		network('online');
 		await fireEvent.click(screen.getByRole('button', { name: '丟掉，登出' }));
 		await flush();
 		expect(state.signedIn).toBeNull();
 		expect(went).toEqual(['/']);
 		expect(await offline.store.unsent()).toEqual([]);
+	});
+
+	it('有網路時沒傳的紀錄：登出前先傳上去，都傳了就直接登出，不跳小框（#436 B18）', async () => {
+		const row = { id: 'tabc123def456', date: '2026-11-07', action: '技巧·Lib', who: '第 1 組 小美', marks: '✓··', runThrough: false };
+		const record = { actionId: 'x1', attempt: { id: 'tabc123def456', date: '2026-11-07', who: 'g1', practice: 'drill' as const, whole: true, marks: { p1: '✓' as const } } };
+		const { state, went, offline } = await accountPage(lin.email, [{ flowId: 'c1', flowName: '區賽', records: [{ record, row }], amends: [], dropped: [] }]);
+		await fireEvent.click(screen.getByRole('button', { name: '登出這台裝置' }));
+		await flush();
+		expect(screen.queryByRole('dialog')).toBeNull();
+		expect(state.flows[0].records?.map((r) => r.attempt.id)).toEqual(['tabc123def456']);
+		expect(state.signedIn).toBeNull();
+		expect(went).toEqual(['/']);
+		expect(await offline.store.unsent()).toEqual([]);
+	});
+
+	it('有網路也傳不上去（例：流程不在了）：小框不叫人先連上網路（#436 B18）', async () => {
+		const row = { id: 'tabc123def456', date: '2026-11-07', action: '技巧·Lib', who: '第 1 組 小美', marks: '✓··', runThrough: false };
+		const record = { actionId: 'x1', attempt: { id: 'tabc123def456', date: '2026-11-07', who: 'g1', practice: 'drill' as const, whole: true, marks: { p1: '✓' as const } } };
+		await accountPage(lin.email, [{ flowId: 'gone', flowName: '區賽', records: [{ record, row }], amends: [], dropped: [] }]);
+		await fireEvent.click(screen.getByRole('button', { name: '登出這台裝置' }));
+		await flush();
+		const box = screen.getByRole('dialog', { name: '還有 1 筆成功率紀錄沒傳' });
+		expect(within(box).getByText('有網路也傳不上去（例：流程被收回、被刪掉了）。登出就丟掉，別人看不到。')).toBeTruthy();
+		expect(box.textContent).not.toContain('先連上網路');
 	});
 
 	it('要求刪除帳號（#370）：確認框寫會刪什麼、流程幾支幾支有分享；確認後帳號停用、這台登出、離線副本清掉，同一組帳密登不進來', async () => {

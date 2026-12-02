@@ -109,6 +109,18 @@ describe('設密碼頁', () => {
 		expect(screen.getByRole('link', { name: '重寄一封信' }).getAttribute('href')).toBe('/forgot-password');
 	});
 
+	it('同一個分頁只換網址 # 後面（貼上新的連結）：重新讀，換成新連結的表單（#436 B34）', async () => {
+		const { went } = await openLink('亂改的');
+		expect(screen.getByRole('heading', { name: '這個連結不能用了' })).toBeTruthy();
+		location.hash = '#tok1';
+		await flush();
+		await flush();
+		expect(screen.getByRole('heading', { name: '設密碼' })).toBeTruthy();
+		expect(screen.queryByRole('heading', { name: '這個連結不能用了' })).toBeNull();
+		await submit('啦啦隊 加油 👨‍👩‍👧 abc 12');
+		expect(went).toEqual(['/login?email=mei%40example.com&passwordSet=1']);
+	});
+
 	it('送出時連結剛好不能用了：換成「這個連結不能用了」', async () => {
 		const { state } = await openLink();
 		delete state.links.tok1;

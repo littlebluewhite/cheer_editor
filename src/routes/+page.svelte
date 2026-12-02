@@ -75,6 +75,7 @@
 	import MemberPicker from '#lib/components/MemberPicker.svelte';
 	import NewFlowForm from '#lib/components/NewFlowForm.svelte';
 	import NoticeToast from '#lib/components/NoticeToast.svelte';
+	import CloudRowMenu from '#lib/components/CloudRowMenu.svelte';
 	import NowEightCount from '#lib/components/NowEightCount.svelte';
 	import ScrubBar from '#lib/components/ScrubBar.svelte';
 	import Practice from '#lib/components/Practice.svelte';
@@ -262,9 +263,8 @@
 	let fromLink = $state(false);
 	/** 分享連結的流程還在跟伺服器拿（流程、音樂）：先顯示「正在打開」，不先跳首頁。 */
 	let openingLink = $state(false);
-	onMount(() => {
-		// app.html 在程式跑起來之前先把畫面藏起來（免得閃一下首頁），這裡接手
-		delete document.documentElement.dataset.openingLink;
+	/** 網址 # 後面是分享連結就打開它。 */
+	function openShareLink() {
 		const token = shareTokenIn(location.hash);
 		if (!token) return;
 		openingLink = true;
@@ -272,7 +272,16 @@
 			.openLink(token)
 			.then(() => (fromLink = true))
 			.finally(() => (openingLink = false));
+	}
+	onMount(() => {
+		// app.html 在程式跑起來之前先把畫面藏起來（免得閃一下首頁），這裡接手
+		delete document.documentElement.dataset.openingLink;
+		openShareLink();
 	});
+	/** 同一個分頁只換了網址 # 後面（在首頁貼上新的分享連結，#436）：重新讀。開著流程時不換掉它。 */
+	function hashChanged() {
+		if (!session.flow && !openingLink) openShareLink();
+	}
 	// App 回上次那支（#378）：app.html 在程式跑起來之前先把畫面藏起來（免得閃一下首頁），開好了或不見了就接手
 	$effect(() => {
 		if (!editor.file.reopening) delete document.documentElement.dataset.reopening;
@@ -323,6 +332,15 @@
 	let opened = $state(0);
 	/** 首頁按了「丟掉」的那支最近的流程：先問。 */
 	let discarding = $state.raw<RecentFlow | null>(null);
+	/** 首頁「我的流程」那一列「⋯」按了刪掉、正在問的那支（#436）；沒有是 null。 */
+	let deletingCloud = $state.raw<{ id: string; name: string } | null>(null);
+	/** 首頁雲端清單那一列「⋯」的改名（#436）：打開那支，流程設定開著、焦點在流程名字（改名是一步，要開著流程才送得出去）。 */
+	async function renameCloud(id: string) {
+		await editor.file.openCloud(id);
+		if (editor.file.cloudId !== id || !session.editable) return;
+		settingsFocus = 'name';
+		settingsOpen = true;
+	}
 	/** 丟掉以後的回饋：「已丟掉」，或另一個分頁正在編、沒丟掉。 */
 	let discardNote = $state('');
 	/**
@@ -530,8 +548,12 @@
 	// 換成另一支流程（新建、開檔、救回草稿）：編排區和練習畫面重開（opened 的 {#key}，打到一半的書籤名字不帶過去）、對話框都關掉。
 	// 換上流程由編輯器 module 的流程檔做；選取、提示、session.view 由 session 清掉，播放停下、回到開頭由播放做（session.open 叫它）。
 	session.segmentOpen = () => openSegmentId;
+	session.practicing = () => view === 'practice';
 	session.onswap = ({ switched, lostSegments }) => {
 		if (openSegmentId && lostSegments.includes(openSegmentId)) {
+			// 先離開那一段的編輯狀態：裡面打到一半的字不送（段已經沒了）。不然拆掉欄位時 Chrome 發 change，
+			// 在畫面更新中送出指令、改狀態（state_unsafe_mutation，#436 B45）
+			editor.adapters.pendingInput.settle();
 			playback.stopPreview();
 			openSegmentId = null;
 		}
@@ -743,6 +765,7 @@
 		editor.file.pageClosed();
 	}}
 	onpageshow={(e) => e.persisted && editor.file.pageShown()}
+	onhashchange={hashChanged}
 	onpointerdowncapture={dismissNotice}
 	onkeydowncapture={dismissNotice}
 	bind:innerWidth={windowW}
@@ -1088,10 +1111,10 @@
 				<b title={flow.name}>{flow.name}</b>
 				<!-- 登入時本機流程寫「這台」：分得出這支只在這台電腦、還沒傳上雲端 -->
 				{#if can.here.ok}<span class="here-tag" title={m.home_here_hint()}>{m.home_here()}</span>{/if}
-				<!-- 「未存」的位置一直留著：出現時不把「編排｜練習」推走 -->
+				<!-- 「未存」的位置一直留著：出現時不把「編排｜練習」推走。斷線時瀏覽器說沒有網路就寫「沒有網路」，跟練習頁那一條一樣（#436 U148） -->
 				<span class="unsaved-slot"
 					>{#if can.status === 'offline_copy' || can.status === 'disconnected'}<span class="cloud-offline"
-							>{can.status === 'offline_copy' ? `⚠ ${m.editor_offline()}` : `⚠ ${m.editor_disconnected()}`}</span
+							>{can.status === 'offline_copy' || !online ? `⚠ ${m.editor_offline()}` : `⚠ ${m.editor_disconnected()}`}</span
 						>{:else if can.status === 'saving' || can.status === 'saved'}<span class="cloud-saved"
 							>{can.status === 'saving' ? m.editor_saving() : `✓ ${m.editor_saved()}`}</span
 						>{:else if can.status === 'unsaved'}<span class="unsaved" title={m.editor_unsaved_title({ keys: both(KEYS.save) })}>{m.editor_unsaved()}</span
@@ -1180,8 +1203,8 @@
 				{/if}
 			</div>
 			{/if}
-			<!-- 斷網打開的離線副本（#261）：上方列下面一整條灰的，編排、練習、手機都看得到 -->
-			{#if editor.file.source.kind === 'offline'}
+			<!-- 斷網打開的離線副本（#261）：上方列下面一整條灰的，編排、手機都看得到；練習畫面只留記錄頁那一條（#436 U148） -->
+			{#if editor.file.source.kind === 'offline' && view !== 'practice'}
 				<p class="copy-bar" role="status" aria-label={m.editor_offline()}>
 					{m.editor_offline_copy({ time: draftTime(new Date(editor.file.source.savedAt)) })}
 				</p>
@@ -1694,12 +1717,22 @@
 											{#if unsentByFlow[c.id]}<span class="unsent-count">{unsentText(unsentByFlow[c.id])}</span>{/if}
 											{#if copyIds.has(c.id)}<span class="copy-tag">{m.home_offline_ok()}</span>{/if}
 										</button>
+										<!-- 改名、刪掉（#436）：擁有者都有 -->
+										<CloudRowMenu
+											name={c.name}
+											onrename={() => renameCloud(c.id)}
+											ondelete={() => (deletingCloud = { id: c.id, name: c.name })}
+										/>
 									</li>
 								{:else}
 									<li class="empty">{m.home_mine_empty()}</li>
 								{/each}
 							{/if}
 						</ul>
+						{#if home.rowNote}
+							{#if home.rowNote.failed}<p class="error" {@attach revealAlert(home.rowNote)}>{home.rowNote.text}</p>
+							{:else}<p class="recent-note" role="status">{home.rowNote.text}</p>{/if}
+						{/if}
 						{#if myFlows}
 							<h3 id="shared-title">{m.home_shared()}</h3>
 							<ul class="cloud-list" aria-labelledby="shared-title">
@@ -1715,6 +1748,8 @@
 											{#if unsentByFlow[c.id]}<span class="unsent-count">{unsentText(unsentByFlow[c.id])}</span>{/if}
 											{#if copyIds.has(c.id)}<span class="copy-tag">{m.home_offline_ok()}</span>{/if}
 										</button>
+										<!-- 分享給我改的（編輯者）只有改名（#436）；只能記、只能看的改不了名字 -->
+										{#if c.role === 'editor'}<CloudRowMenu name={c.name} onrename={() => renameCloud(c.id)} />{/if}
 									</li>
 								{:else}
 									<li class="empty">{m.home_shared_empty()}</li>
@@ -1789,6 +1824,26 @@
 			<div class="home-foot"><PrivacyLinks /></div>
 		</div>
 	{/if}
+	{#if deletingCloud}
+		{@const f = deletingCloud}
+		<!-- 首頁「⋯」的刪掉（#436）：跟分享框的刪掉同一句 -->
+		<Modal label={m.share_delete_confirm({ flow: f.name })} class="discard-box" onclose={() => (deletingCloud = null)}>
+			{#snippet children()}
+				<ConfirmList
+					message={m.share_delete_confirm({ flow: f.name })}
+					items={[]}
+					confirmLabel={m.share_delete()}
+					onconfirm={() => {
+						const { id, name } = f; // 關掉對話框後 f 不能再讀（Svelte derived_inert）
+						deletingCloud = null;
+						void home.deleteFlow(id, name);
+					}}
+					oncancel={() => (deletingCloud = null)}
+					focusCancel
+				/>
+			{/snippet}
+		</Modal>
+	{/if}
 	{#if discarding}
 		{@const f = discarding}
 		{@const { text: edited, twin } = recentEdited(f)}
@@ -1820,11 +1875,13 @@
 	{/if}
 {/if}
 {#if editor.file.lost}
-	{@const { rows, deleted } = editor.file.lost}
+	{@const { rows, deleted, byYou } = editor.file.lost}
 	{@const message =
 		deleted === undefined
 			? (rows.length === 1 ? m.editor_lost_revoked_one : m.editor_lost_revoked)({ n: rows.length })
-			: (rows.length === 1 ? m.editor_lost_deleted_one : m.editor_lost_deleted)({ name: deleted, n: rows.length })}
+			: byYou
+				? (rows.length === 1 ? m.editor_lost_deleted_by_you_one : m.editor_lost_deleted_by_you)({ name: deleted, n: rows.length })
+				: (rows.length === 1 ? m.editor_lost_deleted_one : m.editor_lost_deleted)({ name: deleted, n: rows.length })}
 	<!-- 被收回時還有沒傳的（#260）：擋住畫面，按「知道了」才丟掉、回首頁。首頁連上網路才發現被收回的（#261）也是這個框 -->
 	<Modal label={message} class="dialog lost-box" onclose={() => {}}>
 		{#snippet children()}
@@ -1853,7 +1910,7 @@
 	</Modal>
 {/if}
 {#if unsentAtLogout}
-	<UnsentLogout flows={unsentAtLogout} onstay={() => home.stay()} ondiscard={() => home.signOut(true)} />
+	<UnsentLogout flows={unsentAtLogout} {online} onstay={() => home.stay()} ondiscard={() => home.signOut(true)} />
 {/if}
 {#if leavingUnsent}
 	{@const n = leavingUnsent}
