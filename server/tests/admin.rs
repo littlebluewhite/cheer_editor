@@ -189,10 +189,7 @@ impl Server {
             .await
             .unwrap();
         let token = self.link_token_to("lin@example.com");
-        assert_eq!(
-            self.set_password(&token, GOOD).await,
-            StatusCode::NO_CONTENT
-        );
+        assert_eq!(self.set_password(&token, GOOD).await, StatusCode::OK);
         self.login("lin@example.com", GOOD).await.2.unwrap()
     }
 
@@ -213,10 +210,7 @@ impl Server {
     async fn add_with_password(&self, admin: &str, email: &str, name: &str) -> (i64, String) {
         let id = self.add(admin, email, name).await;
         let token = self.link_token_to(email);
-        assert_eq!(
-            self.set_password(&token, GOOD).await,
-            StatusCode::NO_CONTENT
-        );
+        assert_eq!(self.set_password(&token, GOOD).await, StatusCode::OK);
         (id, self.login(email, GOOD).await.2.unwrap())
     }
 }
@@ -384,7 +378,7 @@ async fn resending_an_invite_voids_the_old_link(db: sqlx::PgPool) {
         s.row(&admin, "mei@example.com").await["status"],
         json!({ "kind": "invited", "hoursLeft": 24 })
     );
-    assert_eq!(s.set_password(&new, GOOD).await, StatusCode::NO_CONTENT);
+    assert_eq!(s.set_password(&new, GOOD).await, StatusCode::OK);
     assert_eq!(
         s.login("mei@example.com", GOOD).await.0,
         StatusCode::NO_CONTENT
@@ -781,7 +775,7 @@ async fn email_change_revokes_password_links(db: sqlx::PgPool) {
         .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
     let fresh = s.link_token_to("mei2@example.com");
-    assert_eq!(s.set_password(&fresh, GOOD).await, StatusCode::NO_CONTENT);
+    assert_eq!(s.set_password(&fresh, GOOD).await, StatusCode::OK);
 }
 
 /// 等到有 n 個連線在等鎖（最多 60 秒）。
@@ -976,4 +970,21 @@ async fn setting_a_password_while_a_new_reset_link_is_mailed_does_not_deadlock(d
     let (set, (reset, _)) = tokio::join!(set, reset_then_release);
     assert_eq!(set, StatusCode::NO_CONTENT);
     assert_eq!(reset, StatusCode::NO_CONTENT);
+}
+
+#[sqlx::test]
+async fn added_names_have_at_most_30_characters(db: sqlx::PgPool) {
+    let s = Server::new(db);
+    let admin = s.admin().await;
+    let sent = s.mails().len();
+    let (status, _) = s
+        .post(
+            "/api/admin/users",
+            json!({ "email": "wang@example.com", "name": "王".repeat(31) }),
+            &admin,
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(s.mails().len(), sent, "沒有寄信");
+    s.add(&admin, "wang@example.com", &"王".repeat(30)).await;
 }

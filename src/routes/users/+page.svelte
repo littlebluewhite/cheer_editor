@@ -19,6 +19,8 @@
 		type UserStatus
 	} from '#lib/server-api.js';
 	import { revealAlert } from '#lib/components/reveal.js';
+	import { invalid } from '#lib/components/field-error.js';
+	import { MAX_NAME_CHARS, nameLength } from '#lib/account-name.js';
 	import { localDate } from '#lib/local-date.js';
 	import { m } from '#lib/paraglide/messages.js';
 
@@ -46,6 +48,9 @@
 	let dialogError = $state('');
 	let email = $state('');
 	let name = $state('');
+	/** 加使用者的名字太長（B23，跟伺服器同一個上限）。 */
+	const nameTooLong = $derived(nameLength(name) > MAX_NAME_CHARS);
+	const uid = $props.id();
 
 	onMount(load);
 
@@ -242,7 +247,10 @@
 			<form onsubmit={submit}>
 				{#if d.kind === 'add'}
 					<label class="field"><span>Email</span><input type="email" required data-autofocus bind:value={email} /></label>
-					<label class="field"><span>{m.account_name()}</span><input required bind:value={name} /></label>
+					<label class="field"
+						><span>{m.account_name()}</span><input required bind:value={name} {...invalid(nameTooLong, `${uid}-name-error`)} /></label
+					>
+					{#if nameTooLong}<p class="error" id="{uid}-name-error" {@attach revealAlert()}>{m.account_name_too_long({ max: MAX_NAME_CHARS })}</p>{/if}
 					<p class="hint">{m.users_add_hint()}</p>
 				{:else if d.kind === 'email'}
 					<p>{m.users_current_email({ email: d.user.email })}</p>
@@ -276,7 +284,7 @@
 				{#if dialogError}<p class="error" {@attach revealAlert()}>{dialogError}</p>{/if}
 				<div class="buttons">
 					<button type="button" data-autofocus={d.kind === 'disable' || d.kind === 'delete' || undefined} onclick={close}>{m.account_cancel()}</button>
-					<button type="submit" class={d.kind === 'disable' || d.kind === 'delete' ? 'danger' : 'primary'} disabled={busy}>
+					<button type="submit" class={d.kind === 'disable' || d.kind === 'delete' ? 'danger' : 'primary'} disabled={busy || (d.kind === 'add' && nameTooLong)}>
 						{d.kind === 'add'
 							? m.users_send_invite()
 							: d.kind === 'email'

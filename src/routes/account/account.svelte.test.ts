@@ -52,7 +52,8 @@ describe('我的帳號頁', () => {
 		const email = screen.getByLabelText('Email') as HTMLInputElement;
 		expect(email.value).toBe('lin@example.com');
 		expect(email.readOnly).toBe(true);
-		expect(screen.getByText('要改 email 請找管理員')).toBeTruthy();
+		// 一看就知道不能改（U139）：欄位的說明就是那一句，報讀器也念
+		expect(document.getElementById(email.getAttribute('aria-describedby')!)?.textContent).toBe('要改 email 請找管理員');
 		expect(screen.getByRole('button', { name: '林教練 ▾' })).toBeTruthy();
 	});
 
@@ -65,6 +66,23 @@ describe('我的帳號頁', () => {
 		expect(state.users[0].name).toBe('林總教練');
 		expect(within(form).getByRole('status').textContent).toBe('名字改好了。');
 		expect(screen.getByRole('button', { name: '林總教練 ▾' })).toBeTruthy();
+	});
+
+	it('名字最多 30 個字（B23）：下面算字數，超過說最多幾個字、「改名字」按不下去；emoji 一家人算一個字', async () => {
+		await accountPage();
+		const form = section('名字');
+		const name = within(form).getByLabelText('名字');
+		const button = within(form).getByRole('button', { name: '改名字' }) as HTMLButtonElement;
+		expect(within(form).getByText('3／最多 30 個字')).toBeTruthy();
+		await fireEvent.input(name, { target: { value: '林'.repeat(31) } });
+		expect(within(form).getByText('31／最多 30 個字')).toBeTruthy();
+		expect(within(form).getByRole('alert').textContent).toBe('名字最多 30 個字。');
+		expect(name.getAttribute('aria-invalid')).toBe('true');
+		expect(button.disabled).toBe(true);
+		await fireEvent.input(name, { target: { value: `👨‍👩‍👧${'林'.repeat(29)}` } });
+		expect(within(form).getByText('30／最多 30 個字')).toBeTruthy();
+		expect(within(form).queryByRole('alert')).toBeNull();
+		expect(button.disabled).toBe(false);
 	});
 
 	it('改密碼：寫「改好後，你在其他裝置都會登出」；新密碼算字數；改好說改好了，其他裝置登出、這台還登入著', async () => {
@@ -81,6 +99,17 @@ describe('我的帳號頁', () => {
 		expect(state.otherDevices).toBe(0);
 		expect(state.signedIn).toBe(lin.email);
 		expect(within(form).getByRole('status').textContent).toBe('密碼改好了。');
+	});
+
+	it('兩個密碼欄旁邊各一顆「顯示」，按了那一格看得到字、那顆變「隱藏」（U143）', async () => {
+		await accountPage();
+		const form = section('改密碼');
+		const [current, next] = [within(form).getByLabelText('現在的密碼'), within(form).getByLabelText('新密碼')] as HTMLInputElement[];
+		const [showCurrent] = within(form).getAllByRole('button', { name: '顯示' });
+		await fireEvent.click(showCurrent);
+		expect([current.type, next.type]).toEqual(['text', 'password']);
+		expect(within(form).getAllByRole('button', { name: '隱藏' })).toHaveLength(1);
+		expect(within(form).getAllByRole('button', { name: '顯示' })).toHaveLength(1);
 	});
 
 	it('現在的密碼不對、新密碼太短、外洩過、試太多次：各說原因', async () => {
@@ -190,15 +219,35 @@ describe('我的帳號頁', () => {
 		await fireEvent.click(screen.getByRole('button', { name: '要求刪除帳號' }));
 		await flush();
 		const box = screen.getByRole('dialog', { name: '要求刪除帳號？' });
-		expect(within(box).getByText('你有 2 支流程，1 支有分享；要留給隊上，先移交。')).toBeTruthy();
-		expect(within(box).getByText('不想刪了：回「收到了」那封信，管理員會恢復你的帳號。')).toBeTruthy();
+		// 確認框講清楚（U140）：怎麼移交連到使用說明；確認信是送出後才寄
+		expect(within(box).getByText(/^你擁有 2 支流程，其中 1 支有分享給別人。/).textContent).toBe(
+			'你擁有 2 支流程，其中 1 支有分享給別人。要留給隊上，先把擁有者換成別人：怎麼移交'
+		);
+		expect(within(box).getByRole('link', { name: '怎麼移交' }).getAttribute('href')).toBe('/guide#移交');
+		expect(within(box).getByText('送出後會寄一封確認信給你。不想刪了，回那封信，管理員會恢復你的帳號。')).toBeTruthy();
 		await fireEvent.click(within(box).getByRole('button', { name: '要求刪除帳號' }));
 		await flush();
 		expect(state.users[0].disabled).toBe(true);
 		expect(state.signedIn).toBeNull();
-		expect(went).toEqual(['/']);
+		// 送出後留在這頁說送出了（U140），不是像被登出一樣直接回首頁
+		expect(went).toEqual([]);
+		expect(screen.getByRole('status').textContent).toBe(
+			'已經送出刪除帳號的要求。帳號停用了，確認信寄到 lin@example.com；不想刪了，回那封信。'
+		);
+		expect(screen.getAllByRole('link', { name: '回首頁' }).map((a) => a.getAttribute('href'))).toEqual(['/', '/']);
+		expect(screen.queryByRole('button', { name: '林教練 ▾' })).toBeNull();
+		expect(screen.queryByRole('heading', { name: '改密碼' })).toBeNull();
 		expect(offline.copyIds()).toEqual([]);
 		expect(await server.login(lin.email, lin.password)).toBe('wrong');
+	});
+
+	it('要求刪除帳號：流程都沒分享，確認框不寫「0 支有分享」（U140）', async () => {
+		const { state } = await accountPage();
+		state.flows.forEach((f) => delete f.people);
+		await fireEvent.click(screen.getByRole('button', { name: '要求刪除帳號' }));
+		await flush();
+		const box = screen.getByRole('dialog', { name: '要求刪除帳號？' });
+		expect(within(box).getByText(/^你擁有 2 支流程/).textContent).toBe('你擁有 2 支流程，都沒有分享給別人。要留給隊上，先把擁有者換成別人：怎麼移交');
 	});
 
 	it('要求刪除帳號：按「取消」什麼都不變', async () => {
@@ -231,7 +280,7 @@ describe('我的帳號頁', () => {
 		expect(state.flows[0].records?.map((r) => r.attempt.id)).toEqual(['tabc123def456']);
 		expect(screen.queryByRole('dialog', { name: '還有 1 筆成功率紀錄沒傳' })).toBeNull();
 		expect(state.users[0].disabled).toBe(true);
-		expect(went).toEqual(['/']);
+		expect(screen.getByRole('status').textContent).toContain('已經送出刪除帳號的要求。');
 		expect(await offline.store.unsent()).toEqual([]);
 	});
 
@@ -257,7 +306,7 @@ describe('我的帳號頁', () => {
 
 		await confirm('丟掉，要求刪除帳號');
 		expect(state.users[0].disabled).toBe(true);
-		expect(went).toEqual(['/']);
+		expect(screen.getByRole('status').textContent).toContain('已經送出刪除帳號的要求。');
 		expect(await offline.store.unsent()).toEqual([]);
 	});
 
@@ -287,7 +336,7 @@ describe('我的帳號頁', () => {
 		expect(state.flows[0].records?.[0].gone).toBe(true);
 		expect(screen.queryByRole('dialog', { name: '還有 1 筆成功率紀錄沒傳' })).toBeNull();
 		expect(state.users[0].disabled).toBe(true);
-		expect(went).toEqual(['/']);
+		expect(screen.getByRole('status').textContent).toContain('已經送出刪除帳號的要求。');
 	});
 
 	it('要求刪除帳號：在傳沒傳的紀錄時按「取消」，傳完也不送出要求', async () => {

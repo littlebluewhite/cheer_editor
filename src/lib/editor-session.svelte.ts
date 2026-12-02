@@ -4,10 +4,12 @@
 
 import { createContext } from 'svelte';
 import {
+	actionSeconds,
 	actionWhy,
 	applyRemoteChange,
 	changeLabel,
 	currentFormation,
+	diffFlows,
 	formationTimes,
 	groupsPeople,
 	lostBookmarks,
@@ -53,6 +55,8 @@ type PickKind = 'formation' | 'action' | 'member';
 export type RangeFate = 'clamped' | 'dropped' | null;
 
 export interface SessionPlayback {
+	/** 播放頭（全域秒數）：復原、重做改到的東西在不在畫面上（U19）。 */
+	readonly sec: number;
 	/** 換一支流程（開檔、新建、救回草稿、回首頁）。 */
 	opened(): void;
 	/** 換上改過、復原、重做的流程；before 是換之前的。回傳重複範圍怎麼了（見 RangeFate）。 */
@@ -123,7 +127,7 @@ export interface Swapped {
 	lostSegments: string[];
 }
 
-const NO_PLAYBACK: SessionPlayback = { opened() {}, changed() {}, jump() {} };
+const NO_PLAYBACK: SessionPlayback = { sec: 0, opened() {}, changed() {}, jump() {} };
 
 /** 提示旁邊的一個按鈕：label 是按鈕上的字，name 是唸給螢幕閱讀器的名字（沒給就是 label）；
  *  run 是按了做什麼，沒給就是按一次復原（頁面的復原，開著的段設定也跟著收）。 */
@@ -577,6 +581,8 @@ export class EditorSession {
 		this.onflow();
 		this.#updated(rule.updated);
 		this.onswap({ switched: false, lostSegments });
+		// 在 updated 之後：動作表單先認出「復原掉剛新增的動作」，播放頭由它放回新增前（B08）
+		if (why === 'undo' || why === 'redo') this.#showChanged(before, flow);
 
 		// 提示：改段連帶拿掉的書籤、移了或拿掉的重複範圍，每條路都說（不會悄悄不見）
 		const lostParts = [lostText(before, flow), range ? (range === 'clamped' ? m.session_repeat_clamped() : m.session_repeat_dropped()) : null];
@@ -619,6 +625,29 @@ export class EditorSession {
 			this.#memberIds = this.#memberIds.filter((id) => f.members.some((m) => m.id === id));
 		}
 		this.beats.fit();
+	}
+
+	/**
+	 * 復原、重做改到的站位或動作不在畫面上（U19）：播放頭跳到它（站位的時間、動作的開始），選起來。
+	 * 「在畫面上」：播放頭那時候場上是那張站位；動作是選著它（表單畫它）或播放頭在它裡面。改到的換上後不在了（例：復原插入、復原新增），
+	 * 或改到站位、動作以外的東西（段、隊員、書籤…）就不動。
+	 */
+	#showChanged(before: Flow, after: Flow) {
+		const spot = changedSpot(before, after);
+		if (!spot) return;
+		const at = this.#playback.sec;
+		if (spot.kind === 'formation') {
+			if (currentFormation(after, at).formation.id === spot.id) return;
+			this.#playback.jump(formationTimes(after).find((t) => t.formation.id === spot.id)!.sec, false);
+			this.selectFormation(spot.id);
+		} else {
+			// 選著的動作：表單畫的就是它，看得到改了什麼（例：新增後播放頭停在它的結束，接著改名再復原）
+			if (this.#actionId === spot.id) return;
+			const { startSec, endSec } = actionSeconds(after, after.actions.find((a) => a.id === spot.id)!);
+			if (at >= startSec && at < endSec) return;
+			this.#playback.jump(startSec, false);
+			this.selectAction(spot.id);
+		}
 	}
 
 	// ---------- 改完跳播放頭 ----------
@@ -872,6 +901,26 @@ function lostText(before: Flow, after: Flow): string | null {
 	if (!lost.length) return null;
 	const names = lost.map((b) => m.session_quoted({ name: b.name })).reduceRight((rest, first) => m.session_quoted_list({ first, rest }));
 	return (lost.length === 1 ? m.session_lost_bookmarks_one : m.session_lost_bookmarks)({ names });
+}
+
+/**
+ * 一步改到的站位或動作，換上之後（after）還在的、最早的那個：站位照順序，動作照開始時間；有改到站位就先看站位。
+ * 也改到站位、動作以外的東西（段、隊員、書籤、設定…）是 null：那種改動不是看某一張站位、某一個動作就看得到的。
+ */
+function changedSpot(before: Flow, after: Flow): { kind: 'formation' | 'action'; id: string } | null {
+	const formations = new Set<string>();
+	const actions = new Set<string>();
+	for (const { key } of diffFlows(before, after)) {
+		const [kind, id] = key.split(':');
+		if (kind === 'formation' || kind === 'pos') formations.add(id);
+		else if (kind === 'action') actions.add(id);
+		else return null;
+	}
+	const formation = after.formations.find((f) => formations.has(f.id));
+	if (formation) return { kind: 'formation', id: formation.id };
+	const start = (a: Action) => actionSeconds(after, a).startSec;
+	const action = after.actions.filter((a) => actions.has(a.id)).sort((a, b) => start(a) - start(b))[0];
+	return action ? { kind: 'action', id: action.id } : null;
 }
 
 /** 頁面放進 context、元件拿出來用的 session。has：有沒有放（場地在八拍表上只畫、不編）。 */

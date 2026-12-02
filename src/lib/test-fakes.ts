@@ -820,7 +820,10 @@ export function fakeServer(
 			if (state.breached.includes(password)) return { kind: 'breached' };
 			u.password = password;
 			delete state.links[token];
-			return 'ok';
+			// 邀請設好直接登入（U160）；重設密碼不登入
+			if (link.purpose === 'reset') return 'ok';
+			state.signedIn = u.email;
+			return 'signedIn';
 		},
 		async listUsers() {
 			reachable();

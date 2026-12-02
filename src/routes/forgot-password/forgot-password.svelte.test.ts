@@ -32,6 +32,12 @@ describe('忘記密碼頁', () => {
 		expect(document.body.textContent).not.toMatch(/小時/);
 	});
 
+	it('有「回登入」，帶著打好的 email（U143）', async () => {
+		forgotPage('?email=lin%40example.com');
+		await flush();
+		expect(screen.getByRole('link', { name: '回登入' }).getAttribute('href')).toBe('/login?email=lin%40example.com');
+	});
+
 	it('按「寄信」：一律回「如果 {email} 有帳號，我們已經寄出一封信。」，沒帳號的 email 也一樣', async () => {
 		for (const email of ['lin@example.com', 'nobody@example.com']) {
 			const fake = forgotPage();
