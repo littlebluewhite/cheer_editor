@@ -475,7 +475,7 @@
 						bind:value={draft.startText}
 						{...invalidAt('start')}
 						oninput={() => typed('start')}
-						onchange={() => changed('start')}
+						onchange={() => (changed('start'), draft.checkStart())}
 						onkeydown={(e) => addOnEnter(e, 'start')}
 						onfocus={() => draft.focusSlotField('startText')}
 						onblur={() => draft.focusSlotField(null)}

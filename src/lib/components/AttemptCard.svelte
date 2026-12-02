@@ -247,6 +247,7 @@
 	.card {
 		--ok: #15803d;
 		--minor: #b45309;
+		position: relative;
 		display: grid;
 		align-content: start;
 		gap: 10px;
@@ -269,9 +270,14 @@
 	header b {
 		font-size: 15px;
 	}
+	/* 「還沒存」貼在卡片上緣（#417，B06）：不佔名字那一行的寬，手機上打第一個記號時「這次練」不被擠到下一行、下面的按鈕不往下跳 */
 	.unsaved {
-		margin-left: 6px;
+		position: absolute;
+		top: -9px;
+		left: 10px;
+		line-height: 16px;
 		padding: 0 5px;
+		border: 1px solid var(--line);
 		border-radius: 4px;
 		background: var(--surface-2);
 		color: var(--minor);

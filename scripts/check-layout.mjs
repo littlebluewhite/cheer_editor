@@ -14,6 +14,8 @@
 //       return { ok: 有沒有過, value: 量到的值 };   // value 失敗時會印出來，寫得讓人看得懂
 //     });
 //   先在修之前跑一次，確定它會失敗，再去修。
+//   「某個狀態文字出現時，某幾顆按鈕不能動」（還沒存、斷線橫條、錯誤列、提示）用 staysPut(targets, show, shown)，
+//   說明在它上面，例子在最下面「#417」那一段。
 //
 // 共用規則：整個腳本跑完，中間頁面只要丟過例外（沒接住的錯誤、沒處理的 rejection）或印過 console 警告就算失敗，
 // 印出例外和是哪一條檢查時發生的（單元測試抓不到的那一類，例：拆元件途中失去焦點改到狀態）。
@@ -197,6 +199,39 @@ async function openBigFlow(more = '') {
 const rectOf = (selector) =>
 	js(`const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
 		return { x: r.left + r.width / 2, y: r.top + r.height / 2, top: r.top, bottom: r.bottom, left: r.left, right: r.right };`);
+
+/**
+ * 版面不跳（#417）：讓一個狀態文字出現（「還沒存」、斷線橫條、錯誤列、黃色提示…），量它前後幾顆按鈕（或場地、清單）的位置，都一樣才算過。
+ *   targets：{ 名字: selector }，不該動的東西（querySelector 找第一個；出現前、後各找一次，元素換掉了也照位置比）
+ *   show：讓狀態文字出現的 async 函式（tap、click、打字、斷線…）
+ *   shown：狀態文字真的出現了的判斷式（js 字串，放進 js(`return !!(...)`)）。沒出現就算失敗，免得什麼都沒做也過
+ * 比的是畫面上的外框（getBoundingClientRect 的 left、top、寬、高；場地這種會被擠小的也量得到），差超過 0.5 px 算動了。
+ * 回 { ok, value }，可以直接當 check 的回傳；value 寫每個 left,top,寬,高 前 → 後。
+ * 例：return staysPut({ 中段的勾: '.card .phase:nth-child(2) .mark.ok' }, () => tap(x, y), `document.querySelector('.card .unsaved')`);
+ */
+async function staysPut(targets, show, shown) {
+	const spots = () => js(`const out = {};
+		for (const [name, sel] of Object.entries(${JSON.stringify(targets)})) {
+			const r = document.querySelector(sel)?.getBoundingClientRect();
+			out[name] = r ? [r.left, r.top, r.width, r.height].map((v) => Math.round(v * 10) / 10) : null;
+		}
+		return out;`);
+	// 還沒做就已經出現了：前後一樣也不算過（量的不是「出現」那一下）
+	if (await js(`return !!(${shown})`)) return { ok: false, value: '狀態文字在做之前就已經出現了' };
+	const before = await spots();
+	await show();
+	await sleep(200);
+	const appeared = await js(`return !!(${shown})`);
+	const after = await spots();
+	const moved = {};
+	for (const name of Object.keys(targets)) {
+		const [a, b] = [before[name], after[name]];
+		moved[name] = `${a ?? '找不到'} → ${b ?? '找不到'}`;
+		if (!a || !b || a.some((v, i) => Math.abs(v - b[i]) > 0.5)) moved[name] += '（動了）';
+	}
+	const ok = appeared && Object.values(moved).every((v) => !v.endsWith('（動了）'));
+	return { ok, value: { 狀態文字出現了: appeared, ...moved } };
+}
 
 const failed = [];
 async function check(name, fn) {
@@ -4341,6 +4376,127 @@ await check('390×844（觸控）檢視畫面：站在場地正中心的人身�
 	await clearTouch();
 	return { ok: !!r && !r.露出來, value: r ?? '正中心沒有人' };
 });
+
+// ---------- 狀態文字出現時版面不跳（#417，用 staysPut）：LAYOUT_ONLY='#417' 只跑這幾條 ----------
+
+for (const [w, h] of [[390, 844], [375, 667]]) {
+	await check(`${w}×${h}（觸控）練習記錄卡：打第一個記號冒出「還沒存」，下面的記號和「全部 ✓ 存」不動（#417，B06）`, async () => {
+		await setTouchViewport(w, h);
+		try {
+			await openPracticeFlow();
+			const go = await rectOf('.topbar .view button:last-child');
+			await tap(go.x, go.y);
+			await waitFor(() => js(`return !!document.querySelector('.card .phase .mark')`), 30);
+			const first = await js(`const b = document.querySelector('.card .phase .mark.ok');
+				b.scrollIntoView({ block: 'center' });
+				const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 };`);
+			return await staysPut(
+				{ 中段的勾: '.card .phase:nth-child(2) .mark.ok', 中段的三角: '.card .phase:nth-child(2) .mark.minor', 下法的叉: '.card .phase:nth-child(3) .mark.fail', '全部 ✓ 存': '.card .all-ok' },
+				() => tap(first.x, first.y),
+				`document.querySelector('.card .unsaved')`
+			);
+		} finally {
+			await clearTouch();
+		}
+	});
+}
+
+for (const [w, h] of [[390, 844], [844, 390]]) {
+	await check(`${w}×${h}（觸控）手機跳時間打錯字按 Enter：錯誤小字出現，場地、播放鈕、「我」不動（#417，U121）`, async () => {
+		await setTouchViewport(w, h);
+		try {
+			await openSample();
+			const board = await rectOf('.phone-view button.board');
+			await tap(board.x, board.y);
+			await waitFor(() => js(`return document.activeElement?.matches('.phone-view .jump-to input')`), 20);
+			await send('Input.insertText', { text: '不是時間' });
+			await sleep(100);
+			const r = await staysPut(
+				{ 場地: '.phone-view .phone-field', 下一個八拍: '.phone-view .transport > button[aria-label="下一個八拍"]', 我: '.phone-me select' },
+				() => press('Enter'),
+				`document.querySelector('.phone-view .jump-error')`
+			);
+			// 錯誤小字整個看得到（在畫面裡、上面沒蓋東西）
+			const seen = await js(`const e = document.querySelector('.phone-view .jump-error');
+				if (!e) return null;
+				const r = e.getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+				return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth && !!top && e.contains(top);`);
+			await js(`document.activeElement?.blur()`);
+			return { ok: r.ok && seen, value: { ...r.value, 錯誤小字整個看得到: seen } };
+		} finally {
+			await clearTouch();
+		}
+	});
+}
+
+// 「傳不上去」的字比較長，手機上會換成兩行（橫條長高、還是會推），只在一行放得下的 iPad 量
+for (const [w, h] of [[390, 844], [375, 667], [768, 1024]]) {
+	const long = w >= 768;
+	await check(`${w}×${h}（觸控）雲端流程練習記錄頁：斷網冒出黃色橫條、連回來斷線的橫條收掉${long ? '、傳不上去冒出紅色橫條' : ''}，記號、「記哪個動作」都不動（#417，U144）`, async () => {
+		await setTouchViewport(w, h);
+		const done = await openCloudFlow('recorder');
+		const net = (offline) => send('Network.emulateNetworkConditions', { offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+		try {
+			const go = await rectOf('.topbar .view button:last-child');
+			await tap(go.x, go.y);
+			await waitFor(() => js(`return !!document.querySelector('.card .phase .mark')`), 30);
+			await sleep(300);
+			const targets = { 上法的勾: '.card .phase .mark.ok', 中段的三角: '.card .phase:nth-child(2) .mark.minor', ...(long ? {} : { 記哪個動作: '.record .pick select' }) };
+			// 之後再連的 WebSocket 一連就斷；原本那個（連得上的假伺服器）留著，連回來時換回去
+			const cut = `window.__good ??= window.WebSocket;
+				window.WebSocket = class { static OPEN = 1; readyState = 0; constructor() { setTimeout(() => this.onclose?.({}), 20); } send() {} close() {} };
+				window.__ws.onclose?.({})`;
+			await send('Network.enable');
+			const offline = await staysPut(targets, async () => {
+				await net(true);
+				await js(cut);
+				await waitFor(() => js(`return !!document.querySelector('.practice .bar.warn')`), 30);
+			}, `document.querySelector('.practice .bar.warn')?.textContent.includes('斷線了')`);
+			// 連回來：斷線的橫條收掉（前面的檢查在這支留了沒傳的紀錄時，換成「傳中…」那一條）
+			const back = await staysPut(targets, async () => {
+				await js(`window.WebSocket = window.__good`);
+				await net(false);
+				await waitFor(() => js(`return !document.querySelector('.practice .bar.warn')`), 30);
+			}, `!document.querySelector('.practice :is(.bar.warn, .bar.bad)')`);
+			// 伺服器沒回應（/api/me 回得來，房間連不上）：紅條，右邊「現在再試」
+			if (!long) return { ok: offline.ok && back.ok, value: { 斷網: offline.value, 連回來: back.value } };
+			const unreachable = await staysPut(targets, async () => {
+				await js(cut);
+				await waitFor(() => js(`return !!document.querySelector('.practice .bar.bad')`), 30);
+			}, `document.querySelector('.practice .bar.bad button')`);
+			return { ok: offline.ok && back.ok && unreachable.ok, value: { 斷網: offline.value, 連回來: back.value, 傳不上去: unreachable.value } };
+		} finally {
+			await net(false);
+			await send('Network.disable');
+			await done();
+			await clearTouch();
+		}
+	});
+}
+
+// 提示在最上面，下面的東西本來就該往下挪它的高度；量的是標題列和清單之間的空白，有提示、按 × 收掉後一樣
+for (const [w, h] of [[1440, 900], [390, 844]]) {
+	await check(`${w}×${h} 首頁（登入後）最上面的黃色提示（開著的流程被刪掉了）：標題列和清單之間不多出空白，跟收掉提示後一樣（#417，U146）`, async () => {
+		await setViewport(w, h);
+		const done = await openCloudFlow('recorder');
+		try {
+			await js(`window.__ws.onmessage({ data: JSON.stringify({ kind: 'deleted' }) })`);
+			// 前面的檢查在這支留了沒傳的紀錄：先跳「這幾筆沒傳上去」的框，按「知道了」才回首頁
+			await waitFor(() => js(`document.querySelector('.lost-box .buttons button')?.click();
+				return !!document.querySelector('.home .revoked') && !!document.querySelector('.home-lists')`), 30);
+			await sleep(300);
+			const gap = () => js(`return Math.round(document.querySelector('.home-lists').getBoundingClientRect().top - document.querySelector('.home-bar').getBoundingClientRect().bottom)`);
+			const withNote = await gap();
+			await js(`document.querySelector('.home .revoked button').click()`);
+			await sleep(200);
+			const gone = await js(`return !document.querySelector('.home .revoked')`);
+			const without = await gap();
+			return { ok: gone && withNote === without, value: { 有提示時的空白: withNote, 收掉後的空白: without, 收得掉: gone } };
+		} finally {
+			await done();
+		}
+	});
+}
 
 // ---------- 流程設定的自訂任務角色（#410） ----------
 
