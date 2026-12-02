@@ -11,6 +11,7 @@
 	// 流程從 session 拿；站位縮圖列、泳道也自己從 session 拿選取、送改動，時間軸不轉手。
 	import { tick, untrack } from 'svelte';
 	import {
+		AUDIO_EXTENSIONS,
 		HALF_BEATS_PER_EIGHT,
 		actionWhy,
 		actionsAcross,
@@ -52,7 +53,8 @@
 		/** 放大 ×1 時，時間軸 1 秒幾 px。 */
 		pxPerSec?: number;
 		/** 點段、加好一段：打開這一段的段設定。 */
-		onopensegment: (segmentId: string) => void;
+		/** 打開段設定；file：「放入音樂」選好的檔，段設定打開就載入它（U07）。 */
+		onopensegment: (segmentId: string, file?: File) => void;
 		/** 整個流程的撞位，交給泳道畫。 */
 		clashes?: Clash[];
 	}
@@ -244,6 +246,20 @@
 				if (walks.length) session.noteChange(joinNotes(walks));
 				if (fill !== 'fit') fill = 'auto';
 				onopensegment(r.id);
+			}
+		});
+	}
+
+	/** 還沒有段時的「放入音樂」（U07）：先選檔（按取消就什麼都不加），再加音樂段、打開它的段設定載入這個檔。 */
+	function putMusic(e: Event) {
+		const input = e.currentTarget as HTMLInputElement;
+		const file = input.files?.[0];
+		input.value = '';
+		if (!file) return;
+		session.ask.send({ name: 'addSegment', args: ['music', null, newChantTenths(flow)] }, {
+			done: (r) => {
+				if (fill !== 'fit') fill = 'auto';
+				onopensegment(r.id, file);
 			}
 		});
 	}
@@ -527,6 +543,19 @@
 			<FormationRow pxPerSec={px} />
 			<div class="ph-film" style:left={`${LABEL_W + playback.sec * px}px`}></div>
 		</div>
+		{#if spans.length === 0}
+			<!-- 第一次用找得到放音樂的地方（U07）：一顆大的「放入音樂」，選檔、建好音樂段。放在段列下面自己一排（段列只有 32px 高） -->
+			<div class="row put-music-row" data-edit>
+				<div class="lab"></div>
+				<div class="put-music-box">
+					<label class="btn primary put-music">
+						{m.timeline_put_music()}
+						<input type="file" accept={AUDIO_EXTENSIONS.map((x) => `.${x}`).join(',')} onchange={putMusic} />
+					</label>
+					<span>{m.timeline_put_music_hint()}</span>
+				</div>
+			</div>
+		{/if}
 		<Lanes pxPerSec={px} {clashes} />
 		{#if flow.members.length === 0}
 			<div class="row lanes-empty">
@@ -914,6 +943,38 @@
 		transform: translateY(-50%);
 		white-space: nowrap;
 		color: var(--muted, #66718a);
+	}
+	.put-music-row {
+		position: relative;
+		height: 64px;
+	}
+	.put-music-box {
+		position: absolute;
+		left: calc(var(--lab-w) + 12px);
+		top: 50%;
+		transform: translateY(-50%);
+		display: flex;
+		gap: 12px;
+		align-items: center;
+		white-space: nowrap;
+		color: var(--muted, #66718a);
+	}
+	.put-music {
+		position: relative;
+		min-height: 48px;
+		padding: 10px 28px;
+		font-size: 16px;
+	}
+	.put-music:focus-within {
+		outline: 2px solid var(--sel, #19b4d8);
+		outline-offset: 2px;
+	}
+	.put-music input {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		opacity: 0;
+		pointer-events: none;
 	}
 	.lanes-empty {
 		position: relative;

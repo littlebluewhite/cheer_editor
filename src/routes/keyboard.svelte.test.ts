@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { describe, expect, it } from 'vitest';
-import { editorPage, menuItem } from '#lib/test-fakes.js';
+import { editorPage, fromMenu, menuItem } from '#lib/test-fakes.js';
 import { libSample } from '#lib/test-flows.js';
 import Page from './+page.svelte';
 
@@ -90,6 +90,27 @@ describe('空白鍵', () => {
 		expect(screen.queryByRole('dialog')).toBeNull();
 	});
 
+	it('用滑鼠選完播放速度：直接按空白鍵就播放，焦點不留在下拉選單（U74）', async () => {
+		setup();
+		const speed = screen.getByLabelText('播放速度') as HTMLSelectElement;
+		speed.focus();
+		await fireEvent.pointerDown(speed);
+		await fireEvent.change(speed, { target: { value: '0.5' } });
+		expect(document.activeElement).not.toBe(speed);
+		expect(await space(document.activeElement!)).toBe(false);
+		expect(playing()).toBe(true);
+	});
+
+	it('用鍵盤換播放速度：焦點留在下拉選單（方向鍵可以接著換）', async () => {
+		setup();
+		const speed = screen.getByLabelText('播放速度') as HTMLSelectElement;
+		await fireEvent.pointerDown(speed);
+		speed.focus();
+		await fireEvent.keyDown(speed, { key: 'ArrowDown' });
+		await fireEvent.change(speed, { target: { value: '0.75' } });
+		expect(document.activeElement).toBe(speed);
+	});
+
 	it('其他按鈕、連結、分頁上也一樣：空白鍵播放／暫停', async () => {
 		setup();
 		const targets = [screen.getByRole('button', { name: '八拍表' }), tab('隊員')];
@@ -113,9 +134,10 @@ describe('空白鍵', () => {
 		}
 	});
 
-	it('對話框裡的按鈕：空白鍵照樣按下它（對話框開著時不播放）', async () => {
+	// 段設定例外：只有敲擊測速吃空白鍵，別的按鈕上是播放／暫停（U73，在 segment-settings 測）
+	it('對話框（流程設定）裡的按鈕：空白鍵照樣按下它（對話框開著時不播放）', async () => {
 		setup();
-		await fireEvent.click(screen.getByRole('button', { name: /^音樂 1/ }));
+		await fromMenu('流程設定');
 		const close = within(screen.getByRole('dialog')).getByRole('button', { name: '關閉' });
 		expect(await space(close)).toBe(true);
 		expect(await fireEvent.keyUp(close, { key: ' ' })).toBe(true);
@@ -157,24 +179,15 @@ describe('空白鍵', () => {
 		expect(await fireEvent.keyDown(bar, { key: 'Enter' })).toBe(true);
 	});
 
-	it('段設定開著時，空白鍵和段設定裡的暫停鈕都能暫停', async () => {
+	// 段設定開著時空白鍵也能開始播（U12），在 segment-settings 測
+	it('別的對話框（流程設定）開著時，空白鍵只暫停，不開始播', async () => {
 		setup();
 		await fireEvent.click(screen.getByRole('button', { name: '播放' }));
-		await fireEvent.click(screen.getByRole('button', { name: /^音樂 1/ }));
-		const dialog = screen.getByRole('dialog', { name: '音樂 1 設定' });
-		// 段設定打開時焦點在對話框本身
+		await fromMenu('流程設定');
+		// 流程設定打開時焦點在對話框本身
 		expect(await space(document.activeElement!)).toBe(false);
 		expect(playing()).toBe(false);
-		// 對話框開著時空白鍵只暫停，不開始播
 		await space(document.activeElement!);
-		expect(playing()).toBe(false);
-
-		await fireEvent.click(within(dialog).getByRole('button', { name: '關閉' }));
-		await fireEvent.click(screen.getByRole('button', { name: '播放' }));
-		await fireEvent.click(screen.getByRole('button', { name: /^音樂 1/ }));
-		await fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '暫停' }));
-		expect(within(screen.getByRole('dialog')).queryByRole('button', { name: '暫停' })).toBeNull();
-		await fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '關閉' }));
 		expect(playing()).toBe(false);
 	});
 });
