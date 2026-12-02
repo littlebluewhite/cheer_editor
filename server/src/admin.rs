@@ -74,6 +74,17 @@ pub struct ChangeEmailRequest {
     pub email: String,
 }
 
+/// 改 email 的結果（#439）。
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct EmailChanged {
+    /// 跟原本的一樣（不分大小寫）：什麼都沒做，沒寄信，連結照樣能用（B16）。
+    pub same: bool,
+    /// 他還沒設密碼（沒被停用）：寄了一封新的邀請到新的 email（U32）。
+    pub invite_sent: bool,
+}
+
 /// 管理員移交：接手的人的 email。
 #[derive(Deserialize, TS)]
 #[ts(export)]
@@ -266,7 +277,8 @@ async fn password_link_for(
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
-/// 改 email：不能跟別人重複（不分大小寫）；新舊兩個信箱都收到通知。
+/// 改 email：不能跟別人重複（不分大小寫）。跟原本的一樣（不分大小寫）什麼都不做（B16）。
+/// 可以登入的人：新舊兩個信箱都收到通知。還沒設密碼、沒被停用的人：舊信箱收到通知，新信箱收到新的邀請（U32）。
 pub async fn change_email(
     Admin(_): Admin,
     State(state): State<AppState>,
@@ -278,9 +290,16 @@ pub async fn change_email(
         return Ok(StatusCode::BAD_REQUEST.into_response());
     }
     let mut tx = state.db.begin().await?;
-    let Some((old, name, ..)) = user(&mut tx, id).await? else {
+    let Some((old, name, has_password, disabled, _)) = user(&mut tx, id).await? else {
         return Ok(StatusCode::NOT_FOUND.into_response());
     };
+    if old.to_lowercase() == new.to_lowercase() {
+        return Ok(Json(EmailChanged {
+            same: true,
+            invite_sent: false,
+        })
+        .into_response());
+    }
     sqlx::query("UPDATE users SET email = $1 WHERE id = $2")
         .bind(new)
         .bind(id)
@@ -292,21 +311,43 @@ pub async fn change_email(
         .bind(id)
         .execute(&mut *tx)
         .await?;
-    let text = format!(
-        "{name}，你好：\n\n管理員把你登入用的 email 從 {old} 改成 {new}。之後請用 {new} 登入。\n\n不是你要的，請找管理員。\n"
-    );
-    for to in [old.as_str(), new] {
+    let invite = !has_password && !disabled;
+    let notice = |to: &str, next: &str| Mail {
+        to: to.into(),
+        subject: "你登入用的 email 改了：競技啦啦隊流程編輯器".into(),
+        text: format!(
+            "{name}，你好：\n\n管理員把你登入用的 email 從 {old} 改成 {new}。{next}\n\n不是你要的，請找管理員。\n"
+        ),
+    };
+    if invite {
         state
             .mailer
-            .send(Mail {
-                to: to.into(),
-                subject: "你登入用的 email 改了：競技啦啦隊流程編輯器".into(),
-                text: text.clone(),
-            })
+            .send(notice(
+                &old,
+                &format!("設密碼的邀請信改寄到 {new}，寄到這裡的連結不能用了。"),
+            ))
             .await?;
+        let token = new_link(&mut tx, id, LinkPurpose::Invite, state.clock.now()).await?;
+        let mail = password_mail(
+            &state.site_url,
+            new.into(),
+            &name,
+            LinkPurpose::Invite,
+            &token,
+        );
+        state.mailer.send(mail).await?;
+    } else {
+        let next = format!("之後請用 {new} 登入。");
+        for to in [old.as_str(), new] {
+            state.mailer.send(notice(to, &next)).await?;
+        }
     }
     tx.commit().await?;
-    Ok(StatusCode::NO_CONTENT.into_response())
+    Ok(Json(EmailChanged {
+        same: false,
+        invite_sent: invite,
+    })
+    .into_response())
 }
 
 /// 停用：每台裝置馬上登出、還沒用的連結作廢。流程、權限、紀錄都留著。不能停用自己。
