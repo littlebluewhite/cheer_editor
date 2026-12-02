@@ -2029,7 +2029,6 @@
 	}
 	.jump-to {
 		display: grid;
-		gap: 4px;
 	}
 	/* 手機「⋯」裡的回開頭、節拍器、重複：手指 40px 高，放不下就換行 */
 	.more-play {
@@ -2061,8 +2060,16 @@
 		min-height: 40px;
 		font-size: 16px; /* iOS 小於 16px 會自動放大畫面 */
 	}
+	/* 打錯的小字浮在播放區（.phone-play）下面、跟它一樣寬（#417，U121）：不把播放列撐高，場地和按鈕不跳；深底，跟播放區連成一塊 */
 	.jump-error {
+		position: absolute;
+		top: 100%;
+		left: 0;
+		right: 0;
 		margin: 0;
+		padding: 2px 12px 8px;
+		background: var(--ink);
+		text-align: center;
 		font-size: 12px;
 		color: #ffb4a3;
 	}
@@ -3579,6 +3586,10 @@
 		gap: 24px 40px;
 		max-width: 1100px;
 		padding: 0 24px 48px;
+	}
+	/* 最上面有黃色提示（#417，U146）：多一列給它，撐開的 1fr 還是清單那一列，標題列下面不多出空白 */
+	.home.signed-in:has(> .revoked) {
+		grid-template-rows: auto auto 1fr;
 	}
 	/* 「隱私權政策・支援」（#372）：首頁最下面一整行 */
 	.home-foot {
