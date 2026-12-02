@@ -25,6 +25,7 @@
 	import { browserAdapters, Editor, setEditor } from '#lib/editor.svelte.js';
 	import { lockScreen } from '#lib/lock-screen.svelte.js';
 	import { draftTime, type RecentFlow } from '#lib/flow-file.svelte.js';
+	import { joinSentences } from '#lib/editor-session.svelte.js';
 	import { both, KEYS } from '#lib/shortcuts.js';
 	import { flushSync, onMount, tick, untrack, type ComponentProps } from 'svelte';
 	import { resolve } from '$app/paths';
@@ -1041,6 +1042,8 @@
 							{#if can.newFlow.ok}
 								<button type="button" onclick={() => fromMenu(() => editor.file.startNew())}><Icon name="new" />{m.editor_new()}</button>
 							{/if}
+							<!-- 回首頁（U10）：改過沒存的留在草稿裡、不問，到首頁換另一支最近的流程；新建是改過沒存的先問存不存 -->
+							<button type="button" onclick={() => fromMenu(goHome)}><Icon name="home" />{m.back_home()}</button>
 							{#if editor.file.canSend}
 								<!-- 傳給別人（#385，只有 App）：分享選單送 .zip，給沒帳號、用本機流程的人用 LINE 傳 -->
 								<button type="button" onclick={() => fromMenu(sendToOthers)}><Icon name="send" />{m.editor_send_to_others()}</button>
@@ -1524,16 +1527,23 @@
 		/>
 	{/if}
 	{#if editor.file.asking}
-		{@const message = editor.file.askingToOpen ? m.editor_unsaved_open({ name: flow.name }) : m.editor_unsaved_leave({ name: flow.name })}
+		{@const changes = editor.file.askingChanges}
+		{@const unsaved = editor.file.askingToOpen ? m.editor_unsaved_open({ name: flow.name }) : m.editor_unsaved_leave({ name: flow.name })}
+		<!-- 改過沒存：問存不存（打了還沒送出的字多說一句）；只有打了還沒送出的字、還沒回答的確認：沒有「先存檔」（B25） -->
+		{@const message = !changes
+			? m.editor_unsent_leave({ name: flow.name })
+			: editor.file.askingTyped
+				? joinSentences([unsaved, m.editor_unsent_also()])
+				: unsaved}
 		<!-- 真的對話框：Escape、點背景＝取消，焦點先放在「取消」，關掉後回到按的按鈕 -->
 		<Modal label={message} class="discard-box" onclose={() => editor.file.answer('cancel')}>
 			{#snippet children()}
 				<ConfirmList
 					{message}
 					items={[]}
-					confirmLabel={m.editor_discard_continue()}
+					confirmLabel={changes ? m.editor_discard_continue() : m.editor_drop_typed()}
 					onconfirm={() => editor.file.answer('discard')}
-					extra={{ label: m.editor_save_first(), onclick: () => editor.file.answer('save') }}
+					extra={changes ? { label: m.editor_save_first(), onclick: () => editor.file.answer('save') } : undefined}
 					oncancel={() => editor.file.answer('cancel')}
 					focusCancel
 				/>
@@ -1579,6 +1589,16 @@
 			>
 		</fieldset>
 	{/snippet}
+	{#snippet resumeBar()}
+		{#if editor.file.resume}
+			{@const f = editor.file.resume}
+			<!-- 重新整理前這個分頁在編的那支（U55）：首頁最上面寫出來，按「繼續編」打開，不用在最近的流程裡找 -->
+			<p class="resume">
+				<span>{f.unsaved ? m.home_resume_unsaved({ name: f.name }) : m.home_resume({ name: f.name })}</span>
+				<button type="button" class="primary" onclick={() => editor.file.openRecent(f.id)}>{m.home_resume_open()}</button>
+			</p>
+		{/if}
+	{/snippet}
 	{#snippet recentList()}
 		<ul aria-labelledby="recent-title">
 			{#each editor.file.recent as f (f.id)}
@@ -1614,6 +1634,7 @@
 	{:else if account}
 		<!-- 登入後：兩欄，左邊清單（雲端、這台電腦），右邊新建、開啟流程檔；手機一欄，清單在上 -->
 		<div class="home signed-in">
+			{@render resumeBar()}
 			{#if editor.file.revoked}
 				<!-- 被收回回首頁：最上面一條黃的，右邊 × -->
 				<p class="revoked" {@attach revealAlert()}>
@@ -1730,6 +1751,7 @@
 			</p>
 		{/if}
 		<div class="home">
+			{@render resumeBar()}
 			<div class="home-top">
 				<LanguagePicker />
 				<a class="btn home-guide" href={guideHref} target="_blank" rel="noopener"><Icon name="help" />{m.editor_guide()}</a>
@@ -3615,6 +3637,22 @@
 	}
 	.revoked span {
 		flex: 1;
+	}
+	.resume {
+		grid-column: 1 / -1;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px 16px;
+		margin: 12px 0 0;
+		padding: 8px 8px 8px 14px;
+		background: var(--sel-soft);
+		border-radius: var(--radius);
+		font-size: 15px;
+		font-weight: 600;
+	}
+	.resume span {
+		flex: 1 1 240px;
 	}
 	.moved {
 		display: flex;

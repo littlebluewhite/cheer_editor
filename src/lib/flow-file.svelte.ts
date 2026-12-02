@@ -39,7 +39,7 @@ import { LOCAL, whatCanDo, type Abilities, type FlowSource } from '#lib/flow-sou
 import type { DroppedRecord } from '#lib/practice-rights.js';
 import type { TabChannel } from '#lib/tab-channel.js';
 import { host } from '#lib/host.js';
-import { loadLastFlow, loadSaveTarget, saveLastFlow, saveSaveTarget } from '#lib/local-settings.js';
+import { loadLastFlow, loadSaveTarget, loadTabFlow, saveLastFlow, saveSaveTarget, saveTabFlow } from '#lib/local-settings.js';
 import { SETTINGS_FEATURE } from '#lib/shell-settings.js';
 import { OPEN_FILE_FEATURE, takeOpenedFile } from '#lib/shell-open-file.js';
 import { SAVE_FILE_FEATURE, shareFlowFile } from '#lib/shell-save-file.js';
@@ -74,8 +74,8 @@ export class FlowFile {
 	/** 正在存：存好之前再按存檔不算。 */
 	#saving = false;
 	#openError = $state('');
-	/** 等教練回答「還沒存」：確定就做這件事（換流程）。open = 問的是要開別的流程檔。 */
-	#asking = $state.raw<{ then: () => void; open: boolean } | null>(null);
+	/** 等教練回答「還沒存」：確定就做這件事（換流程，discard = 按的是「不存了」「不要了」）。open、changes、typed 見 Asking。 */
+	#asking = $state.raw<Asking | null>(null);
 	/** 等「還沒存」那題問完（答了、收掉、換成別題）的：殼交來的檔排隊開，前一個還在問就不拿下一個（#384 審查）。 */
 	#askedWaiters: (() => void)[] = [];
 	/** 開檔時那個檔有改過沒存的草稿：等教練回答救回修改、用檔案、取消（answerDraft）。 */
@@ -105,6 +105,8 @@ export class FlowFile {
 	#recent = $state.raw<RecentFlow[]>([]);
 	/** 讀最近的流程讀到第幾次：慢的舊結果不蓋掉新的。 */
 	#recentRead = 0;
+	/** 網頁版重新整理前這個分頁在編的本機流程（草稿 id，U55）：首頁最上面寫「剛剛在編」。打開了流程就不寫了（''）。 */
+	#resumeId = $state('');
 	/** 停手 1 秒後存草稿的計時器。 */
 	#draftTimer: ReturnType<typeof setTimeout> | undefined;
 	/** 分頁頻道：頁面打開時開。沒有（瀏覽器沒有 BroadcastChannel、頁面還沒打開）就當作沒有別的分頁。 */
@@ -135,6 +137,7 @@ export class FlowFile {
 			this.#dropMissingNotice();
 			this.#announce();
 			this.#rememberLast();
+			if (editor.session.flow) this.#resumeId = '';
 			if (!editor.session.flow) {
 				this.#closeCloud();
 				void this.#readRecent();
@@ -166,6 +169,8 @@ export class FlowFile {
 			}
 		});
 		this.#announce();
+		// 網頁版：重新整理前這個分頁在編哪支（App 回上次那支，不用寫）
+		if (!this.#editor.session.flow) this.#resumeId = loadTabFlow();
 		this.#handing = this.#checkDraft(reopen);
 		const stopHearing = host().shell.on('background', () => {
 			this.pageHidden();
@@ -227,7 +232,10 @@ export class FlowFile {
 			// App 裡存到哪跟著草稿 id 換（#385）
 			this.#rememberTarget(oldId);
 			this.#announce();
-			this.#saveDraftLater();
+			this.#rememberLast();
+			// 存好了當下就把這個檔存成草稿，不等停手 1 秒：接著就換流程（確認框的「先存檔」）時，最近的流程裡照樣有它（B10）。
+			// 之後馬上關分頁也不用再寫一次整個檔（音樂很大時寫不完）
+			if (this.#draftChecked) this.#saveDraftNow();
 			// App 裡沒有電腦的 Chrome、Edge 可以換（接了觸控板的 iPad 也是），跟觸控螢幕一樣只說原本的檔沒改（#392）
 			const saved = savedText(outcome, saver.fileName ?? fileName, first, hadFile, !!saver.touch || host().shell.inApp);
 			session.notice = missing
@@ -350,7 +358,7 @@ export class FlowFile {
 		// 按「開啟」答應的只算選檔畫面選到的：殼交來的檔（有 blocked）不拿走它，照樣先問（#384 審查）
 		const approved = !blocked && this.#openApproved;
 		if (!blocked) this.#openApproved = false;
-		this.#unlessUnsaved(true, approved, () => {
+		this.#leave('open', approved, () => {
 			// 新建後沒改過的草稿（#406）：跟剛建好一樣，不算未存（不在檔案裡）
 			this.#start(r.flow, fileName !== null ? 'file' : asCreated(r.flow, draftId) ? 'new' : 'draft', draftId, music, saver);
 			// 從檔案開的：當下就把這個檔存成草稿，重新整理後首頁的最近的流程裡有它
@@ -865,19 +873,21 @@ export class FlowFile {
 		return audio;
 	}
 
-	/** 上方列「新建」：回到新建流程的畫面。 */
+	/** 上方列「新建」：回到首頁（新建流程的畫面）。改過沒存的先問存不存（#leave）。 */
 	startNew() {
-		this.#unlessUnsaved(false, false, () => this.#editor.session.open(null));
+		this.#leave('new', false, () => this.#editor.session.open(null));
 	}
 
 	/**
-	 * 上方列「開啟」：有還沒存的修改就先問「要開別的流程檔」，答應了才選檔（choose：跳選檔視窗或選檔欄位），選到的檔打開時不再問。
-	 * 回傳現在就能選檔（沒有未存的修改、剛答應過）。
+	 * 上方列「開啟」：會不見的（改過沒存、打了還沒送出的字）先問「要開別的流程檔」，答應了才選檔（choose：跳選檔視窗或選檔欄位），
+	 * 選到的檔打開時不再問。回傳現在就能選檔（沒有會不見的、剛答應過）。
 	 */
 	mayChoose(choose: () => void): boolean {
-		if (this.#openApproved || !this.#editor.session.unsavedOrAsking) return true;
+		if (this.#openApproved) return true;
+		const losing = this.#losing('open');
+		if (!losing) return true;
 		this.#ask({
-			open: true,
+			...losing,
 			then: () => {
 				this.#openApproved = true;
 				choose();
@@ -887,16 +897,43 @@ export class FlowFile {
 	}
 
 	/**
-	 * 窄螢幕上方列的「回首頁」：有還沒存的修改就跟「新建」一樣先問。
-	 * 沒有就直接回去；這個分頁的流程（剛建好）留在草稿裡，列在首頁的最近的流程。
+	 * 「回首頁」（選單、雲端流程的上方列、窄螢幕）：改過沒存的留在草稿裡，首頁的最近的流程寫「還沒存」，不問（U10）；
+	 * 只有草稿裡也沒有的（表單裡打了還沒送出的字、還沒回答的確認）才先問（#leave）。
 	 */
-	async leaveToHome() {
-		const { session, music } = this.#editor;
-		if (session.unsavedOrAsking) return this.startNew();
-		const f = session.flow;
-		const draft = f && this.ownsDraft ? ([writeFlowFile(f, {}), draftMusic(f, music.bytes(f)), f] as const) : null;
-		session.open(null);
-		if (draft) await this.#saveDraft(...draft);
+	leaveToHome() {
+		this.#leave('home', false, () => this.#editor.session.open(null));
+	}
+
+	/**
+	 * 離開這支流程（回首頁、新建、開別的流程檔；重新整理見 pageHidden、connect）：要不要問、草稿留不留只寫在這裡。
+	 * 有會不見的（#losing）、又還沒答應過（approved：按「開啟」時問過了）就先問，確定才做（then）。
+	 * 新建、開檔問了按「不存了」：改過沒存的修改不要了，這支的草稿跟著丟掉（重新整理不會又列出來；只丟這支的）。
+	 * 其他（沒改過、回首頁、先存檔存好了、只丟掉打了沒送出的字）：這支留在草稿裡，換掉之前現在就寫，
+	 * 不等停手 1 秒（首頁的最近的流程有它：剛建好沒改就按新建也一樣，U61）。
+	 */
+	#leave(how: Leave, approved: boolean, then: () => void) {
+		const asking = approved ? null : this.#losing(how);
+		const go = (discard: boolean) => {
+			if (discard && how !== 'home' && this.#editor.session.unsaved && this.ownsDraft) void this.#dropDraft(this.#draftId);
+			else if (this.#draftChecked) this.#saveDraftNow();
+			then();
+		};
+		if (asking) this.#ask({ ...asking, then: go });
+		else go(approved);
+	}
+
+	/**
+	 * 離開這支流程（how）會不見、要先問的；沒有是 null。欄位裡打了還沒送出的字先送出（跟點按鈕讓欄位失去焦點一樣，B25）。
+	 * changes：改過沒存的修改、還在等回答的確認（新建、開檔才算；回首頁時修改留在草稿裡）。
+	 * typed：草稿裡也沒有的：表單（加隊員、新動作）裡打了還沒送出的字、輸入法還在選字送不出去的；回首頁時還沒回答的確認也算。
+	 */
+	#losing(how: Leave): Omit<Asking, 'then'> | null {
+		const { session, adapters } = this.#editor;
+		if (!session.flow) return null;
+		adapters.pendingInput.flush();
+		const changes = how !== 'home' && session.unsavedOrAsking;
+		const typed = adapters.pendingInput.pending || adapters.pendingInput.unsentForm || (how === 'home' && session.questionOpen);
+		return changes || typed ? { open: how === 'open', changes, typed } : null;
 	}
 
 	/**
@@ -962,19 +999,31 @@ export class FlowFile {
 		return !!this.#asking?.open;
 	}
 
+	/** 問的有改過沒存的修改（可以「先存檔」）；沒有就只是打了還沒送出的字、還沒回答的確認。 */
+	get askingChanges(): boolean {
+		return !!this.#asking?.changes;
+	}
+
+	/** 問的有打了還沒送出的字（或回首頁時還沒回答的確認）：換了就不見。 */
+	get askingTyped(): boolean {
+		return !!this.#asking?.typed;
+	}
+
 	/**
 	 * 回答「還沒存」：丟掉就接著換流程；取消就留著；先存檔要存好了（沒有未存的修改）才接著換，
 	 * 在存檔視窗按取消或存失敗，就留在問的畫面。
 	 * 還有問題等教練回答（例：改名後還沒選保留或清掉）時先存檔不存也不換：存了也沒有那個修改，換掉就不見了；收掉這個問題，提示先回答。
 	 */
 	async answer(choice: 'save' | 'discard' | 'cancel') {
-		const then = this.#asking?.then;
-		if (!then) return;
+		const asking = this.#asking;
+		if (!asking) return;
 		if (choice === 'cancel') {
 			this.#ask(null);
 			return;
 		}
 		if (choice === 'save') {
+			// 只有打了沒送出的字：沒有「先存檔」
+			if (!asking.changes) return;
 			if (this.#editor.session.questionOpen) {
 				this.#ask(null);
 				this.#editor.session.notice = m.file_unanswered();
@@ -984,11 +1033,11 @@ export class FlowFile {
 			if (this.#editor.session.unsaved || !this.#asking) return;
 		}
 		this.#ask(null);
-		then();
+		asking.then(choice === 'discard');
 	}
 
 	/** 換上（或收掉）「還沒存」那題：在等上一題問完的接著做。 */
-	#ask(next: { then: () => void; open: boolean } | null) {
+	#ask(next: Asking | null) {
 		this.#asking = next;
 		for (const done of this.#askedWaiters.splice(0)) done();
 	}
@@ -1007,18 +1056,6 @@ export class FlowFile {
 	/** 回答「有改過沒存的草稿」：draft＝救回修改（開草稿）；file＝用檔案（草稿換成檔案，修改丟掉）；cancel＝都不開。 */
 	answerDraft(choice: DraftChoice) {
 		this.#draftAsk?.resolve(choice);
-	}
-
-	/** 會換掉現在的流程（open：開檔；不然是新建、回首頁）：有還沒存的修改、又還沒答應過（approved）就先問，確定才做。 */
-	#unlessUnsaved(open: boolean, approved: boolean, then: () => void) {
-		// 換掉的流程是這個分頁放在草稿裡的：它的草稿跟著丟掉（「不存了，繼續」、剛建好沒改就新建），重新整理不會又問要不要救回。
-		// 只丟這支流程的，別支流程的草稿不動。
-		const go = () => {
-			if (this.ownsDraft) void this.#dropDraft(this.#draftId);
-			then();
-		};
-		if (this.#editor.session.unsavedOrAsking && !approved) this.#ask({ then: go, open });
-		else go();
 	}
 
 	// ---------- 草稿 ----------
@@ -1069,6 +1106,14 @@ export class FlowFile {
 	 */
 	#rememberLast() {
 		if (host().shell.can(SETTINGS_FEATURE)) saveLastFlow(this.#lastFlow());
+		// 網頁版：這個分頁正在編的本機流程，重新整理後首頁最上面寫「剛剛在編」（U55）
+		else saveTabFlow(this.#editor.session.flow && this.#source.kind === 'local' ? this.#draftId : '');
+	}
+
+	/** 網頁版重新整理前這個分頁在編的那支（U55）：還在最近的流程裡、別的分頁沒在編才有；打開了流程、丟掉了就沒有。 */
+	get resume(): RecentFlow | null {
+		const id = this.#resumeId;
+		return (id && this.#recent.find((f) => f.id === id && !f.busy)) || null;
 	}
 
 	/** 離開 App 時要記的上次那支：本機流程是草稿 id，雲端流程（含離線副本）是 CLOUD_LAST 加流程 id，在首頁、分享連結是空的。 */
@@ -1429,6 +1474,20 @@ function tooBig(flow: Flow, audioId: string, bytes: number): AudioTooBig {
 	const span = segmentSpans(flow).find(({ segment: s }) => s.kind === 'music' && s.audioId === audioId);
 	const name = (span && whyText(labelWhy(span))) ?? flow.audio.find((a) => a.id === audioId)?.name ?? '';
 	return { segment: name, mb: Math.ceil(bytes / 1024 / 1024) };
+}
+
+/** 離開流程的是哪一個：回首頁、新建、開別的流程檔。 */
+type Leave = 'home' | 'new' | 'open';
+
+/**
+ * 換流程前問教練的：確定就做 then（discard = 按「不存了」「不要了」）。open：要開別的流程檔。
+ * changes：有改過沒存的修改（可以先存檔）。typed：有打了還沒送出的字（或回首頁時還沒回答的確認），換了就不見。
+ */
+interface Asking {
+	then: (discard: boolean) => void;
+	open: boolean;
+	changes: boolean;
+	typed: boolean;
 }
 
 /** 回答「有改過沒存的草稿」：救回修改、用檔案（丟掉修改）、取消。 */
