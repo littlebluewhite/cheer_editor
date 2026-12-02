@@ -3,13 +3,17 @@
 	// 這台還有沒傳的成功率紀錄時，登出先跳小框（#260）；有網路先傳一次，傳了還傳不上去的小框不叫人先連上網路（#436）。
 	// 「登出這台裝置」旁邊「要求刪除帳號」（#370）：要有網路；確認框寫會刪什麼、流程幾支幾支有分享。確認後帳號停用，
 	// 這台照登出做。這台還有沒傳的紀錄先傳上去；傳不上去（斷網、流程不在了）就先不送，跳登出那個小框說傳不上去（先不要、丟掉再送）。
+	// 送出後留在這頁說送出了、確認信寄到哪、後悔怎麼辦，給「回首頁」（U140）；確認框的移交連到使用說明。
+	// Email 只顯示：欄位灰底，說明「要改 email 請找管理員」掛在欄位上（U139）。
+	// 名字最多 30 個字（B23，跟伺服器同一個數字）：下面算字數，超過說最多幾個字、「改名字」按不下去。
 	// 管理員沒有這顆鈕，改寫一行怎麼辦。
 	// 沒登入就到登入頁。
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { charCount } from '#lib/core';
+	import { MAX_NAME_CHARS, nameLength } from '#lib/account-name.js';
 	import AccountCard from '#lib/components/AccountCard.svelte';
-	import Icon from '#lib/components/Icon.svelte';
+	import ShowPassword from '#lib/components/ShowPassword.svelte';
 	import Modal from '#lib/components/Modal.svelte';
 	import PrivacyLinks from '#lib/components/PrivacyLinks.svelte';
 	import UnsentLogout from '#lib/components/UnsentLogout.svelte';
@@ -65,6 +69,7 @@
 	let passwordResult = $state.raw<ChangePasswordResult | { failed: unknown } | null>(null);
 	let busy = $state(false);
 	const count = $derived(charCount(password));
+	const nameCount = $derived(nameLength(name));
 	/** 改密碼沒改成是哪一格的錯：現在的密碼不對、新密碼太短或外洩過。寫在那一格下面，再打那一格就收掉（B44）。
 	 *  連不上、試太多次不是哪一格的錯，寫在按鈕上面。 */
 	const passwordAt = $derived(
@@ -146,6 +151,8 @@
 		}
 	}
 
+	/** 送出要求刪除帳號了（U140）：確認信寄到的 email；還沒送是空的。 */
+	let requested = $state('');
 	/** 要求刪除帳號的確認框（#370）：我擁有幾支流程、幾支有分享；沒開是 null。 */
 	let deleting = $state.raw<DeleteSummary | null>(null);
 	let deleteError = $state('');
@@ -191,7 +198,9 @@
 			}
 			if (discard) await offline.clearUnsent();
 			await offline.clearCopies();
-			go(resolve('/'));
+			requested = me?.email ?? '';
+			me = null;
+			deleting = null;
 		} catch (e) {
 			deleteError = cloudFailText(e, m.account_delete_offline());
 		} finally {
@@ -210,20 +219,22 @@
 				<form onsubmit={changeName}>
 					<label class="field">
 						<span>{m.account_name()}</span>
-						<input required bind:value={name} oninput={() => (nameResult = null)} />
+						<input required bind:value={name} oninput={() => (nameResult = null)} {...invalid(nameCount > MAX_NAME_CHARS, `${uid}-name-error`)} />
 					</label>
 					<p class="hint">{m.account_name_hint()}</p>
+					<p class="count" class:over={nameCount > MAX_NAME_CHARS}>{m.account_name_count({ count: nameCount, max: MAX_NAME_CHARS })}</p>
+					{#if nameCount > MAX_NAME_CHARS}<p class="error" id="{uid}-name-error" {@attach revealAlert()}>{m.account_name_too_long({ max: MAX_NAME_CHARS })}</p>{/if}
 					{#if nameResult === 'ok'}<p class="ok" role="status">{m.account_name_saved()}</p>{/if}
 					{#if nameResult && nameResult !== 'ok'}<p class="error" {@attach revealAlert()}>{cloudFailText(nameResult.failed, m.server_unreachable())}</p>{/if}
-					<button type="submit" class="btn" disabled={busy || !name.trim()}>{m.account_change_name()}</button>
+					<button type="submit" class="btn" disabled={busy || !name.trim() || nameCount > MAX_NAME_CHARS}>{m.account_change_name()}</button>
 				</form>
 			</section>
 
 			<label class="field">
 				<span>Email</span>
-				<input type="email" autocomplete="username" readonly value={me.email} />
+				<input type="email" autocomplete="username" readonly value={me.email} aria-describedby="{uid}-email-hint" />
 			</label>
-			<p class="hint">{m.account_email_hint()}</p>
+			<p class="hint" id="{uid}-email-hint">{m.account_email_hint()}</p>
 
 			<section aria-labelledby="change-password">
 				<form onsubmit={changePassword}>
@@ -241,7 +252,7 @@
 								if (passwordAt === 'current') passwordResult = null;
 							}}
 						/>
-						<button type="button" class="btn ghost" aria-pressed={showCurrent} onclick={() => (showCurrent = !showCurrent)}><Icon name="eye" size={14} />{m.account_show()}</button>
+						<ShowPassword bind:show={showCurrent} />
 					</span>
 					{#if passwordAt === 'current'}<p class="error" id="{uid}-current-error" {@attach revealAlert()}>{m.account_wrong_password()}</p>{/if}
 					<label class="field" for="new-password">{m.account_new_password()}</label>
@@ -257,7 +268,7 @@
 								if (passwordAt === 'new') passwordResult = null;
 							}}
 						/>
-						<button type="button" class="btn ghost" aria-pressed={showNew} onclick={() => (showNew = !showNew)}><Icon name="eye" size={14} />{m.account_show()}</button>
+						<ShowPassword bind:show={showNew} />
 					</span>
 					{#if passwordAt === 'new' && passwordResult && passwordResult !== 'ok'}
 						<p class="error" id="{uid}-new-error" {@attach revealAlert()}>{problemText(passwordResult)}</p>
@@ -283,6 +294,13 @@
 				{#if deleteError && !deleting}<p class="error" {@attach revealAlert()}>{deleteError}</p>{/if}
 			{/if}
 		</div>
+	{:else if requested}
+		<div class="account">
+			<h1>{m.account_title()}</h1>
+			<p class="ok" role="status">{m.account_delete_requested({ email: requested })}</p>
+			<!-- 整頁重新載入：首頁從頭問一次是誰（跟原本送出後 go('/') 一樣） -->
+			<a class="btn primary wide" href={resolve('/')} data-sveltekit-reload>{m.back_home()}</a>
+		</div>
 	{/if}
 	<PrivacyLinks />
 </AccountCard>
@@ -295,7 +313,11 @@
 				<ul>
 					<li>{m.account_delete_disables()}</li>
 					{#if d.flows}
-						<li>{m.account_delete_flows({ n: d.flows, shared: d.shared })}</li>
+						<li>
+							{(d.shared ? m.account_delete_flows : m.account_delete_flows_unshared)({ n: d.flows, shared: d.shared })}<a
+								href="{resolve('/guide')}#移交">{m.account_delete_how_transfer()}</a
+							>
+						</li>
 						<li>{m.account_delete_flows_go()}</li>
 					{/if}
 					<li>{m.account_delete_keeps()}</li>
@@ -345,6 +367,9 @@
 	}
 	.count.enough {
 		color: #2b7a2f;
+	}
+	.count.over {
+		color: var(--danger);
 	}
 	:global(.delete-account) {
 		width: min(420px, 100%);

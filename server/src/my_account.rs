@@ -14,8 +14,8 @@ use ts_rs::TS;
 
 use crate::AppState;
 use crate::accounts::{
-    AppError, LinkPurpose, Me, SignedIn, cleared_cookie, hash_password, new_link, password_mail,
-    password_problem, signed_in, signed_out, verify_password,
+    AppError, LinkPurpose, Me, SignedIn, cleared_cookie, hash_password, name_ok, new_link,
+    password_mail, password_problem, signed_in, signed_out, verify_password,
 };
 use crate::lockout;
 use crate::mail::Mail;
@@ -107,7 +107,7 @@ async fn mail_password_link(state: &AppState, email: &str) -> anyhow::Result<()>
     Ok(())
 }
 
-/// 改自己的名字（前後的空白去掉，不能是空的）。回改好的自己。沒登入 401。
+/// 改自己的名字（前後的空白去掉，不能是空的，最多 `MAX_NAME_CHARS` 個字，不收 422）。回改好的自己。沒登入 401。
 pub async fn change_name(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -117,7 +117,7 @@ pub async fn change_name(
         return Ok(StatusCode::UNAUTHORIZED.into_response());
     };
     let name = req.name.trim();
-    if name.is_empty() {
+    if !name_ok(name) {
         return Ok(StatusCode::UNPROCESSABLE_ENTITY.into_response());
     }
     let (email, name, is_admin): (String, String, bool) =

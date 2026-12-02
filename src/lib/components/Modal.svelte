@@ -30,9 +30,11 @@
 		/** 放在內容前面、readonly 也照樣能按的（標題列：×、試聽）。 */
 		head?: Snippet<[close: () => void]>;
 		children: Snippet<[close: () => void]>;
+		/** 段設定：那一段的 id。空白鍵在這個對話框裡也能開始播，按鈕上也是播放／暫停（#lib/key-owner.js，U12、U73）。 */
+		spacePlays?: string | null;
 	}
 
-	let { label, class: cls, onclose, ask, confirms = [], backdrop = true, beforeclose, readonly = false, head, children }: Props = $props();
+	let { label, class: cls, onclose, ask, confirms = [], backdrop = true, beforeclose, readonly = false, head, children, spacePlays = null }: Props = $props();
 
 	/** 開著的確認框都按取消；回傳有沒有。 */
 	function cancelQuestions(): boolean {
@@ -124,7 +126,7 @@
 <svelte:window onkeydowncapture={onkeydown} onpointerdowncapture={() => isTop() && mark()} />
 
 {#snippet dialog()}
-	<div class={cls} role="dialog" aria-label={label} aria-modal="true" tabindex="-1" {@attach modal} {@attach layer({ kind: 'dialog', close: escape })}>
+	<div class={cls} role="dialog" aria-label={label} aria-modal="true" tabindex="-1" data-space-plays={spacePlays ?? undefined} {@attach modal} {@attach layer({ kind: 'dialog', close: escape })}>
 		{@render head?.(close)}
 		{#if readonly}
 			<fieldset class="readonly" disabled>{@render children(close)}</fieldset>

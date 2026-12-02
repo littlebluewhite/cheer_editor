@@ -14,6 +14,7 @@ import {
 	rangeSeconds,
 	resumeSec,
 	samePosition,
+	segmentSpans,
 	snapToBeat,
 	startAt,
 	stepPlayhead,
@@ -73,6 +74,8 @@ export class Playback implements SessionPlayback {
 	#range = $state<RepeatRange | null>(null);
 	/** 段設定的「從第一拍聽」正在響：按鈕換成停止，關掉段設定就停。 */
 	#previewing = $state(false);
+	/** 試聽播到第一拍後第幾秒（扣掉延遲校正，段設定的波形畫位置線）；沒在試聽是 null。 */
+	#previewAt = $state<number | null>(null);
 	/** 喇叭和延遲校正（#lib/speaker.svelte.js）：網頁版存在這台裝置；App 裡殼告訴我們，每個喇叭一個。不進流程檔。 */
 	readonly #speaker = host().speaker();
 	/** 起播點：這次從哪一秒開始播（播放中點八拍尺跳過去也算）。停下來回到這裡。 */
@@ -123,6 +126,11 @@ export class Playback implements SessionPlayback {
 
 	get previewing(): boolean {
 		return this.#previewing;
+	}
+
+	/** 試聽播到第一拍後第幾秒；沒在試聽是 null。 */
+	get previewAt(): number | null {
+		return this.#previewing ? this.#previewAt : null;
 	}
 
 	get metronome(): boolean {
@@ -203,6 +211,8 @@ export class Playback implements SessionPlayback {
 	 */
 	play() {
 		if (this.#musicLoading()) return;
+		// 試聽換成播放：試聽的那格畫面不再跑（播放器換成播流程了）
+		this.#previewing = false;
 		this.#run();
 		this.#startSec = this.#at;
 	}
@@ -254,6 +264,8 @@ export class Playback implements SessionPlayback {
 	 * flip（Shift＋空白鍵）：做跟開關相反的事。
 	 */
 	toggle(flip = false) {
+		// 段設定的試聽在響：播放鍵、空白鍵先停掉它（暫停），不另外開始播
+		if (this.#previewing) return this.stopPreview();
 		if (!this.#playing) return this.play();
 		this.pause();
 		if (this.#returnOnStop !== flip) this.#backToStart();
@@ -267,6 +279,19 @@ export class Playback implements SessionPlayback {
 		if (dialogOpen && !this.#playing) return false;
 		this.toggle(flip);
 		return true;
+	}
+
+	/**
+	 * 段設定開著時的播放鍵（段設定裡的播放／暫停鈕、空白鍵，U12、U72）：跟播放鍵一樣，
+	 * 只是停著時播放頭不在這一段，就先跳到這一段的開頭（邊聽這一段邊敲擊測速）。
+	 */
+	toggleIn(segmentId: string, flip = false) {
+		const f = this.#flow();
+		const span = f && segmentSpans(f).find((s) => s.segment.id === segmentId);
+		const outside = span && (this.#at < span.startSec - 1e-6 || this.#at >= span.startSec + span.durationSec - 1e-6);
+		// 音樂還在載入時播不了：播放頭也不跳
+		if (!this.#playing && !this.#previewing && outside && !this.#musicLoading()) this.#sec = span.startSec;
+		this.toggle(flip);
 	}
 
 	/** 開關「停下來回到起播點」；存在這台電腦。 */
@@ -320,6 +345,7 @@ export class Playback implements SessionPlayback {
 		this.#stop();
 		this.#getPlayer().start(firstBeatPreview(f, segmentId), { fromSec: 0, metronome: true });
 		this.#previewing = true;
+		this.#previewAt = 0;
 		this.#nextFrame(this.#previewFrame);
 	}
 
@@ -568,7 +594,7 @@ export class Playback implements SessionPlayback {
 	/** 試聽播完了沒（播放頭不動，只看播完）。 */
 	#previewFrame = () => {
 		if (!this.#previewing || !this.#player) return;
-		this.#player.tick(0);
+		this.#previewAt = this.#player.tick(this.#delayMs);
 		if (!this.#player.playing) this.#previewing = false;
 		else this.#nextFrame(this.#previewFrame);
 	};

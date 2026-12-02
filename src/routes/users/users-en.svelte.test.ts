@@ -142,7 +142,7 @@ describe('分享對話框（英文）', () => {
 });
 
 describe('登入頁（英文）', () => {
-	it('不登入也能用那一句：連結在句子中間；試太多次說要等幾分鐘', async () => {
+	it('不登入也能用那一句：連結在句子中間；試太多次說幾點以後再試（U137）', async () => {
 		localStorage.setItem(localStorageKey, 'en');
 		history.replaceState(null, '', '/login');
 		const fake = fakeServer({ users: [lin] });
@@ -156,7 +156,7 @@ describe('登入頁（英文）', () => {
 		await fireEvent.input(screen.getByLabelText('Password'), { target: { value: 'wrong' } });
 		await fireEvent.submit(screen.getByLabelText('Email').closest('form')!);
 		await flush();
-		expect(screen.getByRole('alert').textContent).toContain('Too many tries. Try again in 2 minutes');
+		expect(screen.getByRole('alert').textContent).toMatch(/Too many tries\. Try again after \d\d:\d\d(?!:)/);
 		noHan();
 	});
 });

@@ -104,7 +104,7 @@ impl Server {
                 None,
             )
             .await;
-        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(status, StatusCode::OK);
         let (status, _, set_cookie) = self
             .send(
                 "POST",

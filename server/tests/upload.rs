@@ -96,7 +96,7 @@ impl Server {
         let (status, _) = self
             .send("POST", "/api/set-password", Some(body), None)
             .await;
-        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(status, StatusCode::OK);
         let req = Request::builder()
             .method("POST")
             .uri("/api/login")

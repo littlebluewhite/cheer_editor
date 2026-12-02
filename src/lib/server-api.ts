@@ -94,8 +94,8 @@ const OPEN = 1;
 /** 管理的事的結果：做好了，或做不成的原因（email 撞到別人、今天寄不出去、這個人現在不能這樣做）。 */
 export type AdminResult = 'ok' | AdminProblem;
 
-/** 設密碼的結果：設好、連結不能用了（過期、用過、亂改的），或密碼不收的原因。 */
-export type SetPasswordResult = 'ok' | 'gone' | PasswordProblem;
+/** 設密碼的結果：設好（'signedIn'：邀請設好直接登入了，U160；'ok'：重設密碼，沒登入）、連結不能用了（過期、用過、亂改的），或密碼不收的原因。 */
+export type SetPasswordResult = 'ok' | 'signedIn' | 'gone' | PasswordProblem;
 
 /** 改密碼的結果：改好、現在的密碼不對、試太多次（鎖住），或新密碼不收的原因。 */
 export type ChangePasswordResult = 'ok' | 'wrong' | TooManyTries | PasswordProblem;
@@ -391,6 +391,8 @@ export function httpServer(base = '', network: NetworkAdapter = browserNetwork()
 		},
 		async setPassword(token, password) {
 			const res = await post('set-password', { token, password });
+			// 邀請設好時伺服器順便登入這台：回 200 和我是誰；重設密碼回 204
+			if (res.status === 200) return 'signedIn';
 			if (res.ok) return 'ok';
 			if (res.status === 410) return 'gone';
 			if (res.status === 422) return (await res.json()) as PasswordProblem;

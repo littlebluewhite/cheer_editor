@@ -156,7 +156,7 @@ async fn admin_with_password(s: &Server) {
             None,
         )
         .await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(status, StatusCode::OK);
 }
 
 #[sqlx::test]
@@ -184,15 +184,21 @@ async fn create_admin_mails_a_link_then_set_password_login_me_logout(db: sqlx::P
         .await;
     assert_eq!(status, StatusCode::OK);
 
-    let (status, _, cookie) = s
+    let (status, me, cookie) = s
         .post(
             "/api/set-password",
             json!({ "token": token, "password": GOOD }),
             None,
         )
         .await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
-    assert!(cookie.is_none(), "設好密碼不自動登入");
+    // 邀請設好密碼直接登入（U160）：回我是誰和這台的登入 cookie
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        me,
+        json!({ "email": "lin@example.com", "name": "林教練", "isAdmin": true })
+    );
+    let invited = cookie_pair(&cookie.expect("邀請設好密碼要登入"));
+    assert_eq!(s.me(&invited).await.0, StatusCode::OK);
 
     // email 不分大小寫
     let (status, set_cookie) = s.login("LIN@example.com", GOOD).await;
@@ -291,7 +297,7 @@ async fn used_expired_and_tampered_links_do_not_work(db: sqlx::PgPool) {
             None,
         )
         .await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(status, StatusCode::OK);
     assert_eq!(
         s.post("/api/password-link", json!({ "token": token }), None)
             .await
@@ -431,13 +437,14 @@ async fn database_keeps_only_hashes_of_link_and_session_tokens(db: sqlx::PgPool)
         .unwrap();
     assert_eq!(stored, vec![(Sha256::digest(token.as_bytes()).to_vec(),)]);
 
-    s.post(
-        "/api/set-password",
-        json!({ "token": token, "password": GOOD }),
-        None,
-    )
-    .await;
-    let cookie = cookie_pair(&s.login("lin@example.com", GOOD).await.1.unwrap());
+    let (_, _, set_cookie) = s
+        .post(
+            "/api/set-password",
+            json!({ "token": token, "password": GOOD }),
+            None,
+        )
+        .await;
+    let cookie = cookie_pair(&set_cookie.unwrap());
     let session = cookie.split_once('=').unwrap().1;
     let stored: Vec<(Vec<u8>,)> = sqlx::query_as("SELECT token_hash FROM sessions")
         .fetch_all(&db)
@@ -494,7 +501,7 @@ async fn password_needs_15_characters_counting_chinese_and_spaces(db: sqlx::PgPo
             None,
         )
         .await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(status, StatusCode::OK);
     assert_eq!(
         s.login("lin@example.com", fifteen).await.0,
         StatusCode::NO_CONTENT
@@ -515,7 +522,7 @@ async fn password_of_64_characters_is_accepted(db: sqlx::PgPool) {
             None,
         )
         .await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(status, StatusCode::OK);
     assert_eq!(
         s.login("lin@example.com", &long).await.0,
         StatusCode::NO_CONTENT
@@ -999,5 +1006,64 @@ async fn me_says_when_the_30_days_are_up(db: sqlx::PgPool) {
     assert_eq!(
         s.me(&other).await,
         (StatusCode::UNAUTHORIZED, json!({ "expired": false }))
+    );
+}
+
+#[sqlx::test]
+async fn a_reset_link_does_not_sign_you_in(db: sqlx::PgPool) {
+    let s = Server::new(db);
+    admin_with_password(&s).await;
+    assert_eq!(s.forgot("lin@example.com").await.0, StatusCode::NO_CONTENT);
+    let sent = s.mails_settle_at(2).await;
+    let (status, json, cookie) = s
+        .post(
+            "/api/set-password",
+            json!({ "token": token_in(&sent[1].text), "password": NEWER }),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(json, Value::Null);
+    assert!(cookie.is_none(), "重設密碼照舊不自動登入");
+}
+
+#[sqlx::test]
+async fn names_have_at_most_30_characters(db: sqlx::PgPool) {
+    let s = Server::new(db);
+    admin_with_password(&s).await;
+    let cookie = cookie_pair(&s.login("lin@example.com", GOOD).await.1.unwrap());
+    let rename = |name: String| {
+        let cookie = cookie.clone();
+        let s = &s;
+        async move {
+            s.post("/api/account/name", json!({ "name": name }), Some(&cookie))
+                .await
+                .0
+        }
+    };
+    // 看得到的字：emoji 一家人算一個字；前後的空白不算
+    assert_eq!(
+        rename(format!("  {} ", "林".repeat(30))).await,
+        StatusCode::OK
+    );
+    assert_eq!(
+        rename(format!("👨‍👩‍👧{}", "林".repeat(29))).await,
+        StatusCode::OK
+    );
+    assert_eq!(
+        rename("林".repeat(31)).await,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(
+        s.me(&cookie).await.1["name"],
+        format!("👨‍👩‍👧{}", "林".repeat(29))
+    );
+
+    // 伺服器指令建第一個管理員也一樣
+    let long = "王".repeat(31);
+    assert!(
+        create_admin(&s.state, "wang@example.com", Some(&long))
+            .await
+            .is_err()
     );
 }

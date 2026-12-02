@@ -97,6 +97,22 @@ describe('管理使用者頁', () => {
 		expect(within(row('陳教練')).getByText('等他設密碼（邀請信 24 小時後過期）')).toBeTruthy();
 	});
 
+	it('加使用者：名字最多 30 個字（B23），超過說最多幾個字、「寄邀請」按不下去', async () => {
+		const { state } = await usersPage();
+		await fireEvent.click(screen.getByRole('button', { name: '＋ 加使用者' }));
+		const dialog = screen.getByRole('dialog', { name: '加使用者' });
+		await fireEvent.input(within(dialog).getByLabelText('Email'), { target: { value: 'chen@example.com' } });
+		await fireEvent.input(within(dialog).getByLabelText('名字'), { target: { value: '陳'.repeat(31) } });
+		expect(within(dialog).getByRole('alert').textContent).toBe('名字最多 30 個字。');
+		const send = within(dialog).getByRole('button', { name: '寄邀請' }) as HTMLButtonElement;
+		expect(send.disabled).toBe(true);
+		await fireEvent.input(within(dialog).getByLabelText('名字'), { target: { value: '陳'.repeat(30) } });
+		expect(send.disabled).toBe(false);
+		await fireEvent.click(send);
+		await flush();
+		expect(state.users.at(-1)?.name).toBe('陳'.repeat(30));
+	});
+
 	it('加使用者：同一個 email（大小寫不同）加不進去，對話框留著說原因', async () => {
 		await usersPage();
 		await fireEvent.click(screen.getByRole('button', { name: '＋ 加使用者' }));

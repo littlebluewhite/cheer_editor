@@ -3154,13 +3154,17 @@ await check('登入那幾頁（登入、忘記密碼、設密碼、我的帳號�
 	try {
 		for (const [w, h] of TOUCH_SIZES) {
 			await setTouchViewport(w, h);
-			for (const [path, ready] of [
-				['/login', 'form button[type=submit]'],
+			for (const [path, ready, signedOut] of [
+				['/login', 'form button[type=submit]', true],
+				// 已經登入了打開登入頁：寫登入的是誰、「回首頁」（#438 U141）
+				['/login', '.already a.btn'],
 				['/forgot-password', 'form button[type=submit]'],
 				['/set-password#tok', 'form button[type=submit]'],
 				['/account', 'form button'],
 				['/users', 'table tbody tr:nth-child(4) button']
 			]) {
+				// 沒登入的登入頁：/api/me 不攔（vite dev 沒有伺服器，回的不是我是誰）
+				fakeApi['/api/me'] = signedOut ? undefined : { email, name: long, isAdmin: true };
 				await send('Page.navigate', { url: `http://127.0.0.1:${PORT}${path}` });
 				const shown = await waitFor(() => js(`return !!window.__svelte && !!document.querySelector(${JSON.stringify(ready)})`), 30).catch(() => false);
 				await sleep(200);
@@ -3172,6 +3176,67 @@ await check('登入那幾頁（登入、忘記密碼、設密碼、我的帳號�
 		await send('Fetch.disable');
 		fakeApi = null;
 		await clearTouch();
+	}
+	return { ok: bad.length === 0, value: bad };
+});
+
+await check('帳號那幾頁：密碼欄跟 Email 欄一樣高、字一樣大（#438 U138）；我的帳號的 Email 看得出不能改，底色跟名字欄不一樣（U139）', async () => {
+	const bad = [];
+	const me = { email: 'lin@example.com', name: '林教練', isAdmin: false };
+	fakeApi = { '/api/password-link': { email: me.email, name: me.name, purpose: 'invite' } };
+	await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/*' }] });
+	try {
+		for (const [w, h] of [[390, 844], [1440, 900]]) {
+			await setViewport(w, h);
+			for (const [path, ready] of [['/login', '#login-password'], ['/set-password#tok', '#new-password'], ['/account', '#current-password']]) {
+				fakeApi['/api/me'] = path === '/account' ? me : undefined;
+				await send('Page.navigate', { url: `http://127.0.0.1:${PORT}${path}` });
+				const shown = await waitFor(() => js(`return !!window.__svelte && !!document.querySelector(${JSON.stringify(ready)})`), 30).catch(() => false);
+				if (!shown) { bad.push({ 畫面: w, 頁: path, 沒出來: ready }); continue; }
+				await sleep(200);
+				const r = await js(`const look = (el) => ({ 高: Math.round(el.getBoundingClientRect().height), 字: getComputedStyle(el).fontSize, 底色: getComputedStyle(el).backgroundColor });
+					const email = look(document.querySelector('input[type=email]'));
+					const passwords = [...document.querySelectorAll('input[type=password]')].map(look);
+					const name = document.querySelector('section input:not([type])');
+					return { email, passwords, 名字底色: name ? look(name).底色 : null };`);
+				const same = r.passwords.length > 0 && r.passwords.every((p) => p.高 === r.email.高 && p.字 === r.email.字);
+				const readonlyLooks = path !== '/account' || (r.名字底色 && r.名字底色 !== r.email.底色);
+				if (!same || !readonlyLooks) bad.push({ 畫面: w, 頁: path, ...r });
+			}
+		}
+	} finally {
+		await send('Fetch.disable');
+		fakeApi = null;
+	}
+	return { ok: bad.length === 0, value: bad };
+});
+
+await check('帳號名字最長（30 個字）：手機首頁、帳號頁的表頭不換行擠高、不左右捲，名字按鈕用「…」截掉，語言選單不被擠掉；一般長度（4 個字）的名字不截（#438 B23）', async () => {
+	const bad = [];
+	const long = '新北市立三重高中啦啦隊教練陳大文新北市立三重高中啦啦隊教練陳';
+	await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/*' }] });
+	try {
+		for (const [w, h, name] of [[390, 844, long], [768, 1024, long], [390, 844, '小美教練']]) {
+			fakeApi = { '/api/me': { email: 'lin@example.com', name, isAdmin: false }, '/api/flows': { mine: [], shared: [] } };
+			await setViewport(w, h);
+			for (const [path, bar] of [['/', '.home-bar'], ['/account', 'header.top']]) {
+				await send('Page.navigate', { url: `http://127.0.0.1:${PORT}${path}` });
+				const shown = await waitFor(() => js(`return !!window.__svelte && !!document.querySelector(${JSON.stringify(bar)} + ' [aria-haspopup=menu]')`), 30).catch(() => false);
+				if (!shown) { bad.push({ 畫面: w, 頁: path, 沒出來: bar }); continue; }
+				await sleep(200);
+				const r = await js(`const bar = document.querySelector(${JSON.stringify(bar)});
+					const name = bar.querySelector('[aria-haspopup=menu]');
+					const language = bar.querySelector('select');
+					return { 表頭高: Math.round(bar.getBoundingClientRect().height), 名字按鈕高: Math.round(name.getBoundingClientRect().height),
+						名字截掉: name.scrollWidth > name.clientWidth || [...name.querySelectorAll('*')].some((e) => e.scrollWidth > e.clientWidth),
+						語言選單擠掉: !!language && language.scrollWidth > language.clientWidth + 1,
+						溢出: document.scrollingElement.scrollWidth > innerWidth };`);
+				if (r.表頭高 > 72 || r.名字按鈕高 > 48 || r.名字截掉 !== (name === long) || r.語言選單擠掉 || r.溢出) bad.push({ 畫面: w, 頁: path, 名字: name.length, ...r });
+			}
+		}
+	} finally {
+		await send('Fetch.disable');
+		fakeApi = null;
 	}
 	return { ok: bad.length === 0, value: bad };
 });
@@ -4314,6 +4379,54 @@ await check('1440×900 新流程加第一個音樂段、關掉段設定，真的
 	await press('Escape');
 	return { ok: b.點得到 && opened, value: { ...b, 打開流程設定: opened } };
 });
+
+// ---------- 音樂段設定：放入音樂、設定裡播放、波形放大（#419）：LAYOUT_ONLY='#419' 只跑這幾條 ----------
+
+for (const [w, h] of [[1440, 900], [1024, 768]]) {
+	await check(`${w}×${h} 段設定按「播放這一段」：按鈕換成「暫停」，它、標題、× 都不跳（#419 U12、U72）`, async () => {
+		await openMusicSegment(w, h);
+		const pauseShown = `[...document.querySelectorAll('.seg-dialog .play-pause > span')].some((e) => e.textContent.includes('暫停') && e.checkVisibility({ visibilityProperty: true }))`;
+		const r = await staysPut(
+			{ 播放暫停: '.seg-dialog .play-pause', 標題: '.seg-dialog h2', 關閉: '.seg-dialog .close' },
+			() => js(`document.querySelector('.seg-dialog .play-pause').click();`),
+			pauseShown
+		);
+		await js(`document.querySelector('.seg-dialog .play-pause').click();`);
+		await press('Escape');
+		return r;
+	});
+
+	await check(`${w}×${h} 段設定按「放大第一拍附近」：波形、敲擊測速、照音樂長度算不跳（#419 U13）`, async () => {
+		await openMusicSegment(w, h);
+		const r = await staysPut(
+			{ 波形: '.seg-dialog .wave', 敲擊測速: '.lay-tap', 照音樂長度算: '.lay-fit', 放大: '.seg-dialog .zoom' },
+			() => js(`document.querySelector('.seg-dialog .zoom').click();`),
+			`document.querySelector('.seg-dialog .zoom[aria-pressed=true]')`
+		);
+		await press('Escape');
+		return r;
+	});
+
+	await check(`${w}×${h} 新流程還沒有段：「♪ 放入音樂」夠大（至少 44px 高）、整顆看得到、點得到（#419 U07）`, async () => {
+		await setViewport(w, h);
+		await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` });
+		await waitFor(async () => {
+			await js(`const name = document.querySelector('.new-flow input[aria-label="流程名字"]');
+				if (!name) return;
+				name.value = '版面'; name.dispatchEvent(new Event('input', { bubbles: true }));
+				document.querySelector('.new-flow button[type=submit]').click();`);
+			await sleep(500);
+			return js(`return !!document.querySelector('.put-music')`);
+		});
+		const v = await js(`const b = document.querySelector('.put-music').getBoundingClientRect(), tl = document.querySelector('.timeline').getBoundingClientRect();
+			const x = b.left + b.width / 2, y = b.top + b.height / 2;
+			return { 按鈕: [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)], 時間軸: [Math.round(tl.top), Math.round(tl.bottom)],
+				夠大: b.height >= 44 && b.width >= 120,
+				看得到: b.top >= tl.top && b.bottom <= Math.min(tl.bottom, innerHeight) && b.right <= innerWidth,
+				點得到: document.querySelector('.put-music').contains(document.elementFromPoint(x, y)) };`);
+		return { ok: v.夠大 && v.看得到 && v.點得到, value: v };
+	});
+}
 
 // ---------- 小螢幕的字太小、對比不夠、截短的字（I 群，#233） ----------
 // Apple HIG 最小字級 11 pt；WCAG 2.2 的 1.4.3 一般字至少 4.5:1。
