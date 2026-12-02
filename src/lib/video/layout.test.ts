@@ -776,7 +776,7 @@ describe('Review Focus 3：25 人、每人有任務角色的全隊動作', () =>
 		// 流程開頭的站位 1 也在這一列
 		expect(b[0].text).toBe('站位 1・1-1');
 		expect(b[1].text).toBe('1-1 到 1-8・8 拍　技巧·金字塔');
-		expect(b[2].text.startsWith('全隊：第01位')).toBe(true);
+		expect(b[2].text.startsWith('全隊 25 人：第01位')).toBe(true);
 		expect(b.at(-1)!.text.endsWith('⋯')).toBe(true);
 		expect(b).toHaveLength(LINES);
 		for (const t of l.texts) expect(t.y).toBeLessThan(ROW_BOTTOM);

@@ -189,19 +189,32 @@ describe('八拍表的列：全隊', () => {
 		expect(first.actions[0].who).toBe('小A（上層）、小B（主底）');
 	});
 
-	it('全隊都在的動作寫「全隊」，有任務角色接著列出來；個人表只寫他的角色，不寫名字', () => {
+	it('全隊都在的動作寫「全隊 N 人」，只列任務角色跟全局角色不一樣的人；個人表只寫他的角色，不寫名字（U28）', () => {
+		// 小A 全局上層、小B 小C 全局底層
 		const everyone = [
 			{ memberId: 'm1', role: '上層' },
 			{ memberId: 'm2', role: '主底' },
 			{ memberId: 'm3', role: null }
 		];
 		const flow = flowOf(addAction(sample(), action({ category: 'dance', name: '開場', members: everyone })));
-		expect(eightCountRows(flow, null)[0].actions[0].who).toBe('全隊：小A（上層）、小B（主底）');
+		expect(eightCountRows(flow, null)[0].actions[0].who).toBe('全隊 3 人：小B（主底）');
 		expect(eightCountRows(flow, 'm2')[0].actions[0].who).toBe('主底');
 		expect(eightCountRows(flow, 'm3')[0].actions[0].who).toBe('');
 		const plain = everyone.map((m) => ({ ...m, role: null }));
 		const noRoles = flowOf(addAction(sample(), action({ category: 'dance', name: '開場', members: plain })));
-		expect(eightCountRows(noRoles, null)[0].actions[0].who).toBe('全隊');
+		expect(eightCountRows(noRoles, null)[0].actions[0].who).toBe('全隊 3 人');
+		// 技巧照全局角色填的底層、上層不列；上層的人當底層要列
+		const stunt = [
+			{ memberId: 'm1', role: '底層' },
+			{ memberId: 'm2', role: '底層' },
+			{ memberId: 'm3', role: '上層' }
+		];
+		const swapped = flowOf(addAction(sample(), action({ members: stunt })));
+		expect(eightCountRows(swapped, null)[0].actions[0].who).toBe('全隊 3 人：小A（底層）、小C（上層）');
+		// 全隊騰翻：每個人都是預設的「騰翻」，不列
+		const tumble = everyone.map((m) => ({ ...m, role: '騰翻' }));
+		const tumbling = flowOf(addAction(sample(), action({ category: 'tumbling', name: '後空', members: tumble })));
+		expect(eightCountRows(tumbling, null)[0].actions[0].who).toBe('全隊 3 人');
 	});
 
 	it('動作的時間跟拍點小窗一樣寫「八拍-拍」和幾拍，從半拍開始的結束拍也在 & 上', () => {
@@ -214,14 +227,14 @@ describe('八拍表的列：全隊', () => {
 		expect(rows[2].actions.map((a) => a.at)).toEqual(['3-1&・0.5 拍']);
 	});
 
-	it('口號段整段一列，寫秒數；口號段的動作寫段內秒數：從幾秒到幾秒和長度', () => {
+	it('口號段整段一列，寫秒數；口號段的動作寫「段內」秒數：從幾秒到幾秒和長度，跟開始那欄的流程秒數分得出來（U101）', () => {
 		const flow = flowOf(
 			addAction(sample(), action({ segmentId: 's2', category: 'other', name: '口號', start: 23, length: 20 }))
 		);
 		const chant = eightCountRows(flow, null).filter((r) => r.segmentLabel === '口號 1');
 		expect(chant).toHaveLength(1);
 		expect(chant[0]).toMatchObject({ eight: null, startSec: expect.closeTo(8, 6), durationSec: expect.closeTo(10, 6) });
-		expect(chant[0].actions.map((a) => a.at)).toEqual(['2.3 到 4.3 秒・2.0 秒']);
+		expect(chant[0].actions.map((a) => a.at)).toEqual(['段內 2.3 到 4.3 秒・2.0 秒']);
 	});
 });
 
@@ -302,7 +315,44 @@ describe('八拍表的列：走位', () => {
 			[]
 		]);
 		expect(eightCountRows(flow, 'm2').map((r) => r.walks)).toEqual([[], [], [], []]);
-		expect(eightCountRows(flow, null).map((r) => r.walks)).toEqual([[], [], [], []]);
+	});
+
+	it('全隊表：有人出發、走到一半或到達的八拍寫「有人走位到站位 N」，不跟空的八拍合起來；到達那列已經有那張站位就不再寫（B05）', () => {
+		let flow = flowOf(updateSegment(sample(), 's1', { eights: 8, lastBeats: 8 }));
+		// 第 5 個八拍開頭（12.8 秒）插站位 2，小A 換位置：預設 4-1 出發、5-1 到達
+		flow = flowOf(insertFormation(flow, 12.8));
+		flow = flowOf(setPositions(flow, flow.formations[1].id, { m1: [1, 2] }));
+		const rows = () => eightCountRows(flow, null).filter((r) => r.segmentLabel === '音樂 1');
+		expect(rows().map((r) => [r.eightText, r.walks])).toEqual([
+			['1', []],
+			['2–3', []],
+			['4', ['有人走位到站位 2']],
+			['5', []],
+			['6–8', []]
+		]);
+		// 小A 自己設 2-1 出發、3-5 到達：出發、到達的八拍都寫，第 4 個八拍沒人在走，照舊是空的
+		const b = flow.formations[1].id;
+		flow = flowOf(setWalks(flow, b, { m1: { depart: { segmentId: 's1', at: 16 }, arrive: { segmentId: 's1', at: 40 } } }));
+		expect(rows().map((r) => [r.eightText, r.walks])).toEqual([
+			['1', []],
+			['2', ['有人走位到站位 2']],
+			['3', ['有人走位到站位 2']],
+			['4', []],
+			['5', []],
+			['6–8', []]
+		]);
+		// 2-1 出發、4-5 到達：中間第 3 個八拍整個在走，也寫
+		flow = flowOf(setWalks(flow, b, { m1: { depart: { segmentId: 's1', at: 16 }, arrive: { segmentId: 's1', at: 56 } } }));
+		expect(rows().map((r) => r.eightText)).toEqual(['1', '2', '3', '4', '5', '6–8']);
+		expect(rows()[2].walks).toEqual(['有人走位到站位 2']);
+	});
+
+	it('全隊表：全隊都在同一個八拍出發寫「全隊出發 → 站位 N」', () => {
+		let flow = flowOf(updateSegment(sample(), 's1', { eights: 8, lastBeats: 8 }));
+		flow = flowOf(insertFormation(flow, 12.8));
+		flow = flowOf(setPositions(flow, flow.formations[1].id, { m1: [1, 2], m2: [2, 2], m3: [3, 2] }));
+		const fourth = eightCountRows(flow, null).find((r) => r.eight === 4)!;
+		expect(fourth.walks).toEqual(['全隊出發 → 站位 2']);
 	});
 
 	it('到達在別的段時，時間前面加段名；口號段寫秒', () => {

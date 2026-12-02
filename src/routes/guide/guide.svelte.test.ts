@@ -303,7 +303,7 @@ describe('第 5 批：說明跟現在的畫面一樣（#232）', () => {
 		expect(sheet).toContain('「4-1 到 4-8・8 拍」');
 		expect(sheet).toContain('「站位 2 開場・3-1（2-1 出發）」');
 		const step = trialStep(13);
-		expect(step).toContain('技巧·Lib：全隊：阿明（主底）、阿強（側底）、小美（上層）');
+		expect(step).toContain('技巧·Lib：全隊 3 人：阿明（主底）、阿強（側底）」');
 		expect(step).toContain('「站位 2・2-1（1-1 出發）」');
 		expect(step).toContain('↳ Lib 繼續');
 	});

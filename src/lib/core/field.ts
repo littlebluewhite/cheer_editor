@@ -140,6 +140,17 @@ export function fullView(field: FieldConfig, band = NUMBER_BAND): Rect {
 	return { x: outer.x - band, y: outer.y - band, width: outer.width + 2 * band, height: outer.height + band + 1 };
 }
 
+/**
+ * 八拍表小站位圖的畫面範圍（公尺）：有人的範圍 box（已經留邊）再往條號那一邊（直放在後面、橫放在左邊）多留 1.4 個字高。
+ * 條號用 fieldNumbers(…, band = Infinity) 貼著畫面邊上寫在多留的那一條裡，不跟圓點疊在一起（B29）。
+ */
+export function miniView(field: FieldConfig, box: Rect, stripFont: number): Rect {
+	const extra = 1.4 * stripFont;
+	return field.layout === 'vertical'
+		? { ...box, y: box.y - extra, height: box.height + extra }
+		: { ...box, x: box.x - extra, width: box.width + extra };
+}
+
 /** 場地上一個點（公尺）；跟 formation.ts 的 Position 一樣，那邊 import 這個檔，這裡不能反過來 import。 */
 type Point = [number, number];
 
@@ -147,7 +158,7 @@ type Point = [number, number];
  * 條號、格號寫在哪（公尺，字的基線起點）：貼著號碼條靠外的邊（離伸出外圍框的圓點最遠），
  * 放大後號碼條捲出 view 了就貼著畫面邊上。stripFont、cellFont 是字高（公尺）。
  * 直放：條號在後面、格號在左邊（正面起算）；橫放：條號在左邊、格號在後面（左起算）。
- * band 跟 fullView 給的一樣。
+ * band 跟 fullView 給的一樣；Infinity 是一律貼著畫面邊上（八拍表的小站位圖，見 miniView）。
  */
 export function fieldNumbers(
 	field: FieldConfig,
