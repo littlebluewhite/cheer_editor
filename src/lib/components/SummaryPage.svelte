@@ -15,6 +15,8 @@
 		percent,
 		periodRange,
 		phaseWhy,
+		RATE_FAIR,
+		RATE_GOOD,
 		rateBand,
 		rateTable,
 		recordableActions,
@@ -24,6 +26,7 @@
 		type RateCounts,
 		type Tally
 	} from '#lib/core';
+	import { tick } from 'svelte';
 	import { getEditorSession } from '#lib/editor-session.svelte.js';
 	import { whyText, joinText } from '#lib/reason-text.js';
 	import { m as t } from '#lib/paraglide/messages.js';
@@ -80,6 +83,15 @@
 	/** 篩選放在 session：切到記錄、編排再回來還是它。 */
 	const picks = $derived(session.view.summary);
 	const filter = $derived({ ...periodRange(date, picks.period), practice: picks.practice === 'all' ? undefined : picks.practice });
+	/** 印出來的標題列寫的日期和篩選；日期寫完整的，期間的「今天」不寫（印的那天不一定是今天）。 */
+	const printFilters = $derived(
+		t.summary_print_filters({
+			date,
+			period: picks.period === 'today' ? monthDay(date) : PERIODS.find((p) => p.key === picks.period)!.label,
+			practice: PRACTICES.find((p) => p.key === picks.practice)!.label,
+			rate: RATES.find((r) => r.key === picks.rate)!.label
+		})
+	);
 	const blocks = $derived(recordableActions(flow).map((action) => ({ action, table: rateTable(flow, action, filter) })));
 
 	/** 一格：大字的 %（沒有紀錄是 null）和次數。 */
@@ -112,6 +124,19 @@
 	});
 	const isOpen = (actionId: string, who: string, phaseId: string | null) =>
 		open?.actionId === actionId && open.who === who && open.phaseId === phaseId;
+	/**
+	 * 打開一格的明細。總表讓出明細的寬之後，點的那一格可能被擠到表格右邊看不到的地方、或在「合計」底下：
+	 * 表格往右捲到它整格露在「合計」左邊（U100）。
+	 */
+	async function openCell(cell: HTMLElement, pick: NonNullable<typeof open>) {
+		open = pick;
+		await tick();
+		const total = cell.closest('tr')!.querySelector('td.total')!;
+		const hidden = cell.getBoundingClientRect().right - total.getBoundingClientRect().left;
+		if (hidden > 0) cell.closest('.scroll')!.scrollLeft += hidden;
+	}
+	/** 明細的記號一個字一個顏色，跟記錄頁的按鈕一樣（U111）；「·」「—」照一般的字。 */
+	const MARK_CLASS: Record<string, string> = { '✓': 'ok', '△': 'minor', '✗': 'fail' };
 </script>
 
 {#snippet number(c: { pct: number | null; count: number })}
@@ -126,16 +151,21 @@
 			class="cell"
 			aria-label="{label} {cellText(c)}"
 			aria-pressed={isOpen(actionId, who, phaseId)}
-			onclick={() => (open = { actionId, who, phaseId })}>{@render number(c)}</button
+			onclick={(e) => openCell(e.currentTarget, { actionId, who, phaseId })}>{@render number(c)}</button
 		>
 	</td>
 {/snippet}
 
-<div class="summary">
+<div class="summary" class:beside={!!detail}>
 	{#if recording}
 		<RunThroughSheet {date} {join} onclose={closeSheet} />
 	{:else}
 		<RunThroughBar {date} onrecord={(run) => ((join = run ?? null), (recording = true), (open = null))} />
+		<!-- 只有印出來才有（U20）：紙上看得出是哪支流程、哪天、篩了什麼 -->
+		<header class="print-head">
+			<h2>{t.summary_print_title({ routine: flow.name })}</h2>
+			<p>{printFilters}</p>
+		</header>
 		<div class="filters">
 			<div class="seg" role="group" aria-label={t.summary_period()}>
 				<span>{t.summary_period()}</span>
@@ -158,9 +188,9 @@
 			<button type="button" onclick={printPage}><Icon name="print" />{t.print_print()}</button>
 		</div>
 		<ul class="legend" aria-label={t.summary_legend()}>
-			<li><span class="good"></span>{t.summary_legend_good()}</li>
-			<li><span class="fair"></span>75–89%</li>
-			<li><span class="poor"></span>{t.summary_legend_poor()}</li>
+			<li><span class="good"></span>{t.summary_legend_good({ pct: RATE_GOOD })}</li>
+			<li><span class="fair"></span>{t.summary_legend_fair({ from: RATE_FAIR, to: RATE_GOOD - 1 })}</li>
+			<li><span class="poor"></span>{t.summary_legend_poor({ pct: RATE_FAIR })}</li>
 			<li>{t.summary_legend_none()}</li>
 		</ul>
 
@@ -225,7 +255,7 @@
 					<ol class="marks">
 						{#each day.marks as m, i (i)}
 							<li class:run={m.runThrough} title={m.mark.includes(NOT_YET_MARK) ? whyText(NOT_YET_TITLE) : undefined}>
-								{m.mark}{#if m.runThrough}<small>{t.practice_full_out()}</small>{/if}{#if session.practice.recordedBy[m.id]}<small class="by"
+								{#each [...m.mark] as c, j (j)}<span class={MARK_CLASS[c]}>{c}</span>{/each}{#if m.runThrough}<small>{t.practice_full_out()}</small>{/if}{#if session.practice.recordedBy[m.id]}<small class="by"
 										>{session.practice.recordedBy[m.id]}</small
 									>{/if}
 							</li>
@@ -377,8 +407,25 @@
 		background: #fde0dd;
 		color: #8a1c13;
 	}
+	/* 瀏覽器預設不印底色：格子和圖例的紅黃綠要印出來（U97） */
+	.good,
+	.fair,
+	.poor {
+		print-color-adjust: exact;
+		-webkit-print-color-adjust: exact;
+	}
 	td.total {
 		border-left: 2px solid var(--ink-3);
+	}
+	/* 「合計」那一欄往左捲也留在右邊（U98、U100）：手機上不用往右滑幾個畫面、明細打開時也看得到合計。 */
+	tr > :last-child {
+		position: sticky;
+		right: 0;
+		z-index: 1;
+		box-shadow: -2px 0 0 var(--ink-3);
+	}
+	td.total:not(.good, .fair, .poor) {
+		background: var(--surface);
 	}
 	tr.whole > * {
 		border-top: 2px solid var(--ink-3);
@@ -400,6 +447,24 @@
 		border-left: 1px solid var(--line);
 		box-shadow: var(--shadow-pop);
 		animation: slide-in 0.18s ease-out;
+	}
+	/* 明細打開時，總表讓出明細的寬，表格縮在左邊並排，不被明細蓋住（U100）。手機上明細幾乎整個畫面寬，照樣蓋著。 */
+	@media screen and (min-width: 761px) {
+		.summary.beside {
+			margin-right: 340px;
+		}
+	}
+	/* 手機（U98）：組員名單換行、次數放到 % 下面，一組一欄窄窄的，一個畫面看得到幾組和合計 */
+	@media screen and (max-width: 760px) {
+		thead th {
+			white-space: normal;
+		}
+		td small {
+			display: block;
+		}
+		.cell {
+			flex-direction: column;
+		}
 	}
 	@keyframes slide-in {
 		from {
@@ -458,17 +523,43 @@
 		font-size: 10px;
 		color: var(--muted);
 	}
-	/* 印出來：只印表格，欄位跟著紙寬縮（人多時字可以拆行），不印篩選、按鈕和明細 */
+	.marks .ok {
+		color: var(--ok);
+	}
+	.marks .minor {
+		color: var(--minor);
+	}
+	.marks .fail {
+		color: var(--fail);
+	}
+	/* 印出來才有的標題列（U20）：流程名字、日期、篩選 */
+	.print-head {
+		display: none;
+	}
+	.print-head h2 {
+		margin: 0;
+		font-size: 16px;
+	}
+	.print-head p {
+		margin: 2px 0 0;
+		font-size: 12px;
+	}
+	/* 印出來：只印標題列和表格，欄位跟著紙寬縮（人多時字可以拆行），不印篩選、按鈕和明細 */
 	@media print {
 		.filters,
 		.detail {
 			display: none;
 		}
+		.print-head {
+			display: block;
+		}
 		.scroll {
 			overflow: visible;
 		}
-		tr > th:first-child {
+		tr > th:first-child,
+		tr > :last-child {
 			position: static;
+			box-shadow: none;
 		}
 		table {
 			width: 100%;
@@ -493,6 +584,11 @@
 		}
 		td small {
 			font-size: 8px;
+		}
+		/* 字可以拆行的只有名字：「61%」「28 次」各自不拆（U96），兩個中間可以換行 */
+		td strong,
+		td small {
+			white-space: nowrap;
 		}
 	}
 </style>

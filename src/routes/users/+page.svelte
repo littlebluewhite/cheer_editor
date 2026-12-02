@@ -5,7 +5,11 @@
 	// 對話框輸入接手的人的 email，全部交給同一個人；管理員只看到支數，看不到流程名字。
 	// 已停用的人（不是自己）多［刪除］（#369）：跳確認框寫清楚會刪掉什麼，刪了不能恢復。
 	// 他自己要求刪除帳號的（#370）寫「要求刪除・日期」，不給移交；按［恢復］就取消要求。
-	import { onMount } from 'svelte';
+	// #439：做完事的綠字浮在視窗下面（U31）；寄重設密碼信按過那一列停用 30 秒（U159，伺服器的次數限制照舊）；
+	// 名單可以搜尋、篩選，新加的人標「新加的」（U155）；移交可以從名單挑人（U154）；刪除有流程的人先提醒移交（U158）；
+	// 改 email 填一樣的什麼都不做、還沒設密碼的人改了寄新的邀請（B16、U32，伺服器回的 EmailChanged 說是哪一種）。
+	import { onMount, tick } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 	import AccountCard from '#lib/components/AccountCard.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import Modal from '#lib/components/Modal.svelte';
@@ -14,11 +18,12 @@
 		httpServer,
 		type AdminProblem,
 		type AdminResult,
+		type EmailChanged,
 		type ServerAdapter,
 		type UserRow,
 		type UserStatus
 	} from '#lib/server-api.js';
-	import { revealAlert } from '#lib/components/reveal.js';
+	import { reveal, revealAlert } from '#lib/components/reveal.js';
 	import { invalid } from '#lib/components/field-error.js';
 	import { MAX_NAME_CHARS, nameLength } from '#lib/account-name.js';
 	import { localDate } from '#lib/local-date.js';
@@ -30,10 +35,12 @@
 	}
 	let { server = httpServer() }: Props = $props();
 
+	/** 寄重設密碼信按過後，那一列的按鈕停用多久（U159）。 */
+	const RESET_COOLDOWN_MS = 30_000;
 
 	/** 名單：還在問是 undefined，不是管理員是 null。 */
 	let users = $state.raw<UserRow[] | null | undefined>(undefined);
-	/** 表上面綠色那一行（做好了）、紅色那一行（沒做成）。 */
+	/** 視窗下面浮著的綠字（做好了）、表上面紅色那一行（沒做成）。 */
 	let done = $state('');
 	let failed = $state('');
 	let busy = $state(false);
@@ -52,7 +59,28 @@
 	const nameTooLong = $derived(nameLength(name) > MAX_NAME_CHARS);
 	const uid = $props.id();
 
+	/** 搜尋（名字、email，不分大小寫）、只看哪種狀態（U155）。 */
+	let query = $state('');
+	let only = $state<'all' | 'active' | 'waiting' | 'disabled'>('all');
+	const shown = $derived.by(() => {
+		const q = query.trim().toLowerCase();
+		return (users ?? []).filter(
+			(u) =>
+				(!q || u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q)) &&
+				(only === 'all' || group(u.status) === only)
+		);
+	});
+	/** 這次加的人（標「新加的」，U155）、剛寄過重設密碼信的人（U159）。 */
+	const added = new SvelteSet<number>();
+	const resetSent = new SvelteSet<number>();
+
 	onMount(load);
+
+	function group(s: UserStatus): 'active' | 'waiting' | 'disabled' {
+		return s.kind === 'active' ? 'active' : s.kind === 'disabled' ? 'disabled' : 'waiting';
+	}
+
+	const sameEmail = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 	async function load() {
 		try {
@@ -111,12 +139,27 @@
 		}
 	}
 
-	/** 寄信、重寄、恢復：按了直接做。 */
-	async function now(call: () => Promise<AdminResult>, message: string) {
+	/** 寄信、重寄、恢復：按了直接做。回做好了沒。 */
+	async function now(call: () => Promise<AdminResult>, message: string): Promise<boolean> {
 		done = failed = '';
 		const problem = await run(call);
 		if (problem) failed = problem;
 		else done = message;
+		return !problem;
+	}
+
+	/** 寄重設密碼信：寄好了那一列的按鈕停用一下（U159）。 */
+	async function sendReset(u: UserRow) {
+		if (!(await now(() => server.sendReset(u.id), m.users_reset_sent({ email: u.email })))) return;
+		resetSent.add(u.id);
+		setTimeout(() => resetSent.delete(u.id), RESET_COOLDOWN_MS);
+	}
+
+	/** 刪除的確認框按「移交」：換成移交的對話框，焦點放在接手的人。 */
+	async function handOverFirst(user: UserRow, flows: number) {
+		open({ kind: 'handOver', user, flows });
+		await tick();
+		document.querySelector<HTMLElement>('.admin-dialog [data-autofocus]')?.focus();
 	}
 
 	function open(d: Dialog) {
@@ -136,17 +179,36 @@
 			const [to, who] = [email.trim(), name.trim()];
 			problem = await run(() => server.addUser(to, who));
 			message = m.users_invite_sent({ email: to });
+			const fresh = users?.find((u) => sameEmail(u.email, to));
+			if (!problem && fresh) {
+				added.add(fresh.id);
+				query = '';
+				only = 'all';
+			}
 		} else if (d.kind === 'email') {
 			const to = email.trim();
-			problem = await run(() => server.changeEmail(d.user.id, to), { emailTaken: m.users_email_taken() });
-			message = m.users_email_changed({ name: d.user.name, email: to });
+			let changed: EmailChanged = { same: false, inviteSent: false };
+			problem = await run(
+				async () => {
+					const r = await server.changeEmail(d.user.id, to);
+					if ('kind' in r) return r;
+					changed = r;
+					return 'ok';
+				},
+				{ emailTaken: m.users_email_taken() }
+			);
+			message = changed.same
+				? m.users_email_same({ name: d.user.name, email: d.user.email })
+				: (changed.inviteSent ? m.users_email_changed_invite : m.users_email_changed)({ name: d.user.name, email: to });
 		} else if (d.kind === 'handOver') {
 			const to = email.trim();
 			problem = await run(async () => {
 				const r = await server.adminHandOver(d.user.id, to);
 				return 'flows' in r ? 'ok' : r;
 			});
-			message = (d.flows === 1 ? m.users_handed_over_one : m.users_handed_over)({ name: d.user.name, n: d.flows, email: to });
+			// 綠字寫接手的人帳號上的 email（不照抄打的大小寫，U154）
+			const account = users?.find((u) => sameEmail(u.email, to))?.email ?? to;
+			message = (d.flows === 1 ? m.users_handed_over_one : m.users_handed_over)({ name: d.user.name, n: d.flows, email: account });
 		} else if (d.kind === 'delete') {
 			problem = await run(() => server.deleteUser(d.user.id));
 			message = m.users_deleted_done({ name: d.user.name });
@@ -175,54 +237,76 @@
 			<h1>{m.users_title()}</h1>
 			{#if users}<button type="button" class="btn primary" onclick={() => open({ kind: 'add' })}>{m.users_add_button()}</button>{/if}
 		</header>
-		{#if done}<p class="ok" role="status">{done}</p>{/if}
 		{#if failed}<p class="error" {@attach revealAlert()}>{failed}</p>{/if}
 		{#if users}
-			<div class="scroll">
+			<div class="filters">
+				<input type="search" aria-label={m.users_search()} placeholder={m.users_search()} bind:value={query} />
+				<span class="only">
+					<label for="{uid}-only">{m.users_filter()}</label>
+					<select id="{uid}-only" bind:value={only}>
+						<option value="all">{m.users_filter_all()}</option>
+						<option value="active">{m.users_status_active()}</option>
+						<option value="waiting">{m.users_filter_waiting()}</option>
+						<option value="disabled">{m.users_status_disabled()}</option>
+					</select>
+				</span>
+			</div>
+			<div class="scroll" class:room={done}>
 				<table>
 					<thead>
 						<tr><th>{m.account_name()}</th><th>Email</th><th>{m.users_status()}</th><th><span class="sr-only">{m.users_buttons()}</span></th></tr>
 					</thead>
 					<tbody>
-						{#each users as u (u.id)}
-							<tr>
-								<td>{u.name}</td>
+						{#each shown as u (u.id)}
+							<tr class:added={added.has(u.id)} {@attach added.has(u.id) && reveal()}>
+								<td class="name"><span>{u.name}</span>{#if added.has(u.id)}<span class="new">{m.users_new_badge()}</span>{/if}</td>
 								<td class="email">{u.email}</td>
 								<td class:off={u.status.kind !== 'active'}>{statusText(u.status)}</td>
-								<td class="actions">
-									{#if u.status.kind === 'active'}
-										<button type="button" disabled={busy} onclick={() => now(() => server.sendReset(u.id), m.users_reset_sent({ email: u.email }))}
-											>{m.users_send_reset()}</button
-										>
-									{:else if u.status.kind === 'disabled'}
-										{@const flows = u.status.flows}
-										<button type="button" disabled={busy} onclick={() => now(() => server.enableUser(u.id), m.users_enabled({ name: u.name }))}
-											>{m.users_enable()}</button
-										>
-										{#if flows && !u.status.deleteRequested}
-											<button type="button" onclick={() => open({ kind: 'handOver', user: u, flows })}>{(flows === 1 ? m.users_hand_over_button_one : m.users_hand_over_button)({ n: flows })}</button>
+								<td class="actions"
+									><div class="row-buttons">
+										{#if u.status.kind === 'active'}
+											<button type="button" disabled={busy || resetSent.has(u.id)} onclick={() => sendReset(u)}
+												>{resetSent.has(u.id) ? m.users_reset_sent_button() : m.users_send_reset()}</button
+											>
+										{:else if u.status.kind === 'disabled'}
+											{@const flows = u.status.flows}
+											<button type="button" disabled={busy} onclick={() => now(() => server.enableUser(u.id), m.users_enabled({ name: u.name }))}
+												>{m.users_enable()}</button
+											>
+											{#if flows && !u.status.deleteRequested}
+												<button type="button" onclick={() => open({ kind: 'handOver', user: u, flows })}
+													>{(flows === 1 ? m.users_hand_over_button_one : m.users_hand_over_button)({ n: flows })}</button
+												>
+											{/if}
+										{:else}
+											<button
+												type="button"
+												disabled={busy}
+												onclick={() => now(() => server.resendInvite(u.id), m.users_invite_resent({ email: u.email }))}>{m.users_resend_invite()}</button
+											>
 										{/if}
-									{:else}
-										<button
-											type="button"
-											disabled={busy}
-											onclick={() => now(() => server.resendInvite(u.id), m.users_invite_resent({ email: u.email }))}>{m.users_resend_invite()}</button
-										>
-									{/if}
-									<button type="button" onclick={() => open({ kind: 'email', user: u })}>{m.users_change_email()}</button>
-									{#if u.status.kind === 'disabled' && !u.me}
-										{@const flows = u.status.flows}
-										<button type="button" class="danger" onclick={() => open({ kind: 'delete', user: u, flows })}>{m.users_delete()}</button>
-									{:else if !u.me}
-										<button type="button" class="danger" onclick={() => open({ kind: 'disable', user: u })}>{m.users_disable()}</button>
-									{/if}
-								</td>
+										<button type="button" onclick={() => open({ kind: 'email', user: u })}>{m.users_change_email()}</button>
+										{#if u.status.kind === 'disabled' && !u.me}
+											{@const flows = u.status.flows}
+											<button type="button" class="danger" onclick={() => open({ kind: 'delete', user: u, flows })}>{m.users_delete()}</button>
+										{:else if !u.me}
+											<button type="button" class="danger" onclick={() => open({ kind: 'disable', user: u })}>{m.users_disable()}</button>
+										{/if}
+									</div></td
+								>
 							</tr>
 						{/each}
 					</tbody>
 				</table>
+				{#if !shown.length}<p class="none">{m.users_none_match()}</p>{/if}
 			</div>
 		{/if}
+	{/if}
+	{#if done}
+		<div class="toast">
+			<p role="status">{done}</p>
+			<button type="button" class="ghost icon" aria-label={m.session_close_notice()} onclick={() => (done = '')}><Icon name="close" size={14} /></button>
+		</div>
 	{/if}
 </AccountCard>
 
@@ -255,17 +339,24 @@
 				{:else if d.kind === 'email'}
 					<p>{m.users_current_email({ email: d.user.email })}</p>
 					<label class="field"><span>{m.users_new_email()}</span><input type="email" required data-autofocus bind:value={email} /></label>
-					<p class="hint">{m.users_change_email_hint()}</p>
+					<p class="hint">{group(d.user.status) === 'waiting' ? m.users_change_email_invite_hint() : m.users_change_email_hint()}</p>
 				{:else if d.kind === 'handOver'}
 					<label class="field"
 						><span>{(d.flows === 1 ? m.users_hand_over_to_one : m.users_hand_over_to)({ name: d.user.name, n: d.flows })}</span><input
 							type="email"
 							required
 							placeholder={m.users_hand_over_placeholder()}
+							list="{uid}-people"
 							data-autofocus
 							bind:value={email}
 						/></label
 					>
+					<!-- 從名單挑接手的人（U154）：不含他自己和被停用的人 -->
+					<datalist id="{uid}-people">
+						{#each (users ?? []).filter((u) => u.id !== d.user.id && u.status.kind !== 'disabled') as u (u.id)}
+							<option value={u.email}>{u.name}</option>
+						{/each}
+					</datalist>
 					<p class="hint">{m.users_hand_over_hint({ name: d.user.name })}</p>
 				{:else if d.kind === 'delete'}
 					<ul>
@@ -274,6 +365,14 @@
 						<li>{m.users_delete_keeps()}</li>
 						<li>{m.users_delete_mail()}</li>
 					</ul>
+					{#if d.flows && d.user.status.kind === 'disabled' && !d.user.status.deleteRequested}
+						<p class="hint hand-over-first">
+							{m.users_delete_hand_over_first()}
+							<button type="button" onclick={() => handOverFirst(d.user, d.flows)}
+								>{(d.flows === 1 ? m.users_hand_over_button_one : m.users_hand_over_button)({ n: d.flows })}</button
+							>
+						</p>
+					{/if}
 				{:else}
 					<ul>
 						<li>{m.users_disable_signs_out()}</li>
@@ -309,12 +408,71 @@
 		gap: 12px;
 		margin-bottom: 12px;
 	}
-	.ok,
 	.error {
 		margin-bottom: 12px;
 	}
+	.filters {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
+		margin-bottom: 8px;
+		font-size: 13px;
+	}
+	.filters input {
+		flex: 1 1 14em;
+		min-width: 0;
+	}
+	.only {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+	}
 	.scroll {
 		overflow-x: auto;
+	}
+	/* 綠字浮在下面時，表的最後幾列捲得到它上面 */
+	.scroll.room {
+		padding-bottom: 64px;
+	}
+	.none {
+		padding: 12px 8px;
+		color: var(--muted);
+	}
+	.new {
+		margin-left: 6px;
+		padding: 1px 6px;
+		border-radius: 999px;
+		background: var(--mat-deep);
+		color: #fff;
+		font-size: 11px;
+		font-weight: 600;
+		white-space: nowrap;
+	}
+	tr.added {
+		background: var(--mat-soft);
+	}
+	/* 做完事的綠字（U31）：浮在視窗下面中間，捲到哪都看得到，出現、收掉都不推動版面 */
+	.toast {
+		position: fixed;
+		bottom: max(16px, env(safe-area-inset-bottom));
+		left: 50%;
+		transform: translateX(-50%);
+		z-index: 20;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		max-width: min(560px, calc(100% - 32px));
+		padding: 6px 6px 6px 14px;
+		border-radius: 10px;
+		background: var(--ink);
+		color: #fff;
+		font-size: 14px;
+		box-shadow: var(--shadow-pop);
+	}
+	.toast button {
+		flex-shrink: 0;
+		color: #b8c3da;
 	}
 	table {
 		width: 100%;
@@ -339,11 +497,43 @@
 	.off {
 		color: var(--muted);
 	}
-	.actions {
+	/* 按鈕包一層再排：td 自己 display: flex 會跟同一列別格的底線對不齊（U156） */
+	.row-buttons {
 		display: flex;
 		flex-wrap: wrap;
 		gap: 6px;
 		justify-content: flex-end;
+	}
+	/* 手機：一列一張卡片，名字、email 不被擠成一字一行（U156） */
+	@media (max-width: 640px) {
+		thead {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+		}
+		table,
+		tbody,
+		tr,
+		td {
+			display: block;
+		}
+		tr {
+			padding: 10px 0;
+			border-bottom: 1px solid var(--line-soft);
+		}
+		td {
+			padding: 2px 0;
+			border-bottom: 0;
+		}
+		.name {
+			font-weight: 600;
+		}
+		.row-buttons {
+			justify-content: flex-start;
+			padding-top: 6px;
+		}
 	}
 	.sr-only {
 		position: absolute;
@@ -370,6 +560,12 @@
 		font-weight: 400;
 		font-size: 15px;
 		padding: 8px 10px;
+	}
+	.hand-over-first {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
 	}
 	ul {
 		margin: 0;

@@ -1,6 +1,6 @@
 // 總表：放一個帶好紀錄的 session 進去，點按鈕、格子，讀畫面和 session 的流程。
 // 篩選、顏色、明細的基本行為在整頁測試（routes/practice.svelte.test.ts 的「練習：總表」）。
-import { fireEvent, render, screen, within } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { printPage } from '#lib/print.js';
 import { localStorageKey } from '#lib/paraglide/runtime.js';
@@ -79,18 +79,42 @@ describe('總表', () => {
 		expect(printPage).toHaveBeenCalledTimes(2);
 	});
 
-	it('顏色有圖例；「最近 7 天」寫出是哪幾天', () => {
+	it('顏色有圖例，跟格子同一個門檻：剛好 75% 是黃色，紅色寫「不到 75%」（B31）；「最近 7 天」寫出是哪幾天', () => {
 		setup();
 		const legend = within(screen.getByRole('list', { name: '顏色' }));
 		expect(legend.getAllByRole('listitem').map((li) => li.textContent?.trim())).toEqual([
 			'90% 以上',
 			'75–89%',
-			'75% 以下',
+			'不到 75%',
 			'— 沒有紀錄'
 		]);
+		// 騰翻小美再記兩次 ✓：4 次成功 3 次，剛好 75%。圖例上跟這格同色的那一項，寫的範圍要包含 75%
+		const flow = sampleFlow();
+		const tumbling = flow.actions[1].successRate!;
+		for (const [i, mark] of (['✓', '✓'] as const).entries())
+			tumbling.records.push({ id: `t${i}`, date: DATE, who: 'm1', practice: 'drill', whole: true, marks: { [tumbling.phases[0].id]: mark } });
+		cleanup();
+		setup(flow);
+		const [, cell] = within(screen.getByRole('region', { name: '騰翻' })).getAllByRole('row')[1].children;
+		expect(cell.textContent?.replace(/\s+/g, ' ').trim()).toBe('75% 4 次');
+		const range = within(screen.getByRole('list', { name: '顏色' }))
+			.getAllByRole('listitem')
+			.find((li) => li.querySelector(`.${cell.className.split(' ')[0]}`));
+		expect(range?.textContent?.trim()).toBe('75–89%');
 		expect(within(screen.getByRole('group', { name: '期間' })).getByRole('button', { name: /^最近 7 天/ }).textContent).toBe(
 			'最近 7 天（10/29–11/4）'
 		);
+	});
+
+	it('印出來有標題列：流程名字，日期和篩選（期間、練法、大字看），跟著篩選變（U20）', async () => {
+		setup();
+		expect(screen.getByRole('heading', { name: '測試　總表' })).toBeTruthy();
+		// 畫面上的全形空白，比對時當成一般空白
+		expect(screen.getByText('日期 2026-11-04 期間：11/4 練法：全部 大字看：成功率')).toBeTruthy();
+		await fireEvent.click(screen.getByRole('button', { name: /^最近 7 天/ }));
+		await fireEvent.click(screen.getByRole('button', { name: '只看全上' }));
+		await fireEvent.click(screen.getByRole('button', { name: '完成率' }));
+		expect(screen.getByText('日期 2026-11-04 期間：最近 7 天（10/29–11/4） 練法：只看全上 大字看：完成率')).toBeTruthy();
 	});
 
 	it('只有一個環節的動作：不重複顯示「整次」那一列', () => {

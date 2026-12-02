@@ -3242,6 +3242,76 @@ await check('帳號名字最長（30 個字）：手機首頁、帳號頁的表�
 	return { ok: bad.length === 0, value: bad };
 });
 
+// ---------- 管理使用者（#439） ----------
+
+/** 管理使用者頁的假名單：n 個可以登入的人（第 1 個是自己），名字、email 一般長度；加上幾個長的。 */
+const adminUsers = (n) => [
+	...Array.from({ length: n }, (_, i) => ({ id: i + 1, name: `教練${i + 1}`, email: `coach${i + 1}@example.com`, status: { kind: 'active' }, me: i === 0 })),
+	{ id: n + 1, name: '新北市立三重高中啦啦隊教練', email: 'chen.xiaomei.long.address@example.com', status: { kind: 'inviteExpired' }, me: false },
+	{ id: n + 2, name: '黃教練', email: 'huang@example.com', status: { kind: 'disabled', flows: 3 }, me: false }
+];
+
+/** 打開 /users（fakeApi 要先設好），等表出來。 */
+async function openUsers() {
+	await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/users` });
+	await waitFor(() => js(`return !!window.__svelte && !!document.querySelector('table tbody tr')`), 30);
+	await sleep(200);
+}
+
+await check('管理使用者：名單 40 多人，對最下面的人按「寄重設密碼信」，做好了的綠字在畫面裡；最後一列的按鈕捲得到、不被綠字蓋住（#439 U31）', async () => {
+	const bad = [];
+	const users = adminUsers(42);
+	fakeApi = { '/api/me': { email: 'coach1@example.com', name: '教練1', isAdmin: true }, '/api/admin/users': users, '/api/admin/users/42/send-reset': {} };
+	await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/*' }] });
+	try {
+		for (const [w, h] of [[1440, 900], [390, 844]]) {
+			await setViewport(w, h);
+			await openUsers();
+			const button = await js(`const b = [...document.querySelectorAll('tbody tr')][41].querySelector('button');
+				b.scrollIntoView({ block: 'center' }); await new Promise((r) => setTimeout(r, 100));
+				const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, 字: b.textContent.trim() }`);
+			await click(button.x, button.y);
+			await sleep(300);
+			const r = await js(`const s = document.querySelector('[role=status]');
+				const r = s?.getBoundingClientRect();
+				return { 綠字: s?.textContent ?? null, 在畫面裡: !!r && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth };`);
+			const reach = await allReachable('tbody tr:last-child button');
+			if (!r.綠字 || !r.在畫面裡 || reach.點不到.length || reach.溢出.length) bad.push({ 畫面: `${w}×${h}`, 按了: button.字, ...r, ...reach });
+		}
+	} finally {
+		await send('Fetch.disable');
+		fakeApi = null;
+	}
+	return { ok: bad.length === 0, value: bad };
+});
+
+await check('管理使用者：手機上名字、email 不被擠成一字一行（一列一張卡片）；電腦上同一列每格的底線對齊（#439 U156）', async () => {
+	const bad = [];
+	fakeApi = { '/api/me': { email: 'coach1@example.com', name: '教練1', isAdmin: true }, '/api/admin/users': adminUsers(3) };
+	await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/*' }] });
+	try {
+		for (const [w, h] of [[390, 844], [1440, 900]]) {
+			await setViewport(w, h);
+			await openUsers();
+			const rows = await js(`const lines = (el) => { const r = document.createRange(); r.selectNodeContents(el);
+					return new Set([...r.getClientRects()].filter((c) => c.width).map((c) => Math.round(c.top))).size; };
+				return [...document.querySelectorAll('tbody tr')].map((tr) => {
+					const cells = [...tr.children].map((td) => td.getBoundingClientRect());
+					return { 名字: tr.children[0].textContent.trim(), 名字寬: Math.round(cells[0].width), 名字行數: lines(tr.children[0].firstElementChild ?? tr.children[0]),
+						email行數: lines(tr.children[1]), 底: cells.map((c) => Math.round(c.bottom)) };
+				});`);
+			for (const r of rows) {
+				const ok = w < 600 ? r.名字寬 >= 300 && r.名字行數 <= 2 && r.email行數 <= 2 : new Set(r.底).size === 1;
+				if (!ok) bad.push({ 畫面: `${w}×${h}`, ...r });
+			}
+		}
+	} finally {
+		await send('Fetch.disable');
+		fakeApi = null;
+	}
+	return { ok: bad.length === 0, value: bad };
+});
+
 /**
  * 用 role 打開雲端流程 c1（libSample：有能記的動作）。房間的 WebSocket 換成假的：連上就說 ready，
  * 送出去的記在 window.__sent，window.__ws.onmessage 能塞伺服器說的話。回收拾的函式。
@@ -5086,6 +5156,229 @@ await check('隊員名單：滿 40 人時加隊員的名字框和選單是灰底
 	return { ok: gray(r.名字框) && gray(r.選單), value: r };
 });
 
+// ---------- 列印和總表（#422）：LAYOUT_ONLY='#422' 只跑這幾條 ----------
+
+/**
+ * 開練習用的流程（libSample）再加：
+ * 「四組」技巧：16 個名字很長的人分 4 組（組員名單很寬），三個環節，今天每組分段練 28 次（✓、△、✗ 都有，合計 112 次）；
+ * actions 個「一個人」跳躍（只有一個環節，每個一塊），記全上的表很長。
+ * 打開後切到練習的 page 頁（'記錄' 或 '總表'）。
+ */
+async function openFourSquads(page, actions = 0) {
+	await openPracticeFlow(`const { localDate } = await import('/src/lib/local-date.ts');
+		const of = (r) => { if (r.kind !== 'ok') throw new Error(JSON.stringify(r)); return r.flow; };
+		flow = of(core.updateSegment(flow, 's1', { eights: 4 + 2 * ${actions}, lastBeats: 8 }));
+		const names = [...'甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳'].map((c) => '長名字隊員' + c);
+		flow = of(core.addMembers(flow, names.map((name, i) => ({ name, gender: 'F', globalRole: i % 4 ? 'base' : 'top' }))));
+		const ids = flow.members.slice(4).map((m) => m.id);
+		flow = of(core.addAction(flow, { segmentId: 's1', category: 'stunt', name: '四組', start: 16, length: 16, note: '',
+			members: ids.map((memberId, i) => ({ memberId, role: i % 4 ? '主底' : '上層' })) }));
+		const x = flow.actions.at(-1).id;
+		for (const [kind, at, len] of [['load', 0, 4], ['hold', 4, 8], ['dismount', 12, 4]]) flow = of(core.addPhase(flow, x, { kind, name: '', beats: { at, len } }));
+		for (const [i, id] of ids.entries()) flow = of(core.setSquad(flow, x, [id], 1 + Math.floor(i / 4)));
+		const action = flow.actions.find((a) => a.id === x);
+		const [p1, p2, p3] = action.successRate.phases.map((p) => p.id);
+		for (const who of core.squadsOf(action))
+			for (let k = 0; k < 28; k++)
+				flow = of(core.recordAttempt(flow, x, { date: localDate(), who, practice: 'drill', whole: true,
+					marks: { [p1]: '✓', [p2]: k % 7 === 0 ? '△' : '✓', [p3]: k % 3 === 0 ? '✗' : '✓' } }));
+		for (let i = 0; i < ${actions}; i++) {
+			flow = of(core.addAction(flow, { segmentId: 's1', category: 'jump', name: '跳' + (i + 1), start: 32 + 16 * i, length: 16, note: '',
+				members: [{ memberId: 'm1', role: null }] }));
+			flow = of(core.addPhase(flow, flow.actions.at(-1).id, { kind: 'jump', name: '整個跳', beats: { at: 0, len: 16 } }));
+		}`);
+	await js(`[...document.querySelectorAll('.topbar .view button')].find((b) => b.textContent.trim() === '練習').click()`);
+	await sleep(200);
+	await js(`[...document.querySelectorAll('.practice .pages button')].find((b) => b.textContent.trim() === ${JSON.stringify(page)}).click()`);
+	await sleep(300);
+}
+/** 總表「四組」那一塊（表頭：環節、4 組、合計）。 */
+const FOUR = `[...document.querySelectorAll('.summary .block')].find((b) => b.querySelectorAll('thead th').length === 6)`;
+/** 一個元素整個在畫面上看得到、沒被蓋住（中心點點得到它）。 */
+const REACHABLE = `const reachable = (el) => { if (!el) return false; const r = el.getBoundingClientRect();
+		const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+		return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth && !!top && el.contains(top); };`;
+
+await check('#422 列印：總表印出標題列（流程名字、日期、期間、練法）；全上表印出流程名字、日期，按了「這個沒做」的動作印「這次沒做」；畫面上不出現（U20）', async () => {
+	await setViewport(1440, 900);
+	await openFourSquads('總表');
+	const head = `const h = document.querySelector('.summary .print-head'); return { 看得到: !!h?.checkVisibility(), 字: h?.innerText.replace(/\\s+/g, ' ') };`;
+	const screen = await js(head);
+	const printed = await asPrinted(() => js(head));
+	await js(`[...document.querySelectorAll('button')].find((b) => b.textContent.includes('記一次全上')).click()`);
+	await sleep(300);
+	await js(`document.querySelector('.sheet .block:last-of-type .stop').click()`);
+	await sleep(200);
+	const sheet = `const meta = document.querySelector('.sheet header .print-only'), off = document.querySelector('.sheet .block.off .print-only');
+		return { 流程和日期: meta?.checkVisibility() ? meta.innerText : null, 沒做: off?.checkVisibility() ? off.innerText : null };`;
+	const sheetScreen = await js(sheet);
+	const sheetPrinted = await asPrinted(() => js(sheet));
+	await setViewport(1440, 900);
+	const ok = !screen.看得到 && printed.看得到 && /測試/.test(printed.字) && /期間/.test(printed.字) && /練法/.test(printed.字)
+		&& !sheetScreen.流程和日期 && !sheetScreen.沒做 && /測試/.test(sheetPrinted.流程和日期 ?? '') && sheetPrinted.沒做 === '這次沒做';
+	return { ok, value: { 總表畫面上: screen, 總表印出來: printed, 全上表畫面上: sheetScreen, 全上表印出來: sheetPrinted } };
+});
+
+await check('#422 列印：總表的「28 次」「112 次」這種數字不拆成兩行（U96），格子和圖例的紅黃綠底色印得出來（U97）', async () => {
+	await setViewport(1440, 900);
+	await openFourSquads('總表');
+	const r = await asPrinted(() =>
+		js(`const lines = (el) => { const range = document.createRange(); range.selectNodeContents(el);
+				return new Set([...range.getClientRects()].filter((x) => x.width).map((x) => Math.round(x.top))).size; };
+			const block = ${FOUR};
+			const split = [...block.querySelectorAll('td strong, td small')].filter((el) => lines(el) > 1).map((el) => el.textContent);
+			const adjust = (el) => { const s = getComputedStyle(el); return s.printColorAdjust || s.webkitPrintColorAdjust; };
+			const colored = [...document.querySelectorAll('.summary td.good, .summary td.fair, .summary td.poor, .summary .legend span')];
+			return { 拆成兩行的數字: split, 合計: [...block.querySelectorAll('td.total')].map((td) => td.innerText.replace(/\\s+/g, ' ')),
+				不印底色的: colored.filter((el) => adjust(el) !== 'exact').map((el) => el.className.split(' ')[0]), 有顏色的格子: colored.length };`)
+	);
+	await setViewport(1440, 900);
+	return { ok: r.拆成兩行的數字.length === 0 && r.有顏色的格子 > 4 && r.不印底色的.length === 0, value: r };
+});
+
+await check('#422 390×844（觸控）手機總表：4 組的動作不用往右滑就看得到合計，旁邊至少看得到兩組（U98）', async () => {
+	await setTouchViewport(390, 844);
+	try {
+		await openFourSquads('總表');
+		return await js(`${REACHABLE}
+			const block = ${FOUR};
+			block.scrollIntoView({ block: 'start' });
+			await new Promise((r) => setTimeout(r, 100));
+			const heads = [...block.querySelectorAll('thead th')];
+			const scroll = block.querySelector('.scroll').getBoundingClientRect();
+			const total = heads.at(-1);
+			const squads = heads.slice(1, -1).filter((th) => { const r = th.getBoundingClientRect(); return r.left >= scroll.left - 1 && r.right <= total.getBoundingClientRect().left + 1; });
+			const v = { 合計看得到: reachable(total) && reachable(block.querySelector('tbody td.total')), 整個看得到的組: squads.length,
+				每組寬: heads.slice(1, -1).map((th) => Math.round(th.getBoundingClientRect().width)) };
+			return { ok: v.合計看得到 && v.整個看得到的組 >= 2, value: v };`);
+	} finally {
+		await clearTouch();
+		await setViewport(1440, 900);
+	}
+});
+
+await check('#422 1440×900 總表點第 4 組的格子：打開的明細不蓋住同一列的合計（U100）', async () => {
+	await setViewport(1440, 900);
+	await openFourSquads('總表');
+	await js(`${FOUR}.querySelector('tbody tr td:nth-child(5) .cell').click()`);
+	await sleep(400);
+	return js(`${REACHABLE}
+		const row = ${FOUR}.querySelector('tbody tr');
+		const total = row.querySelector('td.total'), detail = document.querySelector('.detail');
+		const v = { 明細開著: !!detail, 合計看得到: reachable(total), 合計右邊: Math.round(total.getBoundingClientRect().right), 明細左邊: Math.round(detail?.getBoundingClientRect().left ?? 0),
+			點的那格看得到: reachable(row.querySelector('td:nth-child(5)')) };
+		return { ok: v.明細開著 && v.合計看得到 && v.點的那格看得到, value: v };`);
+});
+
+await check('#422 總表明細的 ✓△✗ 跟記錄頁的記號同一個顏色（U111）', async () => {
+	await setViewport(1440, 900);
+	await openFourSquads('記錄');
+	const record = await js(`const c = (sel) => getComputedStyle(document.querySelector(sel)).color;
+		return { '✓': c('.card .mark.ok'), '△': c('.card .mark.minor'), '✗': c('.card .mark.fail') };`);
+	await js(`[...document.querySelectorAll('.practice .pages button')].find((b) => b.textContent.trim() === '總表').click()`);
+	await sleep(300);
+	await js(`${FOUR}.querySelector('tr.whole .cell').click()`);
+	await sleep(400);
+	const detail = await js(`const out = {};
+		const walk = document.createTreeWalker(document.querySelector('.detail .days'), NodeFilter.SHOW_TEXT);
+		for (let n = walk.nextNode(); n; n = walk.nextNode())
+			for (const m of ['✓', '△', '✗']) if (n.textContent.includes(m)) (out[m] ??= new Set()).add(getComputedStyle(n.parentElement).color);
+		return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, [...v]]));`);
+	const ok = ['✓', '△', '✗'].every((m) => detail[m]?.length === 1 && detail[m][0] === record[m]);
+	return { ok, value: { 記錄頁: record, 明細: detail } };
+});
+
+for (const [w, h, touch] of [[1440, 900, false], [390, 844, true]]) {
+	await check(`#422 ${w}×${h} 記一次全上 12 個動作：「存這次全上」「取消」「列印」不用捲到最下面就按得到；改過格子按取消，問的那一句也看得到（U99）`, async () => {
+		if (touch) await setTouchViewport(w, h);
+		else await setViewport(w, h);
+		try {
+			await openFourSquads('記錄', 10);
+			await js(`[...document.querySelectorAll('button')].find((b) => b.textContent.includes('記一次全上')).click()`);
+			// 開檔的「已開啟…」提示幾秒後自己收掉（浮在練習畫面下方，跟黏在底下的按鈕列疊在一起），等它收掉再量
+			await waitFor(() => js(`return !document.querySelector('.toast')`), 50);
+			const buttons = await js(`${REACHABLE}
+				const practice = document.querySelector('.practice');
+				const out = { 要捲: practice.scrollHeight > practice.clientHeight + 100 };
+				for (const b of document.querySelectorAll('.sheet footer button')) out[b.textContent.trim()] = reachable(b);
+				return out;`);
+			await js(`document.querySelector('.sheet .slot:not(:disabled)').click()`);
+			await sleep(200);
+			await js(`[...document.querySelectorAll('.sheet footer button')].find((b) => b.textContent.trim() === '取消').click()`);
+			await sleep(300);
+			const ask = await js(`${REACHABLE}
+				const keep = [...document.querySelectorAll('.sheet button')].find((b) => b.textContent.trim() === '繼續記');
+				const out = { 繼續記: reachable(keep) };
+				keep?.click();
+				return out;`);
+			const v = { ...buttons, ...ask };
+			return { ok: v.要捲 && Object.values(v).every(Boolean) && Object.keys(v).length === 5, value: v };
+		} finally {
+			if (touch) await clearTouch();
+			await setViewport(1440, 900);
+		}
+	});
+}
+
+// ---------- 流程影片（#423）：LAYOUT_ONLY='#423' 只跑這幾條 ----------
+
+await check('#423 1000×800（電腦的視窗縮小）選單：灰的「輸出影片」和原因整個看得到、在小窗裡，小窗沒被原因撐寬（U105）', async () => {
+	await setViewport(1000, 800);
+	await openSample();
+	await hitAndClick('.topbar .menu');
+	await waitFor(() => js(`return !!document.querySelector('.menu-pop')`)).catch(() => {});
+	const r = await js(`const pop = document.querySelector('.menu-pop');
+		if (!pop) return null;
+		const b = [...pop.querySelectorAll('button')].find((x) => x.textContent.trim() === '輸出影片');
+		const why = document.getElementById('menu-video-why');
+		if (!b || !why) return { 有灰的輸出影片: !!b, 有原因: !!why };
+		const p = pop.getBoundingClientRect();
+		const inside = (r) => r.left >= p.left - 0.5 && r.right <= p.right + 0.5 && r.top >= p.top - 0.5 && r.bottom <= p.bottom + 0.5 && r.bottom <= innerHeight;
+		return { 停用: b.disabled, 原因: why.textContent.trim(), 按鈕在小窗裡: inside(b.getBoundingClientRect()), 原因在小窗裡: inside(why.getBoundingClientRect()),
+			原因字沒溢出: why.scrollWidth <= why.clientWidth + 1, 原因高: Math.round(why.getBoundingClientRect().height), 小窗寬: Math.round(p.width) };`);
+	await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+	// 中文的原因一行寫得下（不會折出只剩一個字的第二行）
+	return { ok: !!r && r.停用 === true && r.按鈕在小窗裡 && r.原因在小窗裡 && r.原因字沒溢出 && r.原因高 < 24 && r.小窗寬 <= 280, value: r };
+});
+
+await check('#423 1024×768 輸出影片對話框：開始前寫影片種類、大約多大，一行放得下（U104）', async () => {
+	await setViewport(1024, 768);
+	await openSample();
+	await hitAndClick('.topbar .menu');
+	await hitAndClick('.menu-pop button[title="輸出影片"]');
+	await waitFor(() => js(`return /直的 MP4/.test(document.querySelector('.video-dialog')?.textContent ?? '')`), 100).catch(() => {});
+	const r = await js(`const d = document.querySelector('.video-dialog');
+		if (!d) return null;
+		const kind = [...d.querySelectorAll('p')].find((p) => p.textContent.includes('直的 MP4'));
+		return { 種類: kind?.textContent.trim() ?? null, 高: kind ? Math.round(kind.getBoundingClientRect().height) : 0 };`);
+	await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+	return { ok: !!r && !!r.種類 && r.高 > 0 && r.高 < 24, value: r };
+});
+
+await check('八拍表的小站位圖：有人站在最後一排、最左一條，條號也不跟圓點疊在一起（直放、橫放）（#421，B29）', async () => {
+	await setViewport(1440, 900);
+	const value = {};
+	for (const [layout, pos] of [
+		// 站得開（範圍大、圓點和條號跟著放大），最後一排（直放）、最左一條（橫放）有人站在第 5 條的正中間
+		['vertical', { m1: [-7, -5], m2: [0, -5], m3: [7, -5], m4: [0, 3] }],
+		['horizontal', { m1: [-5, -7], m2: [-5, 0], m3: [-5, 7], m4: [3, 0] }]
+	]) {
+		await openPracticeFlow(`if ('${layout}' === 'horizontal') flow = core.adjustField(flow, { strips: 9, layout: 'horizontal' }, { confirmed: true }).flow;
+			flow = core.setPositions(flow, flow.formations[0].id, ${JSON.stringify(pos)}).flow;`);
+		await openEightCount();
+		value[layout] = await js(`const fig = document.querySelector('.print-sheet figure');
+			if (!fig) return '沒有小站位圖';
+			const hit = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
+			const dots = [...fig.querySelectorAll('g.dot')].map((d) => [d.querySelector('text')?.textContent, d.getBoundingClientRect()]);
+			return [...fig.querySelectorAll('[data-strip-number]')].flatMap((t) => {
+				const r = t.getBoundingClientRect();
+				return dots.filter(([, d]) => hit(r, d)).map(([n]) => '條號 ' + t.textContent + ' 疊到 ' + n);
+			});`);
+		await js(`document.querySelector('.print-sheet button.close, .print-sheet [aria-label="關閉"]')?.click()`);
+	}
+	return { ok: Object.values(value).every((v) => Array.isArray(v) && v.length === 0), value };
+});
+
 // ---------- 動作表單捲進畫面（#426 U01）：LAYOUT_ONLY='#426' 只跑這幾條 ----------
 
 /** 動作表單上面那幾格（名稱、大類、開始、長度）：整個在右邊欄看得到的範圍裡、點得到（沒被黏底的「新增動作」蓋住）。 */
@@ -5158,65 +5451,6 @@ for (const [w, h] of [[1440, 900], [1366, 1024], [1024, 768]]) {
 		return { ok: r.沒看到的.length === 0, value: r };
 	});
 }
-
-// ---------- 流程影片（#423）：LAYOUT_ONLY='#423' 只跑這幾條 ----------
-
-await check('#423 1000×800（電腦的視窗縮小）選單：灰的「輸出影片」和原因整個看得到、在小窗裡，小窗沒被原因撐寬（U105）', async () => {
-	await setViewport(1000, 800);
-	await openSample();
-	await hitAndClick('.topbar .menu');
-	await waitFor(() => js(`return !!document.querySelector('.menu-pop')`)).catch(() => {});
-	const r = await js(`const pop = document.querySelector('.menu-pop');
-		if (!pop) return null;
-		const b = [...pop.querySelectorAll('button')].find((x) => x.textContent.trim() === '輸出影片');
-		const why = document.getElementById('menu-video-why');
-		if (!b || !why) return { 有灰的輸出影片: !!b, 有原因: !!why };
-		const p = pop.getBoundingClientRect();
-		const inside = (r) => r.left >= p.left - 0.5 && r.right <= p.right + 0.5 && r.top >= p.top - 0.5 && r.bottom <= p.bottom + 0.5 && r.bottom <= innerHeight;
-		return { 停用: b.disabled, 原因: why.textContent.trim(), 按鈕在小窗裡: inside(b.getBoundingClientRect()), 原因在小窗裡: inside(why.getBoundingClientRect()),
-			原因字沒溢出: why.scrollWidth <= why.clientWidth + 1, 原因高: Math.round(why.getBoundingClientRect().height), 小窗寬: Math.round(p.width) };`);
-	await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
-	// 中文的原因一行寫得下（不會折出只剩一個字的第二行）
-	return { ok: !!r && r.停用 === true && r.按鈕在小窗裡 && r.原因在小窗裡 && r.原因字沒溢出 && r.原因高 < 24 && r.小窗寬 <= 280, value: r };
-});
-
-await check('#423 1024×768 輸出影片對話框：開始前寫影片種類、大約多大，一行放得下（U104）', async () => {
-	await setViewport(1024, 768);
-	await openSample();
-	await hitAndClick('.topbar .menu');
-	await hitAndClick('.menu-pop button[title="輸出影片"]');
-	await waitFor(() => js(`return /直的 MP4/.test(document.querySelector('.video-dialog')?.textContent ?? '')`), 100).catch(() => {});
-	const r = await js(`const d = document.querySelector('.video-dialog');
-		if (!d) return null;
-		const kind = [...d.querySelectorAll('p')].find((p) => p.textContent.includes('直的 MP4'));
-		return { 種類: kind?.textContent.trim() ?? null, 高: kind ? Math.round(kind.getBoundingClientRect().height) : 0 };`);
-	await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
-	return { ok: !!r && !!r.種類 && r.高 > 0 && r.高 < 24, value: r };
-});
-
-await check('八拍表的小站位圖：有人站在最後一排、最左一條，條號也不跟圓點疊在一起（直放、橫放）（#421，B29）', async () => {
-	await setViewport(1440, 900);
-	const value = {};
-	for (const [layout, pos] of [
-		// 站得開（範圍大、圓點和條號跟著放大），最後一排（直放）、最左一條（橫放）有人站在第 5 條的正中間
-		['vertical', { m1: [-7, -5], m2: [0, -5], m3: [7, -5], m4: [0, 3] }],
-		['horizontal', { m1: [-5, -7], m2: [-5, 0], m3: [-5, 7], m4: [3, 0] }]
-	]) {
-		await openPracticeFlow(`if ('${layout}' === 'horizontal') flow = core.adjustField(flow, { strips: 9, layout: 'horizontal' }, { confirmed: true }).flow;
-			flow = core.setPositions(flow, flow.formations[0].id, ${JSON.stringify(pos)}).flow;`);
-		await openEightCount();
-		value[layout] = await js(`const fig = document.querySelector('.print-sheet figure');
-			if (!fig) return '沒有小站位圖';
-			const hit = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
-			const dots = [...fig.querySelectorAll('g.dot')].map((d) => [d.querySelector('text')?.textContent, d.getBoundingClientRect()]);
-			return [...fig.querySelectorAll('[data-strip-number]')].flatMap((t) => {
-				const r = t.getBoundingClientRect();
-				return dots.filter(([, d]) => hit(r, d)).map(([n]) => '條號 ' + t.textContent + ' 疊到 ' + n);
-			});`);
-		await js(`document.querySelector('.print-sheet button.close, .print-sheet [aria-label="關閉"]')?.click()`);
-	}
-	return { ok: Object.values(value).every((v) => Array.isArray(v) && v.length === 0), value };
-});
 
 if (pageErrors.length) {
 	console.log(`失敗  整個腳本跑完，頁面沒丟過例外`);
