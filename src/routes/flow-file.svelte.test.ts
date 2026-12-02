@@ -281,7 +281,7 @@ describe('新建', () => {
 		await newFlow();
 		await openFile(new TextEncoder().encode('ID3'), '開啟流程檔', '主歌.MP3');
 		expect(screen.getByRole('status').textContent).toBe(
-			'打不開「主歌.MP3」：這是音樂檔，不是流程檔。音樂要點段列上的段，在段設定按「載入音樂檔」'
+			'打不開「主歌.MP3」：這是音樂檔，不是流程檔。音樂要點段列上的段，在段設定按「載入音樂檔」；目前的流程沒有動到'
 		);
 	});
 
@@ -350,16 +350,34 @@ describe('「還沒存」確認框是對話框', () => {
 	});
 });
 
-describe('有未存的修改時按「開啟」：先問再選檔', () => {
-	it('選檔欄位（Safari、iPad、Firefox）：先問「要開別的流程檔」，按「取消」不跳選檔', async () => {
+describe('有未存的修改時按「開啟」：先選檔、檢查打得開，才問要不要丟掉（U135）', () => {
+	/** 拿音樂檔當流程檔開（實測的 not-music.mp3）。 */
+	const mp3 = () => new Uint8Array([0x49, 0x44, 0x33, 3, 0, 0]);
+
+	it('選檔欄位（Safari、iPad、Firefox）：直接跳選檔，不先問；選到打不開的檔不問，說打不開、目前的流程沒有動到', async () => {
 		setup();
 		await newFlow();
 		await addChant();
-		// 點選單的「開啟流程檔」等於點選檔欄位：被擋下就不跳選檔
 		let pick: Event | undefined;
 		screen.getByLabelText('開啟流程檔').addEventListener('click', (e) => (pick = e));
 		await fromMenu('開啟流程檔');
-		expect(pick?.defaultPrevented).toBe(true);
+		expect(pick?.defaultPrevented).toBe(false);
+		expect(screen.queryByRole('dialog', { name: /還沒存/ })).toBeNull();
+
+		await openFile(mp3(), '開啟流程檔', 'not-music.mp3');
+		expect(screen.queryByRole('dialog', { name: /還沒存/ })).toBeNull();
+		const said = screen.getByText(/打不開「not-music\.mp3」/).textContent!;
+		expect(said).toContain('目前的流程沒有動到');
+		expect(screen.getByText('全國賽')).toBeTruthy();
+		expect(screen.getByText('未存')).toBeTruthy();
+	});
+
+	it('選檔欄位：選到打得開的檔才問「要開別的流程檔」；取消就留著', async () => {
+		setup();
+		await newFlow();
+		await addChant();
+		await fromMenu('開啟流程檔');
+		await openFile(writeFlowFile(sampleFlow(), {}));
 		const dialog = screen.getByRole('dialog', { name: /還沒存/ });
 		expect(dialog.textContent).toContain('要開別的流程檔');
 		await fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
@@ -367,22 +385,25 @@ describe('有未存的修改時按「開啟」：先問再選檔', () => {
 		expect(screen.getByText('全國賽')).toBeTruthy();
 	});
 
-	it('選檔視窗（Chrome、Edge）：「取消」不跳選檔視窗；「不存了，繼續」才選，選到的檔直接打開不再問', async () => {
-		const bytes = writeFlowFile(sampleFlow(), {});
-		const file = new File([bytes as Uint8Array<ArrayBuffer>], '縣賽.zip', { type: 'application/zip' });
+	it('選檔視窗（Chrome、Edge）：按「開啟」馬上選檔；打不開的不問，打得開的選了才問，「不存了，繼續」才打開', async () => {
+		let file = new File([mp3()], 'not-music.mp3');
 		let picks = 0;
 		const pickFlowFile = async () => (picks++, { file, saver: fakeSaver().saver });
 		render(Page, editorPage(null, { pickFlowFile }).props);
 		await newFlow();
 		await addChant();
 		await fromMenu('開啟流程檔');
-		await fireEvent.click(screen.getByRole('button', { name: '取消' }));
-		expect(picks).toBe(0);
-
-		await fromMenu('開啟流程檔');
-		await fireEvent.click(screen.getByRole('button', { name: '不存了，繼續' }));
 		await flush();
 		expect(picks).toBe(1);
+		expect(screen.queryByRole('dialog', { name: /還沒存/ })).toBeNull();
+		expect(screen.getByText(/打不開「not-music\.mp3」/).textContent).toContain('目前的流程沒有動到');
+
+		file = new File([writeFlowFile(sampleFlow(), {}) as Uint8Array<ArrayBuffer>], '縣賽.zip', { type: 'application/zip' });
+		await fromMenu('開啟流程檔');
+		await flush();
+		expect(picks).toBe(2);
+		await fireEvent.click(within(screen.getByRole('dialog', { name: /還沒存/ })).getByRole('button', { name: '不存了，繼續' }));
+		await flush();
 		expect(screen.queryByRole('dialog')).toBeNull();
 		expect(screen.getByText('練習用')).toBeTruthy();
 	});

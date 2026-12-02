@@ -103,7 +103,9 @@ describe('首頁：最近的流程', () => {
 		await fireEvent.click(screen.getByRole('button', { name: '丟掉「練習用」' }));
 		await fireEvent.click(screen.getByRole('button', { name: '丟掉' }));
 		await vi.waitFor(() => expect(screen.queryByRole('list', { name: '最近的流程' })).toBeNull());
-		expect(drafts.latest()).toBeNull();
+		// 「已丟掉・復原」收起來才真的刪（U63）
+		await fireEvent.click(screen.getByRole('button', { name: '收起提示' }));
+		await vi.waitFor(() => expect(drafts.latest()).toBeNull());
 	});
 
 	it('改過沒存的草稿超過 5 支：首頁提醒有幾支還沒存；教練丟掉一支，剩 5 支就不提醒', async () => {
@@ -117,7 +119,6 @@ describe('首頁：最近的流程', () => {
 		await fireEvent.click(screen.getByRole('button', { name: '丟掉「第 3 支」' }));
 		await fireEvent.click(screen.getByRole('button', { name: '丟掉' }));
 		await vi.waitFor(() => expect(screen.queryByRole('button', { name: /^第 3 支/ })).toBeNull());
-		expect(drafts.all.has('n3')).toBe(false);
 		expect(screen.queryByText(/支還沒存/)).toBeNull();
 	});
 
