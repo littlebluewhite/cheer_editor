@@ -418,7 +418,7 @@ describe('復原帶回這一步清掉的紀錄（ADR 0007）', () => {
 		s.reconnect(s.lin.email);
 		await flush();
 		await flush();
-		expect(s.session.notice).toBe('王教練剛改了同一個地方，你的「改動作 技巧·Lib」沒改成');
+		expect(s.session.notice).toBe('王教練剛改了同一個地方，你的「改動作 技巧·Lib 的環節」沒改成');
 		const server = live(s).map((r) => r.attempt.marks);
 		expect(takeRecords(s.session.flow!).records.map((r) => r.attempt.marks)).toEqual(server);
 		expect(takeRecords(s.session.flow!).flow).toEqual(s.state.flows[0].flow);
