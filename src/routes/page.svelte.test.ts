@@ -1095,7 +1095,7 @@ describe('站位與走位', () => {
 		expect(thumbs()).toHaveLength(3);
 	});
 
-	it('段設定、流程設定、八拍表開著時：後面的編輯畫面不吃快捷鍵（復原、空白鍵暫停除外，見 keyboard 測試），也點不到、Tab 不到（inert）', async () => {
+	it('段設定、流程設定、八拍表開著時：後面的編輯畫面不吃快捷鍵（復原、空白鍵除外，見 keyboard、segment-settings 測試），也點不到、Tab 不到（inert）', async () => {
 		await setup();
 		await seek(8.25);
 		await dragFirstMember();
@@ -1108,6 +1108,8 @@ describe('站位與走位', () => {
 		expect(editor.inert).toBe(true);
 		await fireEvent.keyDown(window, { key: 'Delete' });
 		await fireEvent.keyDown(window, { key: 'Backspace' });
+		// 段設定裡空白鍵能播放、暫停（U12，見 segment-settings 測試）：按兩下回到停著
+		await fireEvent.keyDown(window, { key: ' ' });
 		await fireEvent.keyDown(window, { key: ' ' });
 		expect(thumbs()).toHaveLength(2);
 		expect(screen.getByRole('button', { name: '播放' })).toBeTruthy();
