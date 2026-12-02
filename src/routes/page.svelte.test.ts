@@ -697,12 +697,12 @@ describe('動作', () => {
 		expect(placed()).toEqual([]);
 	});
 
-	it('拖色條被擋就還原，上方列說原因', async () => {
+	it('拖色條拖到段之前：停在段頭，上方列說動作不能跨段（被擋還原的情形見 Lanes 的撞到同一人）', async () => {
 		await withAction();
 		await fireEvent.pointerDown(bar()!, { clientX: 100, button: 0 });
 		await fireEvent.pointerMove(window, { clientX: 84 });
 		await fireEvent.pointerUp(window, { clientX: 84 });
-		expect(screen.getByRole('status').textContent).toBe('動作的開始不能在段之前，已還原');
+		expect(screen.getByRole('status').textContent).toBe('動作不能跨段，停在這段裡放得下的地方');
 		expect((bar() as HTMLElement).style.left).toBe('0px');
 	});
 });

@@ -55,11 +55,11 @@ describe('把動作條拖過段尾', () => {
 		// 往右 20 個半拍：開始 76，已經在段尾（64）後面，下一段是口號 1
 		await drag(bar('m2', 'x2'), 20 * halfPx);
 		expect(session.flow!.actions[1]).toMatchObject({ segmentId: 's1', start: 60, length: 4 });
-		expect(screen.getByRole('status').textContent).toBe('已把 跳躍·T 的開始改成 4-7；動作不能跨段，停在這段最後放得下的地方');
+		expect(screen.getByRole('status').textContent).toBe('已把 跳躍·T 的開始改成 4-7；動作不能跨段，停在這段裡放得下的地方');
 		const steps = session.undoLabel;
 		await drag(bar('m2', 'x2'), 20 * halfPx);
 		expect(session.undoLabel).toBe(steps);
-		expect(screen.getByRole('status').textContent).toBe('動作不能跨段，停在這段最後放得下的地方');
+		expect(screen.getByRole('status').textContent).toBe('動作不能跨段，停在這段裡放得下的地方');
 	});
 
 	it('拉右邊過段尾：結束停在段尾，拖的時候寫的長度也停在段尾', async () => {
