@@ -42,6 +42,7 @@
 		segmentSpans,
 		squadBadge,
 		timeExamples,
+		walkSpanAt,
 		type ActionCategory
 	} from '#lib/core';
 	import { ACTION_COLORS, actionColor, CATEGORY_COLORS } from './category-colors';
@@ -174,26 +175,40 @@
 	let expandEl = $state<HTMLButtonElement>();
 
 	/**
-	 * 「再加一個動作」的新動作從哪裡開始：播放頭那一格（新增後播放頭停在剛加的動作結束，就是接在它後面，U48）。
-	 * 播放頭在流程結尾、沒有地方放時不寫。
+	 * 「再加一個動作」的新動作從哪裡開始：播放頭那一格（新增後播放頭停在剛加的動作結束，就是接在它後面，U48）；
+	 * 新動作表單打過開始才去點別的動作，回去時是打過的那個。播放頭在流程結尾、沒有地方放時不寫。
 	 */
 	const nextAt = $derived.by(() => {
+		// 收起來的草稿只在換選到的動作時換：跟著 action 重算
+		void action;
+		const kept = draft.keptStartText;
+		if (kept !== null) return kept.trim();
 		const slot = actionSlotAt(flow, editor.playback.sec);
 		const seg = slot && slot.length > 0 && flow.segments.find((s) => s.id === slot.segmentId);
 		return seg ? atText(seg, slot.start) : '';
 	});
 
+	/** 播放頭停在有「出發和到達」的站位上（WalkForm 畫在表單上面，出現、收起時把表單往下推、往上拉）。 */
+	const walkShown = $derived(!!walkSpanAt(flow, editor.playback.sec)?.on);
+
+	/** 上次捲出表單上面那幾格時選到的動作、有沒有「出發和到達」（null：還沒捲過）。 */
+	let revealed: { id: string | undefined; walk: boolean } | null = null;
 	/**
-	 * attachment：表單一打開、換了選到的動作（點色條、新增完；id 變了才算，改內容不算）：名稱到開始、長度那幾格捲進看得到的範圍，
-	 * 不用自己往下捲找（U01）。先捲開始、長度，再捲名稱：右邊欄太矮放不下時名稱優先。
+	 * attachment：表單一打開、換了選到的動作（點色條、新增完；id 變了才算，改內容不算）、上面的「出發和到達」出現或收起時：
+	 * 名稱到開始、長度那幾格捲進看得到的範圍，不用自己往下捲找（U01）。先捲開始、長度，再捲名稱：右邊欄太矮放不下時名稱優先。
+	 * 只是「出發和到達」出現、收起，而教練已經捲過名稱、在看下面（任務角色、拍點格子）時不捲：捲了反而把他拉走。
 	 * 黏底的「新增動作」那一塊由 stickyBottom 的 scroll-padding 躲開，欄位不會停在它後面（N03，故事 67）。
 	 */
-	function revealTop(id: string | undefined) {
-		void id;
+	function revealTop(id: string | undefined, walk: boolean) {
 		return (el: HTMLElement) => {
+			const walkOnly = !!revealed && revealed.id === id && revealed.walk !== walk;
+			revealed = { id, walk };
 			const frame = requestAnimationFrame(() => {
+				const header = el.querySelector('header');
+				const panel = el.closest('.panel');
+				if (walkOnly && header && panel && header.getBoundingClientRect().top < panel.getBoundingClientRect().top) return;
 				el.querySelector('.grid')?.scrollIntoView({ block: 'nearest' });
-				el.querySelector('header')?.scrollIntoView({ block: 'nearest' });
+				header?.scrollIntoView({ block: 'nearest' });
 			});
 			return () => cancelAnimationFrame(frame);
 		};
@@ -460,7 +475,7 @@
 	bind:this={formEl}
 	tabindex="-1"
 	onkeydown={formKey}
-	{@attach revealTop(actionId)}
+	{@attach revealTop(actionId, walkShown)}
 >
 	<header>
 		<span class="dot"></span>

@@ -49,6 +49,30 @@ describe('數字鍵改任務角色（B24）', () => {
 		expect(roles).toEqual({ m1: '上層', m2: '側底', m3: '上層', m4: '側底' });
 	});
 
+	it('從一個動作直接點到同一群人、角色不一樣的另一個動作：清單照那個動作的任務角色排', async () => {
+		const flow = flowOf(
+			addAction(teamFlow(), {
+				segmentId: 's1',
+				category: 'stunt',
+				name: '換位',
+				start: 16,
+				length: 16,
+				note: '',
+				members: [
+					{ memberId: 'm1', role: '主底' },
+					{ memberId: 'm2', role: '上層' },
+					{ memberId: 'm3', role: '主底' },
+					{ memberId: 'm4', role: '上層' }
+				]
+			})
+		);
+		render(Page, editorPage(flow).props);
+		await fireEvent.click(document.querySelector('[data-lane="m2"] [data-action-id="x1"]')!);
+		expect(rows()).toEqual(['小A', '小B', '小美', '小芳']);
+		await fireEvent.click(document.querySelector('[data-lane="m2"] [data-action-id="x2"]')!);
+		expect(rows()).toEqual(['小美', '小芳', '小A', '小B']);
+	});
+
 	it('換一個動作再回來：清單照任務角色重新排', async () => {
 		const page = editorPage(teamFlow());
 		render(Page, page.props);
@@ -123,6 +147,15 @@ describe('新增動作之後（U48）', () => {
 		expect(field('開始').value).toBe('4-1');
 		expect(field('名稱').value).toBe('');
 		expect(picked()).toBe('選了 0 人');
+	});
+
+	it('新動作表單打了開始 3-1 去點別的動作：「再加一個動作」寫回來時的開始 3-1，不是播放頭那一格', async () => {
+		render(Page, editorPage(teamFlow()).props);
+		await fireEvent.click(screen.getByRole('button', { name: '全隊' }));
+		await fireEvent.input(field('開始'), { target: { value: '3-1' } });
+		await fireEvent.click(document.querySelector('[data-lane="m2"] [data-action-id="x1"]')!);
+		await fireEvent.click(screen.getByRole('button', { name: '再加一個動作（從 3-1 開始）' }));
+		expect(field('開始').value).toBe('3-1');
 	});
 
 	it('改動作時選了人：選人區照樣寫選了誰（「把選的人加進來」用）', async () => {

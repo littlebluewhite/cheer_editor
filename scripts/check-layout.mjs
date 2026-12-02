@@ -5140,6 +5140,23 @@ for (const [w, h] of [[1440, 900], [1366, 1024], [1024, 768]]) {
 		await press('Escape');
 		return { ok: r.沒看到的.length === 0, value: r };
 	});
+
+	await check(`${w}×${h} 新動作表單開著，播放頭移到有走位的站位（上面多出「出發和到達」）：名稱、大類、開始、長度還看得到（#426 U01）`, async () => {
+		await walkFlow(w, h);
+		const thumb = (n) => js(`[...document.querySelectorAll('button[aria-label]')].find((b) => b.getAttribute('aria-label').startsWith('站位 ${n}')).click()`);
+		await thumb(1);
+		await waitFor(() => js(`return !document.querySelector('.walk-form')`));
+		const p = await rectOf('.field-host [data-member-id="m1"]');
+		await click(p.x, p.y);
+		await waitFor(() => js(`return !!document.querySelector('.action-form input[aria-label="開始"]')`));
+		await sleep(400);
+		await thumb(2);
+		await waitFor(() => js(`return !!document.querySelector('.walk-form')`));
+		await sleep(400);
+		const r = await js(FORM_TOP_JS);
+		await press('Escape');
+		return { ok: r.沒看到的.length === 0, value: r };
+	});
 }
 
 // ---------- 流程影片（#423）：LAYOUT_ONLY='#423' 只跑這幾條 ----------
