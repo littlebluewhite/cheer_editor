@@ -15,8 +15,8 @@
 	// 拖一個沒選到的人，選取換成他。選到一個人時場地下面寫他的名字和位置。
 	// 影子和走位線（編輯頁才給，八拍表的小站位圖不給）：畫在點下面，不吃滑鼠。
 	// 有按鈕時（編輯頁）左邊是一欄工具（放大縮小和 railHead 固定在上面、railTop、圖例），場地在右邊，工具不會蓋到場地；
-	// 場地上面固定留的那一條浮出選人工具列（沒選人時只有「全隊跟第 [_] 張一樣」；場地不跳、不被蓋住）；在人身上按右鍵是同一份清單的選單（SelectionTools）。
-	// children 疊在場地上（提示、確認框，自己找不蓋住 data-keep-visible 的地方）；below（分組浮動列）浮在外圍框下面「正面／裁判」那一排，不蓋到場地、也不讓場地變小。
+	// 場地上面固定留的那一條浮出選人工具列（沒選人時只有「跟第 [_] 張一樣［全隊套用］」；場地不跳、不被蓋住）；在人身上按右鍵是同一份清單的選單（SelectionTools）。
+	// children 疊在場地上（提示、確認框，自己找不蓋住 data-keep-visible 的地方；CSS 變數 --field-w 是外圍框畫出來多寬）；below（分組浮動列）浮在外圍框下面「正面／裁判」那一排，不蓋到場地、也不讓場地變小。
 	import { untrack, type Snippet } from 'svelte';
 	import {
 		CELL_M,
@@ -1072,7 +1072,7 @@
 		<!-- 左欄下面還有東西（觸控又矮的螢幕放不下）：底部淡出，看得出要往下捲；捲到底就不畫（N58）。不吃滑鼠 -->
 		<div class="rail-fade" aria-hidden="true" hidden={!rail || !railMore}></div>
 	{/if}
-	<div class="stage" class:band {@attach watchStage}>
+	<div class="stage" class:band class:info={!!session} style:--field-w={pxPerMeter ? `${g.outer.width * pxPerMeter}px` : undefined} {@attach watchStage}>
 	<!-- 能點人時（編輯頁、手機的檢視畫面）是 group：role=img 裡面的東西螢幕報讀器當成圖的一部分，讀不到一個一個的隊員。只看的（八拍表）照舊是圖。 -->
 	<svg
 		bind:this={svg}
@@ -1115,7 +1115,7 @@
 		{/each}
 		<!-- 格號（條號的另一軸）：細一點，跟條號分得出來 -->
 		{#each cellNumbers as { n, at } (n)}
-			<text class="num cell-num" data-cell-number x={at[0]} y={at[1]} style:font-size="{cellFont}px">{n}</text>
+			<text class="num cell-num" data-cell-number data-keep-visible x={at[0]} y={at[1]} style:font-size="{cellFont}px">{n}</text>
 		{/each}
 		<text class="front" data-keep-visible x={frontLabel[0]} y={frontLabel[1]} style:font-size="{frontFont}px">{t.field_view_front()}</text>
 		{#each ghostDots as { id, p } (id)}
@@ -1207,7 +1207,7 @@
 		{/if}
 	</svg>
 	{#if readout}<div class="readout" data-keep-visible title={readout}>{readout}</div>{/if}
-	{#if picked}<div class="picked" data-keep-visible role="note" aria-label={t.field_view_picked()}>{picked}</div>{/if}
+	{#if picked}<div class="picked" data-keep-visible role="note" aria-label={t.field_view_picked()} title={picked}>{picked}</div>{/if}
 	<!-- 只能看、沒有左欄的放大縮小（手機的檢視畫面、檢視模式）：放大了，右下角一顆回整個場地 -->
 	{#if viewOnly && (zoom > 1 || peopleFit) && !(controls && rail)}
 		<!-- 放大了是「整個場地」，沒放大時同一顆是「只看有人的地方」：同一個按鈕，用鍵盤按了焦點還在上面 -->
@@ -1256,6 +1256,14 @@
 		.stage.band {
 			--tools-h: 52px;
 		}
+	}
+	/* 編輯頁的場地（編輯、檢視模式）下面固定留一行給選到誰的說明框（.picked）：場地裡沒有一個角落一定空著
+	   （場外的人、放大後最下排、場地被擠小時說明框換成好幾行），放在場地下面才不蓋到人、格號、「正面／裁判」。
+	   選不選人都留著，場地不跳。高度跟 editor-layout.ts 的 FIELD_PAD_Y_PX 一起改（#416）。 */
+	.stage.info {
+		--info-h: 24px;
+		box-sizing: border-box;
+		padding-bottom: var(--info-h);
 	}
 	/* 左欄：上面是放大縮小和提示，下面是拖人會改、圖例。 */
 	.rail {
@@ -1652,12 +1660,12 @@
 		background: #fff;
 		border: 1.5px dashed #16213a;
 	}
-	/* 「正面／裁判」那一排在畫面最下面（見 fullView）：浮動列貼著它置中。 */
+	/* 「正面／裁判」那一排在場地最下面（見 fullView；下面還有說明框那一行）：浮動列貼著它置中。 */
 	.below {
 		position: absolute;
 		left: 0;
 		right: 0;
-		bottom: 4px;
+		bottom: calc(var(--info-h, 0px) + 4px);
 		display: flex;
 		justify-content: center;
 		pointer-events: none;
@@ -1665,12 +1673,16 @@
 	.below > :global(*) {
 		pointer-events: auto;
 	}
-	/* 選到一個人：寫在左下角「正面／裁判」那一排的空處，不蓋到場地和場外的人。 */
+	/* 選到一個人：寫在場地下面留的那一行（.stage.info），一行寫不下的尾巴變「…」（滑鼠移上去看全部），不往上長到場地裡（#416）。 */
 	.picked {
 		position: absolute;
 		left: 4px;
-		bottom: 4px;
-		max-width: calc(50% - 90px);
+		bottom: 1px;
+		box-sizing: border-box;
+		max-width: calc(100% - 8px);
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
 		padding: 3px 8px;
 		border-radius: 6px;
 		background: rgba(255, 255, 255, 0.94);
@@ -1680,7 +1692,7 @@
 		font-variant-numeric: tabular-nums;
 		pointer-events: none;
 	}
-	/* 只能看時放大了：右下角的「整個場地」（左下角是站位名稱、選到的人，中間是「正面／裁判」）。白底的膠囊，手指至少 40px 高 */
+	/* 只能看時放大了：右下角的「整個場地」（中間是「正面／裁判」；站位名稱、選到的人寫在場地下面那一行）。白底的膠囊，手指至少 40px 高 */
 	.fit,
 	.people {
 		position: absolute;
