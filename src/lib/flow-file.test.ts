@@ -121,7 +121,7 @@ describe('流程檔：開檔', () => {
 		const { editor, session } = testEditor(flow);
 		await editor.file.open(new File([new TextEncoder().encode('不是 zip')], '練習用.zip'));
 		expect(session.flow).toBe(flow);
-		expect(session.notice).toBe('打不開「練習用.zip」：檔案壞掉了，或不是這個編輯器存的流程檔');
+		expect(session.notice).toBe('打不開「練習用.zip」：檔案壞掉了，或不是這個編輯器存的流程檔；目前的流程沒有動到');
 		expect(editor.file.openError).toBe('');
 	});
 
@@ -315,22 +315,16 @@ describe('流程檔：沒存先問', () => {
 		expect(session.flow).toBeNull();
 	});
 
-	it('按「開啟」：有沒存的改動先問「要開別的流程檔」，丟掉了才選檔，選到的檔不再問；又改了流程就要再問', async () => {
+	it('開別的流程檔：選到的檔打得開才問「要開別的流程檔」，打不開的不問、說現在的沒動到（U135）', async () => {
 		const { editor, session } = testEditor(audioFlow());
 		session.change(flowOf(renameFlow(session.flow!, '全國賽')));
-		let chose = 0;
-		const choose = () => chose++;
-		expect(editor.file.mayChoose(choose)).toBe(false);
+		await editor.file.open(new File([new TextEncoder().encode('不是 zip')], '壞的.zip'));
+		expect(editor.file.asking).toBe(false);
+		expect(session.notice).toContain('目前的流程沒有動到');
+		expect(session.flow!.name).toBe('全國賽');
+		await editor.file.open(zip(newFlow('另一支')));
 		expect(editor.file.askingToOpen).toBe(true);
 		await editor.file.answer('discard');
-		expect(chose).toBe(1);
-		// 選檔欄位再按一次：這次照常選
-		expect(editor.file.mayChoose(choose)).toBe(true);
-		session.change(flowOf(renameFlow(session.flow!, '縣賽')));
-		expect(editor.file.mayChoose(choose)).toBe(false);
-		await editor.file.answer('discard');
-		await editor.file.open(zip(newFlow('另一支')));
-		expect(editor.file.asking).toBe(false);
 		expect(session.flow!.name).toBe('另一支');
 	});
 
@@ -546,8 +540,8 @@ describe('流程檔：打開時讀草稿', () => {
 		editor.file.connect();
 		await vi.advanceTimersByTimeAsync(0);
 		expect(editor.file.recent).toEqual([
-			{ id: 'n1', name: '全國賽', savedAt: new Date(2026, 10, 6, 9, 0), unsaved: true, busy: false },
-			{ id: 'current', name: '練習用', savedAt: new Date(2026, 10, 5, 14, 3), unsaved: true, busy: false }
+			{ id: 'n1', name: '全國賽', savedAt: new Date(2026, 10, 6, 9, 0), unsaved: true, busy: false, members: 0, seconds: 0 },
+			{ id: 'current', name: '練習用', savedAt: new Date(2026, 10, 5, 14, 3), unsaved: true, busy: false, members: 1, seconds: 25.6 }
 		]);
 	});
 
@@ -691,20 +685,30 @@ describe('流程檔：打開時讀草稿', () => {
 		expect(t.session.flow!.name).toBe('練習用');
 	});
 
-	it('丟掉（沒有別的分頁）：草稿刪掉，不再列', async () => {
+	it('丟掉（沒有別的分頁）：先不列、草稿還在，可以復原；finishDiscard 才真的刪（U63）', async () => {
 		const { editor, drafts } = await connected(writeFlowFile(audioFlow(), {}));
+		expect(await editor.file.discardRecent('current')).toBe('dropped');
+		expect(editor.file.recent).toEqual([]);
+		expect(drafts.latest()).not.toBeNull();
+		expect(await editor.file.undoDiscard()).toBe(true);
+		expect(editor.file.recent).toMatchObject([{ id: 'current' }]);
+
 		await editor.file.discardRecent('current');
+		await editor.file.finishDiscard();
 		await vi.advanceTimersByTimeAsync(0);
 		expect(editor.file.recent).toEqual([]);
 		expect(drafts.latest()).toBeNull();
+		expect(await editor.file.undoDiscard()).toBe(false);
 	});
 
-	it('丟掉時瀏覽器刪不掉草稿：回報沒丟掉（failed），草稿還在', async () => {
-		const { editor, drafts } = await connected(writeFlowFile(audioFlow(), {}));
+	it('丟掉時瀏覽器刪不掉草稿：列回來，說沒丟掉，草稿還在', async () => {
+		const { editor, session, drafts } = await connected(writeFlowFile(audioFlow(), {}));
 		drafts.store.clear = () => Promise.reject(new Error('IndexedDB 壞了'));
-		const outcome = editor.file.discardRecent('current');
+		await editor.file.discardRecent('current');
+		await editor.file.finishDiscard();
 		await vi.advanceTimersByTimeAsync(0);
-		expect(await outcome).toBe('failed');
+		expect(session.notice).toBe('「練習用」的草稿刪不掉，沒有丟掉');
+		expect(editor.file.recent).toMatchObject([{ id: 'current' }]);
 		expect(drafts.latest()).not.toBeNull();
 	});
 });
@@ -857,9 +861,12 @@ describe('流程檔：兩個分頁（每支流程一份草稿）', () => {
 		const second = await openTab(drafts, tabs);
 		const discarding = second.editor.file.discardRecent('third');
 		await vi.advanceTimersByTimeAsync(299);
-		expect(drafts.all.has('third')).toBe(true);
+		expect(second.editor.file.recent.some((f) => f.id === 'third')).toBe(true);
 		await vi.advanceTimersByTimeAsync(1);
-		await discarding;
+		expect(await discarding).toBe('dropped');
+		const finishing = second.editor.file.finishDiscard();
+		await vi.advanceTimersByTimeAsync(300);
+		await finishing;
 		expect(drafts.all.has('third')).toBe(false);
 	});
 
@@ -873,6 +880,9 @@ describe('流程檔：兩個分頁（每支流程一份草稿）', () => {
 		const discarding = second.editor.file.discardRecent([...drafts.all.keys()][0]);
 		await vi.advanceTimersByTimeAsync(300);
 		await discarding;
+		const finishing = second.editor.file.finishDiscard();
+		await vi.advanceTimersByTimeAsync(300);
+		await finishing;
 		expect(drafts.latest()).toBeNull();
 	});
 });

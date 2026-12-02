@@ -306,7 +306,7 @@ describe('交檔時還有沒存的東西（#384）', () => {
 });
 
 describe('選檔畫面按取消（#384）', () => {
-	it('答應丟掉修改後按取消：之後從「檔案」交來的檔照樣先問', async () => {
+	it('有沒存的修改、選檔畫面按取消：不問也不換；之後從「檔案」交來的檔照樣先問', async () => {
 		const { shell, hand } = handShell();
 		fakeHost({ shell });
 		const { editor, session } = testEditor(null, { pickFlowFile: async () => null });
@@ -314,10 +314,8 @@ describe('選檔畫面按取消（#384）', () => {
 		await settle();
 		editor.file.create(practice());
 		session.change(flowOf(renameFlow(session.flow!, '練習二')));
-		let picking: Promise<void> | undefined;
-		expect(editor.file.mayChoose(() => (picking = editor.file.pick()))).toBe(false);
-		await editor.file.answer('discard');
-		await picking;
+		await editor.file.pick();
+		expect(editor.file.asking).toBe(false);
 		expect(session.flow?.name).toBe('練習二');
 		hand({ name: '全國賽.cheer', bytes: writeFlowFile(contest(), {}) });
 		await settle();
@@ -328,7 +326,7 @@ describe('選檔畫面按取消（#384）', () => {
 });
 
 describe('選檔畫面還開著時從「檔案」交來檔（#384 審查）', () => {
-	it('答應丟掉修改、選檔畫面還沒回來就交來一個檔：交來的檔照樣先問，不拿走選檔那次的答應', async () => {
+	it('選檔畫面還沒回來就交來一個檔：交來的檔照樣先問；選檔畫面按取消，還在問交來的', async () => {
 		const { shell, hand } = handShell();
 		fakeHost({ shell });
 		const picker = later<null>();
@@ -337,19 +335,18 @@ describe('選檔畫面還開著時從「檔案」交來檔（#384 審查）', ()
 		await settle();
 		editor.file.create(practice());
 		session.change(flowOf(renameFlow(session.flow!, '練習二')));
-		let picking: Promise<void> | undefined;
-		expect(editor.file.mayChoose(() => (picking = editor.file.pick()))).toBe(false);
-		await editor.file.answer('discard');
+		const picking = editor.file.pick();
 		hand({ name: '全國賽.cheer', bytes: writeFlowFile(contest(), {}) });
 		await settle();
 		expect(editor.file.askingToOpen).toBe(true);
 		expect(session.flow?.name).toBe('練習二');
 		picker.resolve(null);
 		await picking;
+		expect(editor.file.askingToOpen).toBe(true);
 		disconnect();
 	});
 
-	it('交來的檔還在問、選檔畫面選到了檔：開選到的，收掉交來那一題，之後交來的照常開', async () => {
+	it('交來的檔還在問、選檔畫面選到了檔：改問選到的（U135：打得開才問），丟掉就開選到的，之後交來的照常開', async () => {
 		const { shell, hand } = handShell();
 		fakeHost({ shell });
 		const picker = later<{ file: File; saver: ReturnType<typeof fakeSaver>['saver'] }>();
@@ -358,13 +355,14 @@ describe('選檔畫面還開著時從「檔案」交來檔（#384 審查）', ()
 		await settle();
 		editor.file.create(practice());
 		session.change(flowOf(renameFlow(session.flow!, '練習二')));
-		let picking: Promise<void> | undefined;
-		editor.file.mayChoose(() => (picking = editor.file.pick()));
-		await editor.file.answer('discard');
+		const picking = editor.file.pick();
 		hand({ name: '全國賽.cheer', bytes: writeFlowFile(contest(), {}) });
 		await settle();
 		expect(editor.file.askingToOpen).toBe(true);
 		picker.resolve({ file: new File([writeFlowFile(practice(), {}).slice()], '練習.cheer'), saver: fakeSaver().saver });
+		await settle();
+		expect(editor.file.askingToOpen).toBe(true);
+		await editor.file.answer('discard');
 		await picking;
 		await settle();
 		expect(session.flow?.name).toBe('練習');
@@ -396,7 +394,7 @@ describe('選檔畫面還開著時從「檔案」交來檔（#384 審查）', ()
 });
 
 describe('選檔畫面選了打不開的檔（#384）', () => {
-	it('答應丟掉修改後選了不是流程檔的：之後從「檔案」交來的檔照樣先問', async () => {
+	it('有沒存的修改、選了不是流程檔的：不問，說打不開；之後從「檔案」交來的檔照樣先問', async () => {
 		const { shell, hand } = handShell();
 		fakeHost({ shell });
 		const { editor, session } = testEditor(null, { pickFlowFile: async () => ({ file: new File(['hello'], '筆記.cheer'), saver: fakeSaver().saver }) });
@@ -404,11 +402,10 @@ describe('選檔畫面選了打不開的檔（#384）', () => {
 		await settle();
 		editor.file.create(practice());
 		session.change(flowOf(renameFlow(session.flow!, '練習二')));
-		let picking: Promise<void> | undefined;
-		expect(editor.file.mayChoose(() => (picking = editor.file.pick()))).toBe(false);
-		await editor.file.answer('discard');
-		await picking;
+		await editor.file.pick();
+		expect(editor.file.asking).toBe(false);
 		expect(session.flow?.name).toBe('練習二');
+		expect(session.notice).toContain('打不開「筆記.cheer」');
 		hand({ name: '全國賽.cheer', bytes: writeFlowFile(contest(), {}) });
 		await settle();
 		expect(editor.file.askingToOpen).toBe(true);
