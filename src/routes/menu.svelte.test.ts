@@ -41,14 +41,14 @@ describe('上方列的「選單」', () => {
 		expect(bar.queryByRole('link', { name: /使用說明/ })).toBeNull();
 	});
 
-	it('點「選單」出現五樣、分三組；報讀軟體讀得出會打開小窗、開著還是關著', async () => {
+	it('點「選單」出現六樣、分三組；報讀軟體讀得出會打開小窗、開著還是關著', async () => {
 		await withSample();
 		expect(menuButton().getAttribute('aria-haspopup')).toBe('dialog');
 		expect(menuButton().getAttribute('aria-expanded')).toBe('false');
 		expect(menuPop()).toBeNull();
 		await fireEvent.click(menuButton());
 		expect(menuButton().getAttribute('aria-expanded')).toBe('true');
-		expect(menuItems()).toEqual(['開啟流程檔', '新建', '｜', '輸出影片', '流程設定', '｜', '使用說明']);
+		expect(menuItems()).toEqual(['開啟流程檔', '新建', '回首頁', '｜', '輸出影片', '流程設定', '｜', '使用說明']);
 	});
 
 	it('點外面、再點一次「選單」、按 Esc 都會關；Esc 關的時候選到的動作還在，焦點回到「選單」', async () => {
@@ -77,7 +77,7 @@ describe('上方列的「選單」', () => {
 		await withSample();
 		await fireEvent.click(menuButton());
 		const items = [...menuPop()!.querySelectorAll<HTMLElement>('button, a')];
-		expect(items).toHaveLength(5);
+		expect(items).toHaveLength(6);
 		for (const el of items) {
 			expect(el.tabIndex).toBe(0);
 			expect(menuButton().compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -195,14 +195,14 @@ describe('選單裡每一項照原本的規則', () => {
 		vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: coarse)' }));
 		await withSample();
 		await fireEvent.click(menuButton());
-		expect(menuItems()).toEqual(['開啟流程檔', '新建', '｜', '流程設定', '｜', '使用說明']);
+		expect(menuItems()).toEqual(['開啟流程檔', '新建', '回首頁', '｜', '流程設定', '｜', '使用說明']);
 	});
 
-	it('練習：只有開啟流程檔、新建、使用說明', async () => {
+	it('練習：只有開啟流程檔、新建、回首頁、使用說明', async () => {
 		render(Page, editorPage(practiceFlow()).props);
 		await fireEvent.click(screen.getByRole('button', { name: '練習' }));
 		await fireEvent.click(menuButton());
-		expect(menuItems()).toEqual(['開啟流程檔', '新建', '｜', '使用說明']);
+		expect(menuItems()).toEqual(['開啟流程檔', '新建', '回首頁', '｜', '使用說明']);
 	});
 });
 

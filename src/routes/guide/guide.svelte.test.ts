@@ -426,7 +426,7 @@ describe('上方列：永遠一行，不常按的五樣在「選單」裡（#281
 		const top = row('上方列');
 		expect(top).toContain('左邊是「選單」、流程名字、「編排」「練習」切換');
 		expect(top).toContain('右邊是「編輯｜檢視」切換、「復原」「重做」「八拍表」「存檔」');
-		expect(row('選單')).toContain('「開啟流程檔」「新建」「輸出影片」「流程設定」「使用說明」');
+		expect(row('選單')).toContain('「開啟流程檔」「新建」「回首頁」「輸出影片」「流程設定」「使用說明」');
 		const map = [...document.querySelectorAll('img')].find((img) => img.alt.startsWith('編輯畫面的四個區域'))!;
 		for (const words of ['選單', '流程名字', '編排｜練習', '播放區', '編輯｜檢視', '復原', '重做', '八拍表', '存檔']) {
 			expect(map.alt, words).toContain(words);

@@ -8,7 +8,7 @@ import type { Shell } from '#lib/host.js';
 export const WEB_UPDATE_FEATURE = 'webUpdate';
 
 /**
- * 回到首頁後等多久才換：離開流程時草稿是回到首頁以後才寫進去的（flow-file 的 leaveToHome），
+ * 回到首頁後等多久才換：離開流程時草稿在換掉之前才開始寫（flow-file 的 #leave），回到首頁時可能還沒寫完，
  * 先讓它寫完，重新載入才不會把正在寫的草稿弄丟。
  */
 export const SETTLE_MS = 1000;

@@ -265,7 +265,8 @@
 
 	<!-- novalidate：必填和人數上限由流程核心判斷 -->
 	<!-- 改了加隊員的欄位就告訴 Ask，收掉上次被擋的原因；字還沒送出，⌘Z 交給瀏覽器（data-native-undo） -->
-	<form class="add" data-native-undo novalidate onsubmit={add} oninput={() => ask.edited()} onchange={() => ask.edited()}>
+	<!-- 名字框有字還沒加：標 data-unsent，換流程、關分頁前先問（#407） -->
+	<form class="add" data-native-undo data-unsent={names.trim() !== '' || undefined} novalidate onsubmit={add} oninput={() => ask.edited()} onchange={() => ask.edited()}>
 		<b class="add-title">{m.members_panel_add()}</b>
 		{#if full}<p class="full">{m.members_panel_full({ n: flow.members.length, max: MAX_MEMBERS })}</p>{/if}
 		<label class="names">

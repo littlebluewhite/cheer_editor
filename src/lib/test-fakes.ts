@@ -250,12 +250,13 @@ export function fakeTabs(): OpenTabChannel {
 export const fakeDecode = async () => ({ durationSec: 30, peaks: [] });
 
 /**
- * 假的沒送出的字：測試自己設 pending（欄位裡打了字還沒送出）和 onflush（送出時欄位交給流程的改動）；
+ * 假的沒送出的字：測試自己設 pending（欄位裡打了字還沒送出）、unsentForm（還沒送出的表單裡有字）和 onflush（送出時欄位交給流程的改動）；
  * 送出、當作已送出都是清掉。
  */
-export function fakePendingInput(): PendingInput & { pending: boolean; onflush: () => void } {
+export function fakePendingInput(): PendingInput & { pending: boolean; unsentForm: boolean; onflush: () => void } {
 	return {
 		pending: false,
+		unsentForm: false,
 		onflush: () => {},
 		flush() {
 			if (this.pending) this.onflush();
