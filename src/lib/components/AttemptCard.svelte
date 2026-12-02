@@ -85,20 +85,24 @@
 		edit = edit?.id === attempt.id ? null : session.drill.edit(() => action, attempt.id, ask);
 	}
 
-	/** 刪掉這天的某一次的提示，例：已刪掉 ·✓（第 4 次）。 */
-	const removedText = (attempt: Attempt) =>
-		t.practice_removed_rep({ marks: attemptText(action, attempt), n: today.indexOf(attempt) + 1 });
+	/** 現在流程裡動作 actionId 的紀錄（卡片的 action 可能還沒跟上：剛存好的那一下）。 */
+	const recordsNow = (actionId: string) => session.flow!.actions.find((a) => a.id === actionId)?.successRate?.records ?? [];
+	/** 刪掉某一次的提示，例：已刪掉 ·✓（第 4 次）；第幾次照那一次自己的組和日期算。 */
+	function removedText(of: Action, attempt: Attempt): string {
+		const day = recordsNow(of.id).filter((r) => r.who === attempt.who && r.date === attempt.date);
+		return t.practice_removed_rep({ marks: attemptText(of, attempt), n: day.findIndex((r) => r.id === attempt.id) + 1 });
+	}
 	/** 環節的名字，照畫面的語言（教練取的名字照原樣）。 */
 	const phaseText = (p: Phase) => whyText(phaseWhy(p));
 
-	/** 刪掉這天的某一次，提示寫刪了哪一次、旁邊「救回」。 */
-	function remove(attempt: Attempt) {
+	/** 刪掉動作 of 的某一次（預設這張卡的動作），提示寫刪了哪一次、旁邊「救回」。 */
+	function remove(attempt: Attempt, of: Action = action) {
 		removeWithRestore(
 			ask,
 			session,
-			removedText(attempt),
-			{ name: 'deleteAttempt', args: [action.id, attempt.id] },
-			({ attempt, index }) => ({ name: 'restoreAttempt', args: [action.id, attempt, index] })
+			removedText(of, attempt),
+			{ name: 'deleteAttempt', args: [of.id, attempt.id] },
+			({ attempt, index }) => ({ name: 'restoreAttempt', args: [of.id, attempt, index] })
 		);
 	}
 
@@ -107,15 +111,19 @@
 		remove(attempt);
 	}
 
-	/** 存好了：提示寫記了誰、記了什麼（例：已記下 小B ✗），旁邊「刪掉」只刪這一次（U108）。 */
+	/**
+	 * 存好了：提示寫記了誰、記了什麼（例：已記下 小B ✗），旁邊「刪掉」只刪這一次（U108）。
+	 * 存的那個動作先記下來：提示還在時換了動作，卡片的 action 就變成別的動作了。
+	 */
 	function savedNotice(id: string) {
-		const saved = session.flow!.actions.find((a) => a.id === action.id)?.successRate?.records.find((r) => r.id === id);
+		const of = action;
+		const saved = recordsNow(of.id).find((r) => r.id === id);
 		if (!saved) return;
-		session.toast(t.practice_saved_rep({ name, marks: attemptText(action, saved) }), {
+		session.toast(t.practice_saved_rep({ name, marks: attemptText(of, saved) }), {
 			label: t.practice_delete_saved(),
 			run: () => {
-				const attempt = today.find((r) => r.id === id);
-				if (attempt) remove(attempt);
+				const attempt = recordsNow(of.id).find((r) => r.id === id);
+				if (attempt) remove(attempt, of);
 			}
 		});
 	}
@@ -543,6 +551,7 @@
 	}
 	.all-ok {
 		display: inline-grid;
+		place-items: center;
 	}
 	.all-ok > span {
 		grid-area: 1 / 1;

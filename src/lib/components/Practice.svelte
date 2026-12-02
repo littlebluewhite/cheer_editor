@@ -55,8 +55,11 @@
 
 	/** 最晚選到今天（未來還沒練）。 */
 	const today = localDate();
-	/** 記在以前的日子（補記）：日期旁邊一直寫「補記：11/25」，有「回今天」（U23），之後記的才不會不知不覺都記到舊日期。 */
-	const backfill = $derived(date !== localDate());
+	/**
+	 * 記在以前的日子（補記）：日期旁邊一直寫「補記：11/25」，有「回今天」（U23），之後記的才不會不知不覺都記到舊日期。
+	 * 不能記的（雲端流程的檢視者）只看總表，沒有補記這回事，不寫。
+	 */
+	const backfill = $derived(date !== localDate() && !session.practice.cannotRecord);
 
 	/** 日期框清空了、打了未來的日子，就回到原來的日期（一次一定要有日期）。 */
 	function changeDate(input: HTMLInputElement) {

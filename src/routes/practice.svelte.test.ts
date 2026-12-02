@@ -215,6 +215,19 @@ describe('練習：記錄頁記分段練', () => {
 	});
 });
 
+describe('練習：存好的提示', () => {
+	it('「已記下 小A ✗」還在時換了日期、換了動作，按「刪掉」照樣刪那一次，寫出刪了哪一次（U108）', async () => {
+		const { session } = await practice();
+		await pickAction('騰翻');
+		await tap('小A', '翻法 騰翻', '失敗');
+		await fireEvent.change(screen.getByLabelText('日期') as HTMLInputElement, { target: { value: '2026-11-01' } });
+		await pickAction('技巧·Lib');
+		await fireEvent.click(screen.getByRole('button', { name: '刪掉' }));
+		expect(session.flow!.actions.find((a) => a.id === 'x3')!.successRate!.records).toEqual([]);
+		expect(screen.getByRole('status').textContent).toBe('已刪掉 ✗（第 1 次）');
+	});
+});
+
 describe('練習：紀錄不進復原', () => {
 	/** 在編排幫拋投的拍點格子選 2-1 到 2-4 加環節「拋法 拋投」（復原紀錄多一步），再切到練習。 */
 	async function withOneStep() {
@@ -643,6 +656,14 @@ describe('練習：日期', () => {
 		expect(date().value).toBe(localDate());
 		expect(screen.queryByText(/補記/)).toBeNull();
 		expect(back()).toBeNull();
+	});
+
+	it('不能記的（雲端流程的檢視者，只看總表）選以前的日子：不寫「補記」', async () => {
+		const { session } = await practice();
+		session.practice = { ...session.practice, cannotRecord: '只能看' };
+		await flush();
+		await fireEvent.change(screen.getByLabelText('日期'), { target: { value: '2026-11-01' } });
+		expect(screen.queryByText(/補記/)).toBeNull();
 	});
 });
 

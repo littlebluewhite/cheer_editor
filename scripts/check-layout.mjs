@@ -4530,6 +4530,29 @@ await check('流程設定：任務角色的名字框放得下 8 個字（U91）'
 
 // ---------- 練習（#424）：LAYOUT_ONLY='#424' 只跑這幾條 ----------
 
+// 這一條只點記號不存（不留草稿），放在前面：下一條要再開一次同一支練習用的流程
+await check('390×844（觸控）練習記錄卡：第一下就點 ✗，「全部 ✓ 存」換成「其他補 ✓ 存」，存檔鈕和下面的記號不動（#424，U107）', async () => {
+	await setTouchViewport(390, 844);
+	try {
+		await openPracticeFlow();
+		await waitFor(async () => {
+			const go = await rectOf('.topbar .view button:last-child');
+			await tap(go.x, go.y);
+			return js(`return !!document.querySelector('.card .phase .mark')`);
+		}, 30);
+		const fail = await js(`const b = document.querySelector('.card .phase:nth-child(2) .mark.fail');
+			b.scrollIntoView({ block: 'center' });
+			const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 };`);
+		return await staysPut(
+			{ 存這一次: '.card .save', 存檔鈕: '.card .all-ok', 下法的勾: '.card .phase:nth-child(3) .mark.ok' },
+			() => tap(fail.x, fail.y),
+			`document.querySelector('.card .all-ok > span:last-child:not(.gone)')`
+		);
+	} finally {
+		await clearTouch();
+	}
+});
+
 await check('844×390、667×375（觸控，手機橫拿）練習記錄頁：第一張卡從名字到「全部 ✓ 存」不用上下捲就整個看得到（#424，U120）', async () => {
 	await setTouchViewport(844, 390);
 	try {
@@ -4549,32 +4572,21 @@ await check('844×390、667×375（觸控，手機橫拿）練習記錄頁：第
 		// 每天的表在卡片下面，不疊到卡片上；練習畫面不超出畫面，往下捲得到每天的表
 		const fits = (r) =>
 			!!r.第一張卡 && r.卡名字[1] >= r.上方列[3] && r.全部存[3] <= r.畫面高 && r.每天的表[1] >= r.卡片區[3] && r.練習畫面[3] <= r.畫面高 && r.捲得動;
-		const wide = await measure();
+		// 存好一次：「已記下…・刪掉」浮在畫面上（留 10 秒），不能蓋住存檔鈕和記號，不然接著按會按到「刪掉」
+		const free = () =>
+			js(`return Object.fromEntries(Object.entries({ 存這一次: '.card .save', 存檔鈕: '.card .all-ok', 下法的勾: '.card .phase:nth-child(3) .mark.ok', 下法的叉: '.card .phase:nth-child(3) .mark.fail' }).map(([k, s]) => {
+				const e = document.querySelector(s); const r = e.getBoundingClientRect(); const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+				return [k, !!t && e.contains(t)]; }))`);
+		const ok = await rectOf('.card .phase .mark.ok');
+		await tap(ok.x, ok.y);
+		const save = await rectOf('.card .save');
+		await tap(save.x, save.y);
+		const toasted = await js(`return [...document.querySelectorAll('.toast')].some((t) => t.getClientRects().length && t.textContent.includes('已記下'))`);
+		const wide = { ...(await measure()), 提示出現了: toasted, 點得到: await free() };
 		await setTouchViewport(667, 375);
-		const small = await measure();
-		return { ok: fits(wide) && fits(small), value: { '844×390': wide, '667×375': small } };
-	} finally {
-		await clearTouch();
-	}
-});
-
-await check('390×844（觸控）練習記錄卡：第一下就點 ✗，「全部 ✓ 存」換成「其他補 ✓ 存」，存檔鈕和下面的記號不動（#424，U107）', async () => {
-	await setTouchViewport(390, 844);
-	try {
-		await openPracticeFlow();
-		await waitFor(async () => {
-			const go = await rectOf('.topbar .view button:last-child');
-			await tap(go.x, go.y);
-			return js(`return !!document.querySelector('.card .phase .mark')`);
-		}, 30);
-		const fail = await js(`const b = document.querySelector('.card .phase:nth-child(2) .mark.fail');
-			b.scrollIntoView({ block: 'center' });
-			const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 };`);
-		return await staysPut(
-			{ 存這一次: '.card .save', 存檔鈕: '.card .all-ok', 下法的勾: '.card .phase:nth-child(3) .mark.ok' },
-			() => tap(fail.x, fail.y),
-			`document.querySelector('.card .all-ok > span:last-child:not(.gone)')`
-		);
+		const small = { ...(await measure()), 點得到: await free() };
+		const clear = (r) => Object.values(r.點得到).every(Boolean);
+		return { ok: fits(wide) && fits(small) && toasted && clear(wide) && clear(small), value: { '844×390': wide, '667×375': small } };
 	} finally {
 		await clearTouch();
 	}
