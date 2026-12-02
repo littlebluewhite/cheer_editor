@@ -187,6 +187,8 @@
 			<p>{t.run_through_together_hint()}</p>
 		{/if}
 		<p>{t.run_through_how()}</p>
+		<!-- 只有印出來才有（U20）：紙上看得出是哪支流程、哪天 -->
+		<p class="print-only">{t.run_through_print_meta({ routine: flow.name, date: run.date })}</p>
 	</header>
 
 	{#if together}
@@ -209,6 +211,8 @@
 		<section class="block" class:off aria-label={whyText(actionWhy(action))}>
 			<div class="head">
 				<h4><span class="swatch" style:--c={actionColor(action)}></span>{whyText(actionWhy(action))}</h4>
+				<!-- 按鈕不印：紙上寫出這個動作沒做，不是沒填（U20） -->
+				{#if off}<span class="print-only">{t.run_through_skipped()}</span>{/if}
 				<button type="button" class="stop" aria-pressed={off} onclick={() => table.toggleSkip(action.id)}>{t.run_through_not_done()}</button>
 				{#if index < blocks.length - 1}
 					<button type="button" class="stop" aria-pressed={table.restSkipped(action.id)} onclick={() => table.toggleRest(action.id)}
@@ -262,37 +266,38 @@
 		</section>
 	{/each}
 
-	{#if ask.error}<p class="error" {@attach revealAlert(ask.failures)}>{ask.error}</p>{/if}
+	<!-- 黏在練習畫面底下（U99）：動作多、表很長時，存、取消、列印和取消時問的那一句不用捲到最下面 -->
+	<div class="actions">
+		{#if ask.error}<p class="error" {@attach revealAlert(ask.failures)}>{ask.error}</p>{/if}
 
-	{#if confirming}
-		<ConfirmList
-			message={t.run_through_discard_question()}
-			items={[]}
-			confirmLabel={t.run_through_discard()}
-			cancelLabel={t.run_through_keep_recording()}
-			onconfirm={discard}
-			oncancel={() => {
-				confirming = false;
-				leaving = null;
-			}}
-		/>
-	{:else}
-		<footer>
-			<button type="button" class="primary" disabled={!!together && !entries.length} onclick={save}
-				>{together
-					? (entries.length === 1 ? t.run_through_save_mine_one : t.run_through_save_mine)({ n: entries.length })
-					: t.run_through_save()}</button
-			>
-			<button type="button" onclick={cancel}>{t.practice_cancel()}</button>
-			<button type="button" onclick={printPage}><Icon name="print" />{t.print_print()}</button>
-		</footer>
-	{/if}
+		{#if confirming}
+			<ConfirmList
+				message={t.run_through_discard_question()}
+				items={[]}
+				confirmLabel={t.run_through_discard()}
+				cancelLabel={t.run_through_keep_recording()}
+				onconfirm={discard}
+				oncancel={() => {
+					confirming = false;
+					leaving = null;
+				}}
+			/>
+		{:else}
+			<footer>
+				<button type="button" class="primary" disabled={!!together && !entries.length} onclick={save}
+					>{together
+						? (entries.length === 1 ? t.run_through_save_mine_one : t.run_through_save_mine)({ n: entries.length })
+						: t.run_through_save()}</button
+				>
+				<button type="button" onclick={cancel}>{t.practice_cancel()}</button>
+				<button type="button" onclick={printPage}><Icon name="print" />{t.print_print()}</button>
+			</footer>
+		{/if}
+	</div>
 </section>
 
 <style>
 	.sheet {
-		--ok: #15803d;
-		--minor: #b45309;
 		display: grid;
 		/* 人多時只有表格自己左右捲（.scroll），不把畫面撐開 */
 		grid-template-columns: minmax(0, 1fr);
@@ -442,6 +447,24 @@
 		display: flex;
 		gap: 8px;
 	}
+	/* 黏在練習畫面底下（U99）：表比畫面長時，按鈕列一直看得到。
+	   -24px：練習畫面下面留的空白（Practice 的 padding-bottom）也蓋住，按鈕列下面不露出捲過去的表 */
+	.actions {
+		position: sticky;
+		bottom: -24px;
+		z-index: 2;
+		display: grid;
+		gap: 8px;
+		margin: 0 -12px -12px;
+		padding: 10px 12px 12px;
+		background: var(--surface);
+		border-top: 1px solid var(--line);
+		border-radius: 0 0 10px 10px;
+	}
+	/* 印出來才有（U20）：流程名字和日期、「這次沒做」 */
+	.print-only {
+		display: none;
+	}
 	@media (pointer: coarse) {
 		.slot {
 			min-height: 56px;
@@ -459,6 +482,20 @@
 		.stop,
 		footer {
 			display: none;
+		}
+		.actions {
+			position: static;
+			margin: 0;
+			padding: 0;
+			border: 0;
+		}
+		header p.print-only {
+			display: block;
+			color: var(--text);
+		}
+		.head .print-only {
+			display: inline;
+			font-weight: 600;
 		}
 		.scroll {
 			overflow: visible;

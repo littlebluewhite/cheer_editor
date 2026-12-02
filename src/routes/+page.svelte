@@ -1171,9 +1171,16 @@
 											})}><Icon name="video" />{m.editor_export_video()}</button
 									>
 								{/if}
-								<button type="button" disabled={!session.editable} onclick={() => fromMenu(() => (settingsOpen = true))}
-									><Icon name="settings" />{m.editor_flow_settings()}</button
+								<button
+									type="button"
+									disabled={!session.editable}
+									aria-describedby={session.editable ? undefined : 'menu-settings-why'}
+									onclick={() => fromMenu(() => (settingsOpen = true))}><Icon name="settings" />{m.editor_flow_settings()}</button
 								>
+								<!-- 檢視模式灰掉：寫為什麼（U92）。只能看的（檢視者、有新版、斷線）寫那個原因，因為「編輯」也按不了 -->
+								{#if !session.editable}
+									<p class="menu-why" id="menu-settings-why">{session.readOnly || (viewOnly ? m.editor_view_only() : m.editor_flow_settings_view_only())}</p>
+								{/if}
 							{/if}
 						{/if}
 						<hr />
@@ -1470,7 +1477,8 @@
 				{#if flow.members.length === 0}
 					<div class="field-empty">
 						<b>{m.editor_field_empty()}</b>
-						<span>{m.editor_field_empty_hint()}</span>
+						<!-- 檢視模式沒有「隊員」分頁、拖不動：不教怎麼加人、拖人（U116） -->
+						{#if session.editable}<span>{m.editor_field_empty_hint()}</span>{/if}
 					</div>
 				{/if}
 				<!-- 場上的確認框和提示：找一個不蓋住場上的人、條號、「正面／裁判」、選人工具列的地方
@@ -1502,7 +1510,7 @@
 					aria-valuenow={inspectorPx}
 					aria-valuemin={INSPECTOR_MIN_PX}
 					tabindex="0"
-					title={m.editor_sidebar_divider_title()}
+					title={session.editable ? m.editor_sidebar_divider_title() : m.editor_sidebar_divider_title_view()}
 					{@attach inspectorDivider.attach}
 				></div>
 				<!-- svelte-ignore a11y_interactive_supports_focus (焦點在裡面的分頁上，←→ 從分頁冒上來；分頁列本身不用停) -->
@@ -1566,7 +1574,7 @@
 				aria-valuenow={timelineDivider.px ?? currentTimelineH()}
 				aria-valuemin={TIMELINE_MIN_PX}
 				tabindex="0"
-				title={m.editor_timeline_divider_title()}
+				title={session.editable ? m.editor_timeline_divider_title() : m.editor_timeline_divider_title_view()}
 				{@attach timelineDivider.attach}
 			></div>
 
@@ -1647,9 +1655,10 @@
 		<ShareDialog flowId={editor.file.cloudId} flowName={flow.name} onclose={() => (shareOpen = false)} />
 	{/if}
 	{#if printOpen}
+		<!-- 手機的檢視畫面看不出電腦版場上選了誰（從寬變窄還留著）：手機一律先帶「我」（U115） -->
 		<PrintSheet
 			{flow}
-			selected={session.selectedMemberIds.length === 1 ? session.selectedMemberIds[0] : myId || null}
+			selected={!narrow && session.selectedMemberIds.length === 1 ? session.selectedMemberIds[0] : myId || null}
 			onclose={() => (printOpen = false)}
 		/>
 	{/if}

@@ -760,12 +760,13 @@ export class EditorSession {
 	/**
 	 * Delete／Backspace：只刪最後點的那一個（站位或動作）。最後點的是人時不刪，提示 Delete 不刪人、要刪的先點；
 	 * 點了人又把人取消掉（最後點的沒了，之前選的動作還亮著）也一樣不刪、提示。
+	 * 改不了（檢視模式、只能看）時不教怎麼刪，直接說為什麼改不了（B32）。
 	 * 回傳有沒有處理（頁面拿來 preventDefault）。
 	 */
 	deleteKey(): boolean {
 		if (this.#picked === 'formation' && this.#formationId) this.removeFormation(this.#formationId);
 		else if (this.#picked === 'action' && this.#actionId) this.removeAction(this.#actionId);
-		else if (this.#memberIds.length || this.#actionId || this.#formationId) this.notice = m.session_pick_to_delete();
+		else if (this.#memberIds.length || this.#actionId || this.#formationId) this.notice = this.#locked() || m.session_pick_to_delete();
 		else return false;
 		return true;
 	}

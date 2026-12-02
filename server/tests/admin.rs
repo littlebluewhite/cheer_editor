@@ -503,7 +503,7 @@ async fn changing_email_notifies_old_and_new_and_refuses_someone_elses(db: sqlx:
             &admin,
         )
         .await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(status, StatusCode::OK);
     let mails = s.mails()[sent..].to_vec();
     let mut to: Vec<&str> = mails.iter().map(|m| m.to.as_str()).collect();
     to.sort();
@@ -755,27 +755,135 @@ async fn email_change_revokes_password_links(db: sqlx::PgPool) {
                 &admin,
             )
             .await;
-        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(status, StatusCode::OK);
     }
     assert!(!s.link_works(&reset).await);
     assert!(!s.link_works(&invite).await);
     assert_eq!(s.set_password(&invite, GOOD).await, StatusCode::GONE);
+}
 
-    // 還沒設密碼的人看起來是邀請過期，重寄一封到新信箱就能用
+#[sqlx::test]
+async fn changing_to_the_same_email_does_nothing(db: sqlx::PgPool) {
+    // B16：填一樣的 email（大小寫、前後空白不同也算一樣）：回成功、說一樣，不寄信、邀請照樣能用
+    let s = Server::new(db);
+    let admin = s.admin().await;
+    let (wang, _) = s
+        .add_with_password(&admin, "wang@example.com", "王教練")
+        .await;
+    let mei = s.add(&admin, "mei@example.com", "陳小美").await;
+    let invite = s.link_token_to("mei@example.com");
+    let sent = s.mails().len();
+
+    for (id, same) in [(mei, " MEI@example.com "), (wang, "wang@example.com")] {
+        let (status, json) = s
+            .post(
+                &format!("/api/admin/users/{id}/email"),
+                json!({ "email": same }),
+                &admin,
+            )
+            .await;
+        assert_eq!(
+            (status, json),
+            (StatusCode::OK, json!({ "same": true, "inviteSent": false })),
+            "{same}"
+        );
+    }
+    assert_eq!(s.mails().len(), sent, "沒寄信");
     assert_eq!(
-        s.row(&admin, "mei2@example.com").await["status"],
+        s.row(&admin, "mei@example.com").await["status"],
+        json!({ "kind": "invited", "hoursLeft": 24 })
+    );
+    assert!(s.link_works(&invite).await, "邀請還能用");
+}
+
+#[sqlx::test]
+async fn changing_the_email_of_someone_without_a_password_mails_a_new_invite(db: sqlx::PgPool) {
+    // U32：還沒設密碼的人改了 email：新信箱收到新的邀請，舊信箱收到通知，回應說寄了邀請
+    let s = Server::new(db);
+    let admin = s.admin().await;
+    let mei = s.add(&admin, "mei@example.com", "陳小美").await;
+    let old = s.link_token_to("mei@example.com");
+    s.pass(Duration::hours(30));
+    assert_eq!(
+        s.row(&admin, "mei@example.com").await["status"],
         json!({ "kind": "inviteExpired" })
     );
-    let (status, _) = s
+    let sent = s.mails().len();
+
+    let (status, json) = s
         .post(
-            &format!("/api/admin/users/{mei}/resend-invite"),
-            json!({}),
+            &format!("/api/admin/users/{mei}/email"),
+            json!({ "email": "mei2@example.com" }),
             &admin,
         )
         .await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        (status, json),
+        (StatusCode::OK, json!({ "same": false, "inviteSent": true }))
+    );
+    let mails = s.mails()[sent..].to_vec();
+    let mut to: Vec<&str> = mails.iter().map(|m| m.to.as_str()).collect();
+    to.sort();
+    assert_eq!(to, ["mei2@example.com", "mei@example.com"]);
+    let notice = mails.iter().find(|m| m.to == "mei@example.com").unwrap();
+    assert!(
+        notice.text.contains("mei2@example.com") && !notice.text.contains("set-password"),
+        "{}",
+        notice.text
+    );
+    let invite = mails.iter().find(|m| m.to == "mei2@example.com").unwrap();
+    assert_eq!(invite.subject, "邀請你使用競技啦啦隊流程編輯器");
+    assert!(!invite.text.contains("之後請用"), "{}", invite.text);
+
+    assert_eq!(
+        s.row(&admin, "mei2@example.com").await["status"],
+        json!({ "kind": "invited", "hoursLeft": 24 })
+    );
+    assert!(!s.link_works(&old).await);
     let fresh = s.link_token_to("mei2@example.com");
     assert_eq!(s.set_password(&fresh, GOOD).await, StatusCode::OK);
+}
+
+#[sqlx::test]
+async fn changing_the_email_of_someone_who_can_log_in_or_is_disabled_sends_no_invite(
+    db: sqlx::PgPool,
+) {
+    let s = Server::new(db);
+    let admin = s.admin().await;
+    let (wang, _) = s
+        .add_with_password(&admin, "wang@example.com", "王教練")
+        .await;
+    let fang = s.add(&admin, "fang@example.com", "李小芳").await;
+    s.post(
+        &format!("/api/admin/users/{fang}/disable"),
+        json!({}),
+        &admin,
+    )
+    .await;
+    let sent = s.mails().len();
+    for (id, new) in [(wang, "wang2@example.com"), (fang, "fang2@example.com")] {
+        let (status, json) = s
+            .post(
+                &format!("/api/admin/users/{id}/email"),
+                json!({ "email": new }),
+                &admin,
+            )
+            .await;
+        assert_eq!(
+            (status, json),
+            (
+                StatusCode::OK,
+                json!({ "same": false, "inviteSent": false })
+            ),
+            "{new}"
+        );
+    }
+    assert!(
+        s.mails()[sent..]
+            .iter()
+            .all(|m| !m.text.contains("set-password")),
+        "沒有設密碼連結"
+    );
 }
 
 /// 等到有 n 個連線在等鎖（最多 60 秒）。
@@ -844,7 +952,7 @@ async fn a_reset_mailed_while_the_email_changes_does_not_work_from_the_old_mailb
     };
     let ((reset, _), (change, _)) = tokio::join!(reset, change_then_release);
     assert_eq!(reset, StatusCode::NO_CONTENT);
-    assert_eq!(change, StatusCode::NO_CONTENT);
+    assert_eq!(change, StatusCode::OK);
 
     let link = format!("{SITE}/set-password#");
     for mail in s.mails().iter().filter(|m| m.to == "wang@example.com") {
@@ -903,7 +1011,7 @@ async fn a_forgot_password_mail_sent_while_the_email_changes_does_not_work_from_
         blocker.commit().await.unwrap();
     };
     let ((change, _), ()) = tokio::join!(change, release);
-    assert_eq!(change, StatusCode::NO_CONTENT);
+    assert_eq!(change, StatusCode::OK);
     // 改 email 寄兩封通知，忘記密碼寄一封
     let mailed = async {
         while s.mails().len() < before + 3 {

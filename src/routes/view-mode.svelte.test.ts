@@ -2,7 +2,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { placeCue, updateAction } from '#lib/core';
+import { createFlow, placeCue, updateAction } from '#lib/core';
 import { Ask } from '#lib/ask.svelte.js';
 import { m } from '#lib/paraglide/messages.js';
 import { editorPage, menuItem } from '#lib/test-fakes.js';
@@ -70,6 +70,65 @@ describe('檢視模式', () => {
 		await fireEvent.change(nameBox(), { target: { value: '美美' } });
 		expect(session.flow).toBe(before);
 		expect(nameBox().value).toBe('小美');
+	});
+
+	it('檢視模式點了人按 Delete：提示檢視模式只能看，不是編輯模式的「Delete 不刪人」（#431 B32）', async () => {
+		const session = setup();
+		await fireEvent.click(viewBtn());
+		const before = session.flow;
+		await fireEvent.pointerDown(dot('m2'), { clientX: 0, clientY: 0, button: 0 });
+		await fireEvent.pointerUp(dot('m2'), { clientX: 0, clientY: 0, button: 0 });
+		await fireEvent.keyDown(window, { key: 'Delete' });
+		const status = screen.getByRole('status').textContent;
+		expect(status).toContain('檢視模式只能看、只能播放；要改先按上方列的「編輯」');
+		expect(status).not.toContain('Delete 不刪人');
+		expect(session.flow).toBe(before);
+	});
+
+	it('檢視模式選單裡灰的「流程設定」：下面寫為什麼灰、怎麼改（#431 U92）', async () => {
+		setup();
+		await fireEvent.click(viewBtn());
+		const item = (await menuItem('流程設定')) as HTMLButtonElement;
+		expect(item.disabled).toBe(true);
+		const why = document.getElementById(item.getAttribute('aria-describedby') ?? '');
+		expect(why?.textContent).toBe('檢視模式只能看；按上方列的「編輯」才能改');
+		// 編輯模式能按：不寫原因
+		await fireEvent.click(screen.getByRole('button', { name: '選單' }));
+		await fireEvent.click(editBtn());
+		const editing = (await menuItem('流程設定')) as HTMLButtonElement;
+		expect(editing.disabled).toBe(false);
+		expect(editing.getAttribute('aria-describedby')).toBeNull();
+	});
+
+	it('檢視模式的走位條不教怎麼拖來改；分界線不叫人按藏起來的「版面回原狀」（#431 U116）', async () => {
+		setup();
+		// 播放頭停在 3-5&，拖小美：插站位 2，小美有一條走位條
+		await fireEvent.pointerDown(document.querySelector('[data-ruler]')!, { clientX: 8.25 * 16, button: 0, altKey: true });
+		await fireEvent.pointerUp(window);
+		await drag('m1');
+		const walk = () => document.querySelector('[data-lane="m1"] [data-walk]')!.getAttribute('title')!;
+		const dividers = () => [...document.querySelectorAll('[role="separator"]')].map((d) => d.getAttribute('title')!);
+		expect(walk()).toContain('拖左端改出發');
+		expect(dividers().every((t) => t.includes('版面回原狀'))).toBe(true);
+
+		await fireEvent.click(viewBtn());
+		expect(walk()).toContain('點一下選這個人');
+		expect(walk()).not.toContain('拖');
+		expect(dividers()).toHaveLength(2);
+		for (const t of dividers()) {
+			expect(t).not.toContain('版面回原狀');
+			expect(t).toContain('雙擊');
+		}
+	});
+
+	it('檢視模式的空場地：只寫場上還沒有人，不教到「隊員」加人、拖人（#431 U116）', async () => {
+		const { props } = editorPage(flowOf(createFlow({ name: '空的', field: { strips: 9, layout: 'vertical' } })));
+		render(Page, props);
+		expect(document.querySelector('.field-empty')!.textContent).toContain('可以直接拖');
+		await fireEvent.click(viewBtn());
+		const empty = document.querySelector('.field-empty')!.textContent!;
+		expect(empty).toContain('場上還沒有人');
+		expect(empty).not.toContain('拖');
 	});
 
 	it('檢視模式下空白鍵照樣播放', async () => {
@@ -232,14 +291,33 @@ describe('檢視模式', () => {
 		expect(dot('m1').classList.contains('selected')).toBe(false);
 		// 選「我」不動編輯的選取（動作表單的參加的人跟著選取，清掉就不見了）：回編輯小美還選著
 		expect(session.selectedMemberIds).toEqual(['m1']);
-		// 後選的算：再點場上的小B，標小B
+		// 再點場上的小B：多標小B，「我」（小A）還圈著（跟手機一樣，#431 U114）
 		await fireEvent.pointerDown(dot('m3'), { clientX: 0, clientY: 0, button: 0 });
 		await fireEvent.pointerUp(dot('m3'), { clientX: 0, clientY: 0, button: 0 });
 		expect(dot('m3').classList.contains('selected')).toBe(true);
-		expect(dot('m2').classList.contains('selected')).toBe(false);
+		expect(dot('m2').classList.contains('selected')).toBe(true);
+		expect(dot('m1').classList.contains('selected')).toBe(false);
 		session.selectMembers(['m1']);
 		await fireEvent.click(editBtn());
 		expect(dot('m1').classList.contains('selected')).toBe(true);
+	});
+
+	it('電腦的檢視模式選了「我」再點別人：「我」的圈和走位線還在，多畫點的那個人的（#431 U114）', async () => {
+		setup();
+		// 播放頭停在 3-5&，拖小美、小A：插站位 2，兩個人都走位
+		await fireEvent.pointerDown(document.querySelector('[data-ruler]')!, { clientX: 8.25 * 16, button: 0, altKey: true });
+		await fireEvent.pointerUp(window);
+		await drag('m1');
+		await drag('m2');
+		await fireEvent.click(viewBtn());
+		await fireEvent.change(screen.getByRole('combobox', { name: '我' }), { target: { value: 'm2' } });
+		const lines = () => [...document.querySelectorAll('[data-walk-line]')].map((l) => l.getAttribute('data-walk-line')).sort();
+		expect(lines()).toEqual(['m2']);
+		await fireEvent.pointerDown(dot('m1'), { clientX: 0, clientY: 0, button: 0 });
+		await fireEvent.pointerUp(dot('m1'), { clientX: 0, clientY: 0, button: 0 });
+		expect(dot('m2').classList.contains('selected')).toBe(true);
+		expect(dot('m1').classList.contains('selected')).toBe(true);
+		expect(lines()).toEqual(['m1', 'm2']);
 	});
 
 	it('前後八拍：兩個從 & 開始、接在一起的拍點，只亮播放頭蓋到的那一個', async () => {

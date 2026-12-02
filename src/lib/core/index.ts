@@ -125,6 +125,8 @@ export {
 	dailyTable,
 	percent,
 	periodRange,
+	RATE_FAIR,
+	RATE_GOOD,
 	rateBand,
 	rateCounts,
 	rateTable,
@@ -133,8 +135,8 @@ export {
 } from './rates';
 export type { DailyTable, DetailDay, Period, RateCounts, RateFilter, RateTable, Tally, WholeTally } from './rates';
 
-export { actionEights, beatSpanWhy, phaseRows } from './beat-range';
-export type { ActionEight, EightPiece } from './beat-range';
+export { actionEights, beatSpanWhy, cueLabels, phaseRows } from './beat-range';
+export type { ActionEight, EightPiece, LabeledPiece } from './beat-range';
 
 export { eightCountRows, eightCountView, formationNowWhy, memberNowWhy, nearbyEights, nearestEightStart, teamWho } from './eight-count';
 export type {

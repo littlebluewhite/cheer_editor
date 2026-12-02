@@ -3,7 +3,7 @@
 // 伺服器換成測試共用的假伺服器（fakeServer）：分享、房間照真的規則。
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
-import { editorPage, fakeServer, flush, type FakeCloudFlow } from '#lib/test-fakes.js';
+import { editorPage, fakeServer, flush, menuItem, type FakeCloudFlow } from '#lib/test-fakes.js';
 import { libSample } from '#lib/test-flows.js';
 import Page from './+page.svelte';
 
@@ -178,6 +178,14 @@ describe('權限和檢視模式', () => {
 			expect(s.state.flows[0].flow.name).toBe('測試');
 			document.body.innerHTML = '';
 		}
+	});
+
+	it('檢視者的選單：灰的「流程設定」下面寫只能看這支流程，不叫人按「編輯」（#431 U92）', async () => {
+		await signedIn(lin.email, [wangsFlow({ [lin.email]: 'viewer' })]);
+		await openIt();
+		const item = (await menuItem('流程設定')) as HTMLButtonElement;
+		expect(item.disabled).toBe(true);
+		expect(document.getElementById(item.getAttribute('aria-describedby') ?? '')?.textContent).toBe('你只能看這支流程');
 	});
 
 	it('開著時被降成檢視者：馬上換檢視模式，還沒送到的步不算並提示', async () => {
