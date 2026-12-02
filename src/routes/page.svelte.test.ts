@@ -1141,19 +1141,19 @@ describe('站位與走位', () => {
 		await fireEvent.pointerUp(window, { clientX: 300 + dx });
 	}
 
-	it('拖縮圖挪站位：吸到最近一格，播放頭跟過去，提示改到哪和「復原」；手滑幾 px 不算拖', async () => {
+	it('拖縮圖挪站位：吸到最近的整拍，播放頭跟過去，提示改到哪和「復原」；手滑幾 px 不算拖', async () => {
 		await setup();
 		await seek(8.25);
 		await dragFirstMember(); // 站位 2 在 3-5&（8.2 秒）
 		await seek(0);
 		await dragThumb(2, -5);
 		expect(thumbLeft(2)).toBeCloseTo(131.2);
-		// 往左 52 px（3.25 秒），吸到 5 秒的 2-5&
+		// 往左 52 px（3.25 秒）到 4.95 秒：吸到最近的整拍 2-5（4.8 秒），不停在半拍 2-5&（B30）
 		await dragThumb(2, -52);
-		expect(thumbLeft(2)).toBeCloseTo(80);
-		expect(screen.getByLabelText('目前位置').textContent).toBe('音樂 1 2-5&');
-		expect(screen.getByText(/^拖人會/).textContent).toBe('拖人會改：站位 2（2-5&）');
-		expect(screen.getByRole('status').textContent).toBe('已改站位 2；改到 2-5&');
+		expect(thumbLeft(2)).toBeCloseTo(76.8);
+		expect(screen.getByLabelText('目前位置').textContent).toBe('音樂 1 2-5');
+		expect(screen.getByText(/^拖人會/).textContent).toBe('拖人會改：站位 2（2-5）');
+		expect(screen.getByRole('status').textContent).toBe('已改站位 2；改到 2-5');
 		// 提示的「復原」：站位回原本的時間，播放頭跟著回去（不然接著拖人會多插一張）
 		await fireEvent.click(screen.getByRole('button', { name: '復原：改站位 2' }));
 		expect(thumbLeft(2)).toBeCloseTo(131.2);
@@ -1170,7 +1170,7 @@ describe('站位與走位', () => {
 		expect(thumbLeft(2)).toBeCloseTo(131.2);
 		expect(screen.getByLabelText('目前位置').textContent).toBe('音樂 1 3-5&');
 		await fireEvent.click(screen.getByRole('button', { name: '重做' }));
-		expect(screen.getByLabelText('目前位置').textContent).toBe('音樂 1 2-5&');
+		expect(screen.getByLabelText('目前位置').textContent).toBe('音樂 1 2-5');
 	});
 
 	it('手指：沒選中的縮圖拖不動（留給時間軸捲動），點一下選中了才拖得動', async () => {
@@ -1189,7 +1189,7 @@ describe('站位與走位', () => {
 		expect(thumbLeft(2)).toBeCloseTo(131.2);
 		await fireEvent.click(thumb);
 		await drag();
-		expect(thumbLeft(2)).toBeCloseTo(80);
+		expect(thumbLeft(2)).toBeCloseTo(76.8);
 	});
 
 	it('縮圖拖過前一張：停在前一張後面那一格（最遠合法的地方），提示「已靠到邊界」；開頭那張拖不動', async () => {
@@ -1286,7 +1286,7 @@ describe('站位與走位', () => {
 		const thumb = screen.getByRole('button', { name: '站位 2' });
 		await fireEvent.pointerDown(thumb, { clientX: 300, button: 0 });
 		await fireEvent.pointerMove(window, { clientX: 248 });
-		expect(thumbLeft(2)).toBeCloseTo(80);
+		expect(thumbLeft(2)).toBeCloseTo(76.8);
 		await fireEvent.pointerCancel(window);
 		expect(thumbLeft(2)).toBeCloseTo(131.2);
 		await fireEvent.pointerUp(window, { clientX: 248 });
@@ -2107,15 +2107,15 @@ describe('場地和時間軸的分界', () => {
 		expect(editorVar()).toBe('');
 		const before = height();
 		await fireEvent.keyDown(bar(), { key: 'ArrowUp' });
+		await fireEvent.keyDown(bar(), { key: 'ArrowUp' });
+		expect(height()).toBe(before + 48);
+		expect(editorVar()).toContain(`${before + 48}px`);
+		await fireEvent.keyDown(bar(), { key: 'ArrowDown' });
 		expect(height()).toBe(before + 24);
-		expect(editorVar()).toContain(`${before + 24}px`);
-		await fireEvent.keyDown(bar(), { key: 'ArrowDown' });
-		await fireEvent.keyDown(bar(), { key: 'ArrowDown' });
-		expect(height()).toBe(before - 24);
 
 		cleanup();
 		await newFlow();
-		expect(height()).toBe(before - 24);
+		expect(height()).toBe(before + 24);
 
 		await fireEvent.dblClick(bar());
 		expect(editorVar()).toBe('');
