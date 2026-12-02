@@ -2032,14 +2032,15 @@
 		grid-template-columns: minmax(0, 1fr);
 	}
 	/* 手機的檢視畫面：上面場地（吃剩下的高度）、中間播放區、書籤（沒有就 0 高）、「我」、下面前後八拍（太長自己捲）。
-	   前後八拍固定高（畫面夠高時 34dvh，夠放這個和下一個八拍的格子，放不下自己捲）：播放時換列、內容變長變短，場地和播放鈕不上下跳（#210） */
+	   前後八拍固定高（畫面夠高時 34dvh，夠放這個和下一個八拍的格子，放不下自己捲）：播放時換列、內容變長變短，場地和播放鈕不上下跳（#210）。
+	   場地下面寫站位名稱那一行（.formation-now，連間隔約 32px）從前後八拍那一格扣：場地不因為多這一行變小（#416） */
 	.phone-view {
 		position: relative;
 		grid-column: 1 / -1;
 		min-height: 0;
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
-		grid-template-rows: minmax(160px, 1fr) auto auto auto minmax(0, 34dvh) auto;
+		grid-template-rows: minmax(160px, 1fr) auto auto auto minmax(0, calc(34dvh - 32px)) auto;
 	}
 	/* 為什麼不能編（請轉成橫的、太窄、太矮）：一行字放最下面，不跟場地搶位置；黃底深字，看得出是提醒 */
 	.phone-why {
