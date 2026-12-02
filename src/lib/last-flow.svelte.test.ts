@@ -193,7 +193,7 @@ describe('回上次那支：改過沒存的照樣算未存', () => {
 		if (opened.kind !== 'ok') throw new Error('草稿打不開');
 		// 壓縮過的長度跟著內容變：挑一個改了名字還一樣長的
 		const length = drafts.all.get(id)!.bytes.length;
-		const name = [...'杯盃季隊組區市縣'].map((c) => `全國${c}`).find((n) => writeFlowFile({ ...opened.flow, name: n }, {}).length === length);
+		const name = [...'杯盃季隊組區市縣鄉鎮村里島港城州'].map((c) => `全國${c}`).find((n) => writeFlowFile({ ...opened.flow, name: n }, {}).length === length);
 		expect(name).toBeDefined();
 		await drafts.store.save(id, writeFlowFile({ ...opened.flow, name: name! }, {}));
 		const { session } = await reopen(drafts, id);

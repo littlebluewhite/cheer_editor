@@ -12,9 +12,11 @@
 		value: string;
 		/** 只在欄位有焦點時顯示（一整排名字時用）。 */
 		quiet?: boolean;
+		/** false：打太長不切字，只把字數標紅，交給流程核心擋下、寫原因（隊員名單的名字，B37）。 */
+		clip?: boolean;
 	}
 
-	let { field, input, value, quiet = false }: Props = $props();
+	let { field, input, value, quiet = false, clip: clipping = true }: Props = $props();
 
 	const uid = $props.id();
 	let text = $state('');
@@ -43,7 +45,7 @@
 		function clip() {
 			const now = el.value;
 			const limit = charLimit(field, committed);
-			if (charCount(now) > limit) {
+			if (clipping && charCount(now) > limit) {
 				const caret = el.selectionEnd ?? now.length;
 				// 跟上次一樣的開頭：游標前多出來的那幾個一定是新打的，不能算進去；切在 emoji 中間就退到它前面。
 				const grew = Math.max(0, now.length - accepted.length);
@@ -85,7 +87,7 @@
 		// 離開欄位前先切：沒經過打字就變太長的字（自動填入之類）也照上限存，不整段被退回。
 		// capture：比畫面的 onchange 先跑，切好的字照常送出。切了也只改欄位上的字、不碰狀態（畫面換掉時也會 change，那一刻不能改狀態）。
 		const beforechange = () => {
-			if (composing || charCount(el.value) <= charLimit(field, committed)) return;
+			if (!clipping || composing || charCount(el.value) <= charLimit(field, committed)) return;
 			changing = true;
 			clip();
 			changing = false;

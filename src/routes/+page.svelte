@@ -1393,7 +1393,9 @@
 													settingsFocus = w.rule;
 													settingsOpen = true;
 												}}
-												><Icon name="warn" /><span><b>{whyText(w.title)}</b>{whyText(w.text)}</span></button
+												><Icon name="warn" /><span
+													><b>{whyText(w.title)}</b>{whyText(w.text)}<small class="rule-note">{m.editor_rule_reminder()}</small></span
+												></button
 											>
 										{:else}
 											<span class="row"><Icon name="warn" /><span><b>{whyText(w.title)}</b>{whyText(w.text)}</span></span>
@@ -2882,6 +2884,13 @@
 	.warn b {
 		display: block;
 		font-weight: 700;
+	}
+	/* 這是比賽規則的提醒、可以關掉（U52）：第一次用的教練不會以為做錯了 */
+	.warn .rule-note {
+		display: block;
+		margin-top: 2px;
+		font-size: 11px;
+		font-weight: 400;
 	}
 	/* 關著的規則警告：灰的，看得出是關著、不是沒問題。 */
 	.warn.off {

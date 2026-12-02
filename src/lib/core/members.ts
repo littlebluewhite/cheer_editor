@@ -74,7 +74,7 @@ export function addMembers(flow: Flow, inputs: NewMemberInput[]): CommandResult<
 
 /**
  * 貼上的名單加隊員：每一行是「名字」（用表單選的性別、全局角色）或「名字、性別、全局角色」三欄。
- * 三欄用 Tab 或逗號隔開；用空白隔開時，最後兩段像性別或全局角色才當三欄（名字裡可以有空白），全局角色寫 top person 也算。
+ * 三欄用 Tab、逗號或頓號隔開；用空白隔開時，最後兩段像性別或全局角色才當三欄（名字裡可以有空白），全局角色寫 top person 也算。
  * 性別認男、女、男生、女生、M、F，和選單上寫的 female、male、女性、男性；全局角色認底層、上層、base、top、飛人，
  * 和選單上寫的 top person、ベース、トップパーソン、トップ（英文不分大小寫）。
  * 全局角色寫成主底、後保這類任務角色（英文、日文的 Back spot、バックスポット 也算）：擋下並說明。三欄的行不用表單選的。
@@ -174,13 +174,14 @@ function isTaskRole(word: string): boolean {
 }
 
 /**
- * 一行切成幾欄：有 Tab 用 Tab 切，有逗號用逗號切；只有空白時，至少三段、而且最後兩段像性別或全局角色
+ * 一行切成幾欄：有 Tab 用 Tab 切，有逗號或頓號用它切；只有空白時，至少三段、而且最後兩段像性別或全局角色
  * （或任務角色、標題列）才切成「名字、性別、全局角色」，不然整行是名字。標題列（後面沒有性別的字）每個字一欄（跳過用）；
  * 性別後面是兩個字以上的全局角色或任務角色（top person、Back spot）就併成一欄。
  */
 function columns(line: string): string[] {
 	if (line.includes('\t')) return line.split('\t').map((c) => c.trim());
-	if (/[,，]/.test(line)) return line.split(/[,，]/).map((c) => c.trim());
+	// 頓號也算：欄位標題本身就寫「名字、性別、全局角色」，教練會照抄（U11）
+	if (/[,，、]/.test(line)) return line.split(/[,，、]/).map((c) => c.trim());
 	const words = line.trim().split(/\s+/);
 	if (words.length < 3) return [line.trim()];
 	// 標題列（Name Gender Main role）：第一個字是標題、後面沒有性別的字
@@ -204,7 +205,7 @@ function columns(line: string): string[] {
  * 有錯的人（沒名字、名字太長、沒選性別或全局角色、認不得的行）不加，所有錯一次列在 errors，其他人照加；
  * 一個都加不了就擋下，原因是所有錯（一行一個）。錯誤用名字標是哪一個（不寫第幾行：沒加的行留在框裡，行號會對不上），
  * 名字太長只寫前 ERROR_NAME_CHARS 個字；一樣的錯合成一行，名字列在一起（「小A」、「小B」：請選性別），每個人都一樣（含只有一個人）就不標。
- * 加了會超過 MAX_MEMBERS 人就一個都不加，原因寫還能加幾人。
+ * 加得進去的人（寫錯的行不算）加了會超過 MAX_MEMBERS 人就一個都不加，原因寫還能加幾人。
  * 新人在每一張站位各自排進那一張最靠近場地中間的空格點（不跟那一張現有的人疊到）；格點都有人了才排場外。
  */
 function addEntries(flow: Flow, entries: Entry[]): CommandResult<AddMembersResult> {
@@ -232,17 +233,18 @@ function addEntries(flow: Flow, entries: Entry[]): CommandResult<AddMembersResul
 		const names = named.map((e): Why => ({ code: 'members_quoted', name: shortName(e.name) }));
 		return { code: 'members_named', names: joined('members_list', names), problem };
 	});
+	// 上限只算加得進去的人：寫錯的行本來就不加，不能害好的行也加不進去（B36）。
+	const good = entries.filter((e) => !e.problems.length);
 	const left = MAX_MEMBERS - flow.members.length;
-	if (entries.length > left) {
+	if (good.length > left) {
 		errors.push(
 			left
-				? { code: 'members_too_many', max: MAX_MEMBERS, count: entries.length, left }
+				? { code: 'members_too_many', max: MAX_MEMBERS, count: good.length, left }
 				: { code: 'members_full', max: MAX_MEMBERS }
 		);
 	}
-	if (bad.length === entries.length || entries.length > left) return blocked(joined('members_lines', errors));
+	if (!good.length || good.length > left) return blocked(joined('members_lines', errors));
 
-	const good = entries.filter((e) => !e.problems.length);
 	const ids = newIds('m', good.length, flow.members.map((m) => m.id));
 	const added: Member[] = good.map((e, i) => {
 		const { name, gender, globalRole } = e.input!;

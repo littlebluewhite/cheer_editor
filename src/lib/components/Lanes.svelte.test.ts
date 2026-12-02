@@ -144,10 +144,11 @@ describe('泳道', () => {
 		expect(name(bars(lanes()[2])[1])).toBe('跳躍');
 	});
 
-	it('播放頭那一拍沒在動作裡的人名字變灰、標「閒」', () => {
+	it('播放頭那一拍沒在動作裡的人名字變灰、標「空檔」（不寫「閒」：太小像「開」，U54）', () => {
 		setup(0.5);
 		const idle = lanes().map((l) => l.querySelector('.idle-tag') !== null);
 		expect(idle).toEqual([false, false, true]);
+		expect(lanes()[2].querySelector('.idle-tag')?.textContent).toBe('空檔');
 		expect(lanes()[2].querySelector('.idle-tag')?.getAttribute('title')).toBe('播放頭這一拍沒在動作裡');
 	});
 

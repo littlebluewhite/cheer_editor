@@ -162,7 +162,11 @@ async function openPracticeFlow(more = '') {
 		dt.items.add(new File([writeFlowFile(flow, {})], '練習用.zip', { type: 'application/zip' }));
 		input.files = dt.files;
 		input.dispatchEvent(new Event('change', { bubbles: true }));`);
-	await waitFor(() => js(`return !!document.querySelector('.rail, .phone-view')`));
+	// 上一條檢查在這支記了沒存（草稿）：開同一個檔會先問「救回修改／用檔案」，按用檔案（跟 openSample 一樣）
+	await waitFor(async () => {
+		await js(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim().startsWith('用檔案'))?.click()`);
+		return js(`return !!document.querySelector('.rail, .phone-view')`);
+	});
 	await sleep(300);
 }
 
@@ -4129,56 +4133,144 @@ await check('1180×820（觸控，橫拿的 iPad）檢視模式的前後八拍�
 	return { ok: a.第幾個 === '7' && b.第幾個 === '10' && Math.abs(a.上緣 - b.上緣) <= 1, value: { 跳之前: a, 跳之後: b } };
 });
 
-for (const [w, h] of [[1440, 900], [1024, 768]]) {
-	await check(`${w}×${h} 段設定改 BPM 後出現「照音樂長度重算八拍數」：第一拍、敲擊測速不被推走（N48）`, async () => {
-		await setViewport(w, h);
-		// 新建一支流程，在最後加一個音樂段：段設定自己打開
-		await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` });
-		await waitFor(async () => {
-			await js(`const name = document.querySelector('.new-flow input[aria-label="流程名字"]');
-				if (!name) return;
-				name.value = '版面'; name.dispatchEvent(new Event('input', { bubbles: true }));
-				document.querySelector('.new-flow button[type=submit]').click();`);
-			await sleep(500);
-			return js(`return !!document.querySelector('button[aria-label="在最後加一段"]')`);
-		});
-		await js(`document.querySelector('button[aria-label="在最後加一段"]').click();
-			await new Promise((r) => setTimeout(r, 50));
-			[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === '＋音樂段').click();`);
-		await waitFor(() => js(`return !!document.querySelector('.seg-dialog')`));
-		// 有音樂檔才有重算鈕：載入一段 8 秒的靜音 wav，關掉再打開段設定（剛載入時重算鈕本來就在）
-		await js(`const rate = 8000, n = rate * 8, b = new DataView(new ArrayBuffer(44 + n * 2));
-			const str = (o, s) => [...s].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
-			str(0, 'RIFF'); b.setUint32(4, 36 + n * 2, true); str(8, 'WAVE'); str(12, 'fmt '); b.setUint32(16, 16, true);
-			b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, rate, true); b.setUint32(28, rate * 2, true);
-			b.setUint16(32, 2, true); b.setUint16(34, 16, true); str(36, 'data'); b.setUint32(40, n * 2, true);
-			const input = document.querySelector('.seg-dialog label.file input');
-			const dt = new DataTransfer();
-			dt.items.add(new File([b.buffer], '靜音.wav', { type: 'audio/wav' }));
-			input.files = dt.files;
-			input.dispatchEvent(new Event('change', { bubbles: true }));`);
-		await waitFor(() => js(`const d = document.querySelector('.seg-dialog'); return !!d && !d.textContent.includes('沒有音樂檔')`));
+/** 段設定裡載入一段 seconds 秒的靜音 wav（檔名 name），等它載入好。 */
+async function loadWav(name, seconds = 8) {
+	await js(`const rate = 8000, n = rate * ${seconds}, b = new DataView(new ArrayBuffer(44 + n * 2));
+		const str = (o, s) => [...s].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
+		str(0, 'RIFF'); b.setUint32(4, 36 + n * 2, true); str(8, 'WAVE'); str(12, 'fmt '); b.setUint32(16, 16, true);
+		b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, rate, true); b.setUint32(28, rate * 2, true);
+		b.setUint16(32, 2, true); b.setUint16(34, 16, true); str(36, 'data'); b.setUint32(40, n * 2, true);
+		const input = document.querySelector('.seg-dialog label.file input');
+		const dt = new DataTransfer();
+		dt.items.add(new File([b.buffer], ${JSON.stringify(name)}, { type: 'audio/wav' }));
+		input.files = dt.files;
+		input.dispatchEvent(new Event('change', { bubbles: true }));`);
+	await waitFor(() => js(`const d = document.querySelector('.seg-dialog'); return !!d && d.textContent.includes(${JSON.stringify(name + '（')})`));
+	await sleep(200);
+}
+
+/** 段設定裡要量的東西加上 class，staysPut 用 selector 找。 */
+const markSegTargets = () =>
+	js(`const d = document.querySelector('.seg-dialog');
+		const label = (t) => [...d.querySelectorAll('label')].find((l) => l.textContent.trim().startsWith(t)).querySelector('input');
+		const button = (t) => [...d.querySelectorAll('button')].find((b) => b.textContent.trim().startsWith(t));
+		label('第一拍').classList.add('lay-first');
+		label('八拍數').classList.add('lay-eights');
+		button('敲擊測速').classList.add('lay-tap');
+		button('套用').classList.add('lay-apply');
+		button('照音樂長度算').classList.add('lay-fit');`);
+
+/** 段設定的 input 打字送出（change）。 */
+const typeSegField = (label, value) =>
+	js(`const i = [...document.querySelectorAll('.seg-dialog label')].find((l) => l.textContent.trim().startsWith(${JSON.stringify(label)})).querySelector('input');
+		i.value = ${JSON.stringify(value)}; i.dispatchEvent(new Event('change', { bubbles: true }));`);
+
+/** 新建一支流程，加一個音樂段，載入一段 8 秒的靜音 wav；reopen：關掉再打開段設定（N48、#418）。 */
+async function openMusicSegment(w, h, reopen = true) {
+	await setViewport(w, h);
+	// 新建一支流程，在最後加一個音樂段：段設定自己打開
+	await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` });
+	await waitFor(async () => {
+		await js(`const name = document.querySelector('.new-flow input[aria-label="流程名字"]');
+			if (!name) return;
+			name.value = '版面'; name.dispatchEvent(new Event('input', { bubbles: true }));
+			document.querySelector('.new-flow button[type=submit]').click();`);
+		await sleep(500);
+		return js(`return !!document.querySelector('button[aria-label="在最後加一段"]')`);
+	});
+	await js(`document.querySelector('button[aria-label="在最後加一段"]').click();
+		await new Promise((r) => setTimeout(r, 50));
+		[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === '＋音樂段').click();`);
+	await waitFor(() => js(`return !!document.querySelector('.seg-dialog')`));
+	await loadWav('靜音.wav');
+	if (reopen) {
 		await js(`document.querySelector('.seg-dialog .close').click();`);
 		await waitFor(() => js(`return !document.querySelector('.seg-dialog')`));
 		await js(`[...document.querySelectorAll('.timeline .seg')].at(-1).click();`);
 		await waitFor(() => js(`const d = document.querySelector('.seg-dialog'); return !!d && !d.textContent.includes('沒有音樂檔')`));
 		await sleep(200);
-		const spots = () => js(`const at = (el) => { const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)]; };
-			const first = [...document.querySelectorAll('.seg-dialog label')].find((l) => l.textContent.trim().startsWith('第一拍')).querySelector('input');
-			const tap = [...document.querySelectorAll('.seg-dialog button')].find((b) => b.textContent.trim() === '敲擊測速');
-			return { 第一拍: at(first), 敲擊測速: at(tap) };`);
-		const before = await spots();
-		const recalcShown = `return [...document.querySelectorAll('.seg-dialog button')].some((b) => b.textContent.trim() === '照音樂長度重算八拍數' && b.checkVisibility({ visibilityProperty: true }))`;
-		const shownBefore = await js(recalcShown);
-		await js(`const i = [...document.querySelectorAll('.seg-dialog label')].find((l) => l.textContent.trim().startsWith('BPM')).querySelector('input');
-			i.value = String(Number(i.value) === 120 ? 130 : 120); i.dispatchEvent(new Event('change', { bubbles: true }));`);
-		await sleep(200);
-		const shown = await js(recalcShown);
-		const after = await spots();
+	}
+	await markSegTargets();
+}
+
+for (const [w, h] of [[1440, 900], [1024, 768]]) {
+	await check(`${w}×${h} 段設定改 BPM 後「照音樂長度算」變顯眼：第一拍、敲擊測速、波形、那顆鈕都不被推走（N48、#418 U04）`, async () => {
+		await openMusicSegment(w, h);
+		const r = await staysPut(
+			{ 第一拍: '.lay-first', 敲擊測速: '.lay-tap', 波形: '.seg-dialog .wave', 八拍數: '.lay-eights', 照音樂長度算: '.lay-fit' },
+			() => typeSegField('BPM', '120'),
+			`document.querySelector('.seg-dialog .lay-fit.attention')`
+		);
 		await press('Escape');
-		return { ok: !shownBefore && shown && JSON.stringify(before) === JSON.stringify(after), value: { 改之前就有重算鈕: shownBefore, 重算鈕出現: shown, 之前: before, 之後: after } };
+		return r;
+	});
+
+	await check(`${w}×${h} 段設定剛載入音樂（BPM 還是預設的提醒開著）就改 BPM：敲擊測速、套用、波形、照音樂長度算不動（#418 U04、U06）`, async () => {
+		await openMusicSegment(w, h, false);
+		const r = await staysPut(
+			{ 敲擊測速: '.lay-tap', 套用: '.lay-apply', 波形: '.seg-dialog .wave', 照音樂長度算: '.lay-fit' },
+			() => typeSegField('BPM', '120'),
+			`document.querySelector('.seg-dialog .lay-fit.attention')`
+		);
+		await press('Escape');
+		return r;
+	});
+
+	await check(`${w}×${h} 段設定換一首歌（換了音樂的提醒開著）再按「照音樂長度算」：那顆鈕不動（#418 U04、U06）`, async () => {
+		await openMusicSegment(w, h);
+		await loadWav('另一首.wav', 12);
+		await markSegTargets();
+		const r = await staysPut(
+			{ 照音樂長度算: '.lay-fit', 敲擊測速: '.lay-tap', 波形: '.seg-dialog .wave' },
+			() => js(`document.querySelector('.seg-dialog .lay-fit').click();`),
+			`!document.querySelector('.seg-dialog .lay-fit.attention')`
+		);
+		await press('Escape');
+		return r;
+	});
+
+	await check(`${w}×${h} 段設定自己打八拍數（灰字說不是照音樂算的）再按「照音樂長度算」：那顆鈕、敲擊測速、波形不動（#418 U04、B09）`, async () => {
+		await openMusicSegment(w, h);
+		await typeSegField('八拍數', '3');
+		await sleep(200);
+		const r = await staysPut(
+			{ 照音樂長度算: '.lay-fit', 敲擊測速: '.lay-tap', 波形: '.seg-dialog .wave' },
+			() => js(`document.querySelector('.seg-dialog .lay-fit').click();`),
+			`[...document.querySelectorAll('.seg-dialog p.hint')].some((p) => p.textContent.startsWith('八拍數照'))`
+		);
+		await press('Escape');
+		return r;
+	});
+
+	await check(`${w}×${h} 段設定按「▶ 從第一拍聽 2 個八拍」：按鈕換字，第一拍、波形、照音樂長度算不跳（#418 U04）`, async () => {
+		await openMusicSegment(w, h);
+		const listen = `[...document.querySelectorAll('.seg-dialog button')].find((b) => b.textContent.includes('從第一拍聽'))`;
+		// 停止試聽的字真的看得到（換字前、後都在 DOM 裡時，看得到的那個才算）
+		const stopShown = `[...document.querySelectorAll('.seg-dialog *')].some((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.includes('停止試聽')) && e.checkVisibility({ visibilityProperty: true }))`;
+		const r = await staysPut(
+			{ 第一拍: '.lay-first', 波形: '.seg-dialog .wave', 照音樂長度算: '.lay-fit', 敲擊測速: '.lay-tap' },
+			() => js(`${listen}.click();`),
+			stopShown
+		);
+		await press('Escape');
+		return r;
 	});
 }
+
+await check('1440×900 新流程加第一個音樂段、關掉段設定，真的點「還沒有口號段」：打開流程設定（#418 U52）', async () => {
+	await openMusicSegment(1440, 900);
+	await press('Escape');
+	await waitFor(() => js(`return !document.querySelector('.seg-dialog')`));
+	await sleep(300);
+	const b = await js(`const b = [...document.querySelectorAll('ul.warn button')].find((x) => x.textContent.includes('還沒有口號段'));
+		if (!b) return null; const r = b.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2;
+		return { x, y, 點得到: b.contains(document.elementFromPoint(x, y)), inert: !!b.closest('[inert]') };`);
+	if (!b) return { ok: false, value: '找不到「還沒有口號段」' };
+	await click(b.x, b.y);
+	const opened = await js(`return [...document.querySelectorAll('[role=dialog]')].some((d) => d.textContent.includes('流程設定'))`);
+	await press('Escape');
+	return { ok: b.點得到 && opened, value: { ...b, 打開流程設定: opened } };
+});
 
 // ---------- 小螢幕的字太小、對比不夠、截短的字（I 群，#233） ----------
 // Apple HIG 最小字級 11 pt；WCAG 2.2 的 1.4.3 一般字至少 4.5:1。
@@ -4271,7 +4363,7 @@ await check('被截短的字（「…」、輸入框裝不下）都有 title 寫
  * 不在這裡的字一律要 4.5:1。
  */
 const CONTRAST_ALLOW = [
-	{ sel: '.lab.idle .name', 原因: '泳道裡這一刻「閒」的人名字刻意調淡：淡下去才一眼看出誰在忙（旁邊有深色的「閒」字）', 最少: 2 },
+	{ sel: '.lab.idle .name', 原因: '泳道裡這一刻「閒」的人名字刻意調淡：淡下去才一眼看出誰在忙（旁邊有深色的「空檔」字）', 最少: 2 },
 	{ sel: '.walk-tools .clash-mark', 原因: '圖例的 ✕ 是圖形不是字（WCAG 1.4.11 只要 3:1），顏色要跟場上的撞位 ✕ 一樣才對得起來', 最少: 3 },
 	{
 		sel: 'button.bar > b, button.bar > .role',
@@ -4590,6 +4682,77 @@ await check('844×390、667×375（觸控，手機橫拿）練習記錄頁：第
 	} finally {
 		await clearTouch();
 	}
+});
+
+// ---------- 隊員名單（#425） ----------
+
+/** 開一份流程（libSample 再照 more 改），切到隊員分頁。 */
+async function openMembers(more = '') {
+	await setViewport(1440, 900);
+	await openPracticeFlow(more);
+	await js(`document.getElementById('tab-members').click()`);
+	await waitFor(() => js(`return !!document.querySelector('.members li .no')`));
+	await sleep(200);
+}
+
+/**
+ * 在頁面裡跑：名單上擠到的標記、名字欄的左邊（對齊就只有一個值）、排錯的列。
+ * 排錯：電腦上名字、選單、按鈕在同一行；觸控（pointer: coarse）時名字自己一行，選單和按鈕在下一行。
+ */
+const ROSTER_JS = `const nos = [...document.querySelectorAll('.members li .no')];
+		const coarse = matchMedia('(pointer: coarse)').matches;
+		const rowOf = (li) => {
+			const name = li.querySelector('.name-cell').getBoundingClientRect();
+			const select = li.querySelector('select').getBoundingClientRect();
+			const remove = li.querySelector('.remove').getBoundingClientRect();
+			const below = select.top >= name.bottom - 0.5 && Math.abs(remove.top - select.top) < 12;
+			const same = Math.abs(select.top - name.top) < 12 && Math.abs(remove.top - name.top) < 12;
+			return coarse ? below : same;
+		};
+		// 圓圈高度是固定的：字擠成上下兩行時圓圈不會變高，要量字排成幾行、有沒有超出圓圈
+		const squeezed = (n) => {
+			const range = document.createRange();
+			range.selectNodeContents(n);
+			const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+			const text = range.getBoundingClientRect();
+			const box = n.getBoundingClientRect();
+			return lines > 1 || text.left < box.left - 0.5 || text.right > box.right + 0.5;
+		};
+		return {
+			擠到的標記: nos.filter(squeezed).map((n) => n.textContent + ' ' + Math.round(n.getBoundingClientRect().width) + 'px'),
+			名字欄的左邊: [...new Set([...document.querySelectorAll('.members li .name-cell input')].map((i) => Math.round(i.getBoundingClientRect().left)))],
+			排錯的列: [...document.querySelectorAll('.members li')].filter((li) => !rowOf(li)).map((li) => li.querySelector('.name-cell input').value)
+		};`;
+
+await check('隊員名單：標記是開頭字時，兩個字的標記拉成膠囊、不疊成兩行、不超出；每一列的名字欄還是對齊；觸控時名字一行、選單和按鈕排第二行（B28）', async () => {
+	await openMembers(`flow = core.addMembers(flow, ['王小明', '王小美', '隊員01'].map((name) => ({ name, gender: 'F', globalRole: 'base' }))).flow;
+		flow = core.setMarkers(flow, 'initial').flow;`);
+	const value = { 1440: await js(ROSTER_JS) };
+	await setTouchViewport(1024, 768);
+	value['1024 觸控'] = await js(ROSTER_JS);
+	await clearTouch();
+	await setViewport(1440, 900);
+	const good = (r) => r.擠到的標記.length === 0 && r.名字欄的左邊.length === 1 && r.排錯的列.length === 0;
+	return { ok: good(value[1440]) && good(value['1024 觸控']), value };
+});
+
+await check('隊員名單：點號碼圓圈改號碼，框至少 36 px 寬（兩位數不擠），名字欄不會被推走（U44）', async () => {
+	await openMembers();
+	const circle = await rectOf('.members li .no');
+	const moved = await staysPut({ 名字欄: '.members li .name-cell input' }, () => click(circle.x, circle.y), `document.querySelector('.members .no-input')`);
+	const width = await js(`return Math.round(document.querySelector('.members .no-input')?.getBoundingClientRect().width ?? 0)`);
+	return { ok: moved.ok && width >= 36, value: { 號碼框寬: width, ...moved.value } };
+});
+
+await check('隊員名單：滿 40 人時加隊員的名字框和選單是灰底，看起來就不能打（U67）', async () => {
+	await setViewport(1440, 900);
+	await openBigFlow();
+	await js(`document.getElementById('tab-members').click()`);
+	await waitFor(() => js(`return !!document.querySelector('.members .add textarea:disabled')`));
+	const r = await js(`const bg = (sel) => getComputedStyle(document.querySelector(sel)).backgroundColor;
+		return { 名字框: bg('.members .add textarea'), 選單: bg('.members .add select'), 表單: bg('.members .add') };`);
+	const gray = (c) => c !== 'rgb(255, 255, 255)' && c !== r.表單;
+	return { ok: gray(r.名字框) && gray(r.選單), value: r };
 });
 
 if (pageErrors.length) {

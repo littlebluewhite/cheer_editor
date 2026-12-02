@@ -119,7 +119,9 @@ export function splitSegment(flow: Flow, segmentId: string, sec: number): Comman
 	const id = newId('s', flow.segments.map((s) => s.id));
 	const firstBeatSec = old.firstBeatSec + (cut * 30) / old.bpm;
 	const after: Segment = { ...old, id, firstBeatSec, halfBeats: old.halfBeats - cut };
-	const segments = flow.segments.with(index, { ...old, halfBeats: cut }).toSpliced(index + 1, 0, after);
+	// 前半段不再到音樂結尾：不是照音樂長度算的了（後半段照樣到結尾，留著 fitBpm）
+	const { fitBpm: _, ...before } = old;
+	const segments = flow.segments.with(index, { ...before, halfBeats: cut }).toSpliced(index + 1, 0, after);
 	/** 切點以後的時間點換到新段。 */
 	const moved = <T extends { segmentId: string | null; at: number }>(p: T): T =>
 		p.segmentId === segmentId && p.at >= cut ? { ...p, segmentId: id, at: p.at - cut } : p;

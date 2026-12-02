@@ -199,7 +199,7 @@ describe('流程檔：存了再開', () => {
 		expect(r.kind === 'ok' && r.flow.markers).toBe('initial');
 	});
 
-	it('zip 裡是一份 flow.json（formatVersion 16 ＋ flow）和 audio/ 下用到的音樂檔', () => {
+	it('zip 裡是一份 flow.json（formatVersion 17 ＋ flow）和 audio/ 下用到的音樂檔', () => {
 		const flow = sample();
 		const files = unzipSync(writeFlowFile(flow, { a1: bytes(1, 2, 3), a2: bytes(4) }));
 		expect(Object.keys(files).sort()).toEqual(['audio/a1.mp3', 'audio/a2.m4a', 'flow.json']);
@@ -207,7 +207,7 @@ describe('流程檔：存了再開', () => {
 		const json = JSON.parse(new TextDecoder().decode(files['flow.json']));
 		// 只有這兩層：延遲校正之類的本機設定不進檔。
 		expect(Object.keys(json)).toEqual(['formatVersion', 'flow']);
-		expect(json.formatVersion).toBe(16);
+		expect(json.formatVersion).toBe(17);
 		expect(json.flow).toEqual(flow);
 	});
 });
@@ -240,6 +240,17 @@ describe('流程檔：版本', () => {
 	it('比編輯器新的檔不打開，提示重新整理', () => {
 		const r = readFlowFile(zipOf({ formatVersion: FORMAT_VERSION + 1, flow: sample() }));
 		expect(r).toEqual({ kind: 'error', message: '是新版編輯器存的，請重新整理，更新編輯器', why: { code: 'flow_file_newer' } });
+	});
+
+	it('第 17 版：音樂段記著照音樂長度算時的 BPM（fitBpm），存了再開還在；第 16 版的檔沒有，照樣打開（B09）', () => {
+		const flow = sample();
+		const fitted = { ...flow, segments: flow.segments.map((s) => (s.kind === 'music' ? { ...s, fitBpm: 150 } : s)) };
+		const r = readFlowFile(writeFlowFile(fitted, {}));
+		expect(r.kind === 'ok' && r.flow.segments[0]).toMatchObject({ fitBpm: 150 });
+		const old = readFlowFile(zipOf({ formatVersion: 16, flow }));
+		expect(old.kind === 'ok' && 'fitBpm' in old.flow.segments[0]).toBe(false);
+		const bad = { ...flow, segments: flow.segments.map((s) => (s.kind === 'music' ? { ...s, fitBpm: '150' } : s)) };
+		expect(readFlowFile(zipOf({ formatVersion: 17, flow: bad }))).toEqual({ kind: 'error', ...BROKEN });
 	});
 
 	it.each([
@@ -825,7 +836,7 @@ describe('流程檔：版本', () => {
 	});
 
 	// 用假想的更舊版證明升級鏈：第 -1 版沒有 customRoles 和 actions，
-	// 第 0 版補了 customRoles，第 1 版補了 actions，第 2 到 15 版資料不用動。
+	// 第 0 版補了 customRoles，第 1 版補了 actions，第 2 到 17 版資料不用動。
 	const { customRoles: _r, actions: _a, ...v0Flow } = sample();
 	const upgrades = {
 		[-1]: (doc: FlowDocument) => ({ formatVersion: 0, flow: { ...(doc.flow as object), customRoles: [] } }),
@@ -844,7 +855,8 @@ describe('流程檔：版本', () => {
 		12: (doc: FlowDocument) => ({ formatVersion: 13, flow: doc.flow }),
 		13: (doc: FlowDocument) => ({ formatVersion: 14, flow: doc.flow }),
 		14: (doc: FlowDocument) => ({ formatVersion: 15, flow: doc.flow }),
-		15: (doc: FlowDocument) => ({ formatVersion: 16, flow: doc.flow })
+		15: (doc: FlowDocument) => ({ formatVersion: 16, flow: doc.flow }),
+		16: (doc: FlowDocument) => ({ formatVersion: 17, flow: doc.flow })
 	};
 
 	it('舊版自動一步一步升到現在的版本，音樂照樣讀到', () => {

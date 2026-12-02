@@ -25,6 +25,16 @@ export function duplicateNames(members: Member[]): string[] {
 	return [...dup];
 }
 
+/** 每個人跟名單上第幾位同名（1 起，不含自己；去掉頭尾空白比）：隊員 id → 號碼。沒人同名的不列（U66）。 */
+export function sameNameAs(members: Member[]): Record<string, number[]> {
+	const out: Record<string, number[]> = {};
+	members.forEach((m, i) => {
+		const others = members.flatMap((o, j) => (j !== i && o.name.trim() === m.name.trim() ? [j + 1] : []));
+		if (others.length) out[m.id] = others;
+	});
+	return out;
+}
+
 /** 兩個位置是不是疊在同一點（差不到 STACK_M）。場上「照層畫圓點」的虛線圈也用這個：只是站在隔壁的不算。 */
 export function samePoint(p: Position, q: Position): boolean {
 	return Math.hypot(p[0] - q[0], p[1] - q[1]) < STACK_M;
