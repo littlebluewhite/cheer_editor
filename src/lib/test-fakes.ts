@@ -853,13 +853,20 @@ export function fakeServer(
 			});
 		},
 		async changeEmail(id, email) {
+			const u = state.users[id - 1];
 			const other = find(email);
-			if (other && other !== state.users[id - 1]) return { kind: 'emailTaken' };
-			return adminDoes(id, true, (u) => {
-				for (const [, l] of linksOf(u.email)) l.email = email.trim();
+			if (other && other !== u) return { kind: 'emailTaken' };
+			// 跟伺服器一樣：跟原本一樣什麼都不做、不寄信（B16）；改了舊的連結作廢，還沒設密碼、沒被停用的人寄新的邀請（U32）
+			const unchanged = !!u && same(u.email, email);
+			const invite = !unchanged && !!u && !u.password && !u.disabled;
+			const r = adminDoes(id, !unchanged, (u) => {
+				if (unchanged) return;
+				for (const [token] of linksOf(u.email)) delete state.links[token];
 				if (state.signedIn && same(state.signedIn, u.email)) state.signedIn = email.trim();
 				u.email = email.trim();
+				if (invite) newLink(u.email, 'invite');
 			});
+			return r === 'ok' ? { same: unchanged, inviteSent: invite } : r;
 		},
 		async disableUser(id) {
 			return adminDoes(id, false, (u) => {

@@ -28,6 +28,7 @@ import type { SignedOut } from '#lib/api-types/SignedOut.js';
 import type { StartUpload } from '#lib/api-types/StartUpload.js';
 import type { TooManyTries } from '#lib/api-types/TooManyTries.js';
 import type { AdminProblem } from '#lib/api-types/AdminProblem.js';
+import type { EmailChanged } from '#lib/api-types/EmailChanged.js';
 import type { HandedOver } from '#lib/api-types/HandedOver.js';
 import type { UserRow } from '#lib/api-types/UserRow.js';
 import type { UserStatus } from '#lib/api-types/UserStatus.js';
@@ -38,6 +39,7 @@ import { m } from '#lib/paraglide/messages.js';
 
 export type {
 	AdminProblem,
+	EmailChanged,
 	HandedOver,
 	CloudFlow,
 	CloudFlowSummary,
@@ -185,8 +187,8 @@ export interface ServerAdapter {
 	resendInvite(id: number): Promise<AdminResult>;
 	/** 寄重設密碼信。 */
 	sendReset(id: number): Promise<AdminResult>;
-	/** 改 email：新舊兩個信箱都收到通知。 */
-	changeEmail(id: number, email: string): Promise<AdminResult>;
+	/** 改 email：跟原本一樣什麼都不做（B16）；可以登入的人新舊兩個信箱都收到通知，還沒設密碼的人新信箱收到新的邀請（U32）。 */
+	changeEmail(id: number, email: string): Promise<EmailChanged | AdminProblem>;
 	/** 停用：他每台裝置登出、還沒用的連結作廢。 */
 	disableUser(id: number): Promise<AdminResult>;
 	/** 恢復：用原本的密碼就能登入。 */
@@ -312,9 +314,8 @@ export function httpServer(base = '', network: NetworkAdapter = browserNetwork()
 		if (res.status >= 500 && res.status !== 503) throw await failureOf(res);
 		return res;
 	}
-	async function admin(path: string, body: unknown = {}): Promise<AdminResult> {
-		const res = await post(`admin/users${path}`, body);
-		if (res.ok) return 'ok';
+	/** 管理的事做不成：409、503 回原因，其他的丟錯。 */
+	async function adminProblem(res: Response): Promise<AdminProblem> {
 		if (res.status === 409 || res.status === 503) {
 			try {
 				return (await res.json()) as AdminProblem;
@@ -323,6 +324,10 @@ export function httpServer(base = '', network: NetworkAdapter = browserNetwork()
 			}
 		}
 		throw await failureOf(res);
+	}
+	async function admin(path: string, body: unknown = {}): Promise<AdminResult> {
+		const res = await post(`admin/users${path}`, body);
+		return res.ok ? 'ok' : adminProblem(res);
 	}
 	/** 拿下載的預簽網址（path），再從 R2 拿那個檔；沒有是 null。 */
 	async function presignedBytes(path: string): Promise<Uint8Array | null> {
@@ -412,7 +417,10 @@ export function httpServer(base = '', network: NetworkAdapter = browserNetwork()
 		addUser: (email, name) => admin('', { email, name }),
 		resendInvite: (id) => admin(`/${id}/resend-invite`),
 		sendReset: (id) => admin(`/${id}/send-reset`),
-		changeEmail: (id, email) => admin(`/${id}/email`, { email }),
+		async changeEmail(id, email) {
+			const res = await post(`admin/users/${id}/email`, { email });
+			return res.ok ? ((await res.json()) as EmailChanged) : adminProblem(res);
+		},
 		disableUser: (id) => admin(`/${id}/disable`),
 		enableUser: (id) => admin(`/${id}/enable`),
 		deleteUser: (id) => admin(`/${id}/delete`),

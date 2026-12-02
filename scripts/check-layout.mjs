@@ -3242,6 +3242,76 @@ await check('帳號名字最長（30 個字）：手機首頁、帳號頁的表�
 	return { ok: bad.length === 0, value: bad };
 });
 
+// ---------- 管理使用者（#439） ----------
+
+/** 管理使用者頁的假名單：n 個可以登入的人（第 1 個是自己），名字、email 一般長度；加上幾個長的。 */
+const adminUsers = (n) => [
+	...Array.from({ length: n }, (_, i) => ({ id: i + 1, name: `教練${i + 1}`, email: `coach${i + 1}@example.com`, status: { kind: 'active' }, me: i === 0 })),
+	{ id: n + 1, name: '新北市立三重高中啦啦隊教練', email: 'chen.xiaomei.long.address@example.com', status: { kind: 'inviteExpired' }, me: false },
+	{ id: n + 2, name: '黃教練', email: 'huang@example.com', status: { kind: 'disabled', flows: 3 }, me: false }
+];
+
+/** 打開 /users（fakeApi 要先設好），等表出來。 */
+async function openUsers() {
+	await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/users` });
+	await waitFor(() => js(`return !!window.__svelte && !!document.querySelector('table tbody tr')`), 30);
+	await sleep(200);
+}
+
+await check('管理使用者：名單 40 多人，對最下面的人按「寄重設密碼信」，做好了的綠字在畫面裡；最後一列的按鈕捲得到、不被綠字蓋住（#439 U31）', async () => {
+	const bad = [];
+	const users = adminUsers(42);
+	fakeApi = { '/api/me': { email: 'coach1@example.com', name: '教練1', isAdmin: true }, '/api/admin/users': users, '/api/admin/users/42/send-reset': {} };
+	await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/*' }] });
+	try {
+		for (const [w, h] of [[1440, 900], [390, 844]]) {
+			await setViewport(w, h);
+			await openUsers();
+			const button = await js(`const b = [...document.querySelectorAll('tbody tr')][41].querySelector('button');
+				b.scrollIntoView({ block: 'center' }); await new Promise((r) => setTimeout(r, 100));
+				const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, 字: b.textContent.trim() }`);
+			await click(button.x, button.y);
+			await sleep(300);
+			const r = await js(`const s = document.querySelector('[role=status]');
+				const r = s?.getBoundingClientRect();
+				return { 綠字: s?.textContent ?? null, 在畫面裡: !!r && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth };`);
+			const reach = await allReachable('tbody tr:last-child button');
+			if (!r.綠字 || !r.在畫面裡 || reach.點不到.length || reach.溢出.length) bad.push({ 畫面: `${w}×${h}`, 按了: button.字, ...r, ...reach });
+		}
+	} finally {
+		await send('Fetch.disable');
+		fakeApi = null;
+	}
+	return { ok: bad.length === 0, value: bad };
+});
+
+await check('管理使用者：手機上名字、email 不被擠成一字一行（一列一張卡片）；電腦上同一列每格的底線對齊（#439 U156）', async () => {
+	const bad = [];
+	fakeApi = { '/api/me': { email: 'coach1@example.com', name: '教練1', isAdmin: true }, '/api/admin/users': adminUsers(3) };
+	await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/*' }] });
+	try {
+		for (const [w, h] of [[390, 844], [1440, 900]]) {
+			await setViewport(w, h);
+			await openUsers();
+			const rows = await js(`const lines = (el) => { const r = document.createRange(); r.selectNodeContents(el);
+					return new Set([...r.getClientRects()].filter((c) => c.width).map((c) => Math.round(c.top))).size; };
+				return [...document.querySelectorAll('tbody tr')].map((tr) => {
+					const cells = [...tr.children].map((td) => td.getBoundingClientRect());
+					return { 名字: tr.children[0].textContent.trim(), 名字寬: Math.round(cells[0].width), 名字行數: lines(tr.children[0].firstElementChild ?? tr.children[0]),
+						email行數: lines(tr.children[1]), 底: cells.map((c) => Math.round(c.bottom)) };
+				});`);
+			for (const r of rows) {
+				const ok = w < 600 ? r.名字寬 >= 300 && r.名字行數 <= 2 && r.email行數 <= 2 : new Set(r.底).size === 1;
+				if (!ok) bad.push({ 畫面: `${w}×${h}`, ...r });
+			}
+		}
+	} finally {
+		await send('Fetch.disable');
+		fakeApi = null;
+	}
+	return { ok: bad.length === 0, value: bad };
+});
+
 /**
  * 用 role 打開雲端流程 c1（libSample：有能記的動作）。房間的 WebSocket 換成假的：連上就說 ready，
  * 送出去的記在 window.__sent，window.__ws.onmessage 能塞伺服器說的話。回收拾的函式。
