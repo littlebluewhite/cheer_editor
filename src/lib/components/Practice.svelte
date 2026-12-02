@@ -77,6 +77,8 @@
 		<label class="date">{t.practice_date()}<input type="date" value={date} max={today} onchange={(e) => changeDate(e.currentTarget)} /></label>
 	</header>
 	{#if cloud && (!session.practice.cannotRecord || unsent)}
+		<!-- 連線狀態那一條一直佔一格（#417，U144）：斷網、連回來、傳完收掉時，下面的 ✓△✗ 不上下跳 -->
+		<div class="status-slot">
 		{#if cloud.newVersion}
 			{@const why = unsent ? (unsent === 1 ? t.practice_new_version_unsent_one : t.practice_new_version_unsent)({ n: unsent }) : t.practice_new_version()}
 			<p class="bar warn" role="status">
@@ -107,6 +109,7 @@
 		{:else if cloud.synced.value}
 			<p class="bar ok" role="status">{t.practice_synced()}</p>
 		{/if}
+		</div>
 	{/if}
 	{#if dropped.length}
 		<div class="dropped" {@attach revealAlert()}>
@@ -203,14 +206,21 @@
 	.empty {
 		color: var(--muted);
 	}
+	/* 一行的橫條都一樣高（有沒有「現在再試」「再登入」，觸控的按鈕 40px 也放得下）；沒話說時空著一樣高。
+	   窄的手機上字太長換成兩行時還是會長高 */
+	.status-slot {
+		display: grid;
+		min-height: 50px;
+	}
 	.bar {
+		min-height: 50px;
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
 		justify-content: space-between;
 		gap: 6px 12px;
 		margin: 0;
-		padding: 8px 12px;
+		padding: 4px 12px;
 		border: 1px solid var(--line);
 		border-radius: 8px;
 		background: var(--surface);
