@@ -403,9 +403,12 @@
 		return { text: m.home_last_edited({ time: draftTime(f.savedAt, sameMinute) }), twin: twins.length > 0 };
 	}
 
-	/** 切到編排或練習。練習時不放音樂，先停下來。 */
+	/** 切到編排或練習。練習時不放音樂，先停下來；編排裡還沒回答的確認當作取消（練習畫面看不到它，U110）。 */
 	function setView(next: 'edit' | 'practice') {
-		if (next === 'practice') playback.pause();
+		if (next === 'practice') {
+			playback.pause();
+			session.cancelQuestion();
+		}
 		tappedId = null;
 		// 全上表改過格子：先問（session.practiceLeave），丟掉才切
 		if (next === 'edit' && view === 'practice') session.leavePracticePage(() => (view = next));
@@ -2038,14 +2041,15 @@
 		grid-template-columns: minmax(0, 1fr);
 	}
 	/* 手機的檢視畫面：上面場地（吃剩下的高度）、中間播放區、書籤（沒有就 0 高）、「我」、下面前後八拍（太長自己捲）。
-	   前後八拍固定高（畫面夠高時 34dvh，夠放這個和下一個八拍的格子，放不下自己捲）：播放時換列、內容變長變短，場地和播放鈕不上下跳（#210） */
+	   前後八拍固定高（畫面夠高時 34dvh，夠放這個和下一個八拍的格子，放不下自己捲）：播放時換列、內容變長變短，場地和播放鈕不上下跳（#210）。
+	   場地下面寫站位名稱那一行（.formation-now，連間隔約 32px）從前後八拍那一格扣：場地不因為多這一行變小（#416） */
 	.phone-view {
 		position: relative;
 		grid-column: 1 / -1;
 		min-height: 0;
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
-		grid-template-rows: minmax(160px, 1fr) auto auto auto minmax(0, 34dvh) auto;
+		grid-template-rows: minmax(160px, 1fr) auto auto auto minmax(0, calc(34dvh - 32px)) auto;
 	}
 	/* 為什麼不能編（請轉成橫的、太窄、太矮）：一行字放最下面，不跟場地搶位置；黃底深字，看得出是提醒 */
 	.phone-why {
@@ -2058,10 +2062,14 @@
 		color: var(--warn-text);
 		font-size: 13px;
 	}
+	/* 場地下面一行寫站位名稱、點到的人（.formation-now）：不疊在場地上，才不蓋到人、格號、「正面／裁判」（#416，B12） */
 	.phone-field {
 		position: relative;
 		min-height: 0;
 		padding: 8px;
+		display: grid;
+		grid-template-rows: minmax(0, 1fr) auto;
+		gap: 4px;
 	}
 	/* 手機的提示：畫面最下面置中，整個寬都能用（一行放得下就一行）；橫拿時在右邊那一欄（.phone-view > * 的 grid-column） */
 	.phone-toasts {
@@ -2964,22 +2972,19 @@
 		text-overflow: ellipsis;
 		pointer-events: none;
 	}
-	/* 手機：上面是條號，放左下角（「正面／裁判」在中間） */
+	/* 手機：場地下面那一行（.phone-field 的第二列），靠左 */
 	.phone-field .formation-now {
-		top: auto;
-		bottom: 8px;
-		left: 8px;
-		max-width: calc(100% - 24px);
+		position: static;
+		grid-row: 2;
+		justify-self: start;
+		max-width: 100%;
+		box-sizing: border-box;
 		padding: 4px 10px;
 		font-size: 13px;
 		/* 名字很長、手機很窄：換行，動作和角色才不會被「…」藏起來 */
 		white-space: normal;
 		overflow-wrap: anywhere;
 		border-radius: 12px;
-	}
-	/* 右下角有「整個場地」（沒放大時同一顆是「只看有人的地方」）：字只寫到它左邊 */
-	.phone-field:has(:global(.fit), :global(.people)) .formation-now {
-		max-width: calc(100% - 140px);
 	}
 	.view-badge {
 		position: absolute;
@@ -3005,7 +3010,8 @@
 		transform: translate(-50%, -50%);
 		display: grid;
 		gap: 4px;
-		max-width: 300px;
+		/* 不比場地寬（--field-w 是 Field 量到的外圍框寬）：自訂 1 條直放時才不蓋到兩邊的格號（#416，U65） */
+		max-width: min(300px, var(--field-w, 300px));
 		padding: 14px 18px;
 		text-align: center;
 		background: rgba(255, 255, 255, 0.94);

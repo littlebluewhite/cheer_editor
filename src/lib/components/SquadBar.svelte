@@ -49,7 +49,7 @@
 	}
 </script>
 
-<div class="squad-bar" role="group" aria-label={m.selection_squads()} data-edit>
+<div class="squad-bar" role="group" aria-label={m.selection_squads()} data-edit data-keep-visible>
 	{#if ask.question}
 		<div class="ask">
 			<ConfirmList {ask} />

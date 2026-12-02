@@ -55,7 +55,7 @@ describe('記錄頁', () => {
 		expect(dayRow('小A')).toEqual(['✓']);
 	});
 
-	it('卡上點 ✓ ✓ △ 再按「存這一次」才存成一次，卡片下面出現 ✓✓△，寫「已記下」；別組的卡不動', async () => {
+	it('卡上點 ✓ ✓ △ 再按「存這一次」才存成一次，卡片下面出現 ✓✓△，寫「已記下 第 1 組 小美 ✓✓△」；別組的卡不動', async () => {
 		setup();
 		await tap('第 1 組 小美', '上法', '成功');
 		await tap('第 1 組 小美', '中段', '成功');
@@ -63,8 +63,22 @@ describe('記錄頁', () => {
 		expect(dayRow('第 1 組 小美')).toEqual([]);
 		await save('第 1 組 小美');
 		expect(dayRow('第 1 組 小美')).toEqual(['✓✓△']);
-		expect(screen.getByRole('status').textContent).toBe('已記下');
+		expect(screen.getByRole('status').textContent).toBe('已記下 第 1 組 小美 ✓✓△');
 		expect(dayRow('第 2 組 小芳')).toEqual([]);
+	});
+
+	it('騰翻一人一張卡、按一下就存：提示寫記了誰、記了什麼（已記下 小A ✗），旁邊「刪掉」只刪這一次，可以救回（U108）', async () => {
+		setup();
+		await pickAction('騰翻');
+		await tap('小美', '翻法 騰翻', '成功');
+		await tap('小A', '翻法 騰翻', '失敗');
+		expect(screen.getByRole('status').textContent).toBe('已記下 小A ✗');
+		await fireEvent.click(screen.getByRole('button', { name: '刪掉' }));
+		expect(dayRow('小A')).toEqual([]);
+		expect(dayRow('小美')).toEqual(['✓']);
+		expect(screen.getByRole('status').textContent).toBe('已刪掉 ✗（第 1 次）');
+		await fireEvent.click(screen.getByRole('button', { name: '救回' }));
+		expect(dayRow('小A')).toEqual(['✗']);
 	});
 
 	it('卡上「刪掉上一次」：拿掉這組這天最後一次；顯示「已刪掉」，按「救回」放回去；沒有就不能按', async () => {

@@ -54,13 +54,14 @@ describe('記錄頁的卡', () => {
 		expect(pressed(name, '下法', '小失誤')).toBe('false');
 	});
 
-	it('存好顯示「已記下」（不寫「已存」，免得跟上方列的「未存」打架，T07），幾秒後消失', async () => {
+	it('存好顯示「已記下」和記了誰、記了什麼（不寫「已存」，免得跟上方列的「未存」打架，T07），10 秒後消失', async () => {
 		vi.useFakeTimers();
 		const { name } = setup();
 		await tap(name, '上法', '成功');
 		await save();
-		expect(screen.getByRole('status').textContent).toBe('已記下');
-		await vi.advanceTimersByTimeAsync(6000);
+		expect(screen.getByRole('status').textContent).toBe(`已記下 ${name} ✓··`);
+		// 旁邊有「刪掉」，跟「救回」一樣留 10 秒
+		await vi.advanceTimersByTimeAsync(10_500);
 		expect(screen.queryByRole('status')).toBeNull();
 	});
 
@@ -156,14 +157,14 @@ describe('記錄頁的卡', () => {
 		expect(screen.queryByRole('button', { name: '全部 ✓ 存' })).toBeNull();
 		await tap(name, '翻法 騰翻', '小失誤');
 		expect(records(session, 1).map((r) => [r.whole, r.marks])).toEqual([[true, { p4: '△' }]]);
-		expect(screen.getByRole('status').textContent).toBe('已記下');
+		expect(screen.getByRole('status').textContent).toBe(`已記下 ${name} △`);
 	});
 
 	it('之前選了「只練幾個環節」、後來環節刪到剩一個：照樣存成整個做', async () => {
 		const flow = ratedSample();
 		const { session, name } = setup(flow, 1);
 		const { who } = attemptWhos(flow, flow.actions[1])[0];
-		session.drill.card(flow.actions[1], who, DATE, session.recordAsk()).setWhole(false);
+		session.drill.card(flow.actions[1], who, DATE, session.recordAsk(), () => {}).setWhole(false);
 		await tap(name, '翻法 騰翻', '成功');
 		expect(records(session, 1).map((r) => r.whole)).toEqual([true]);
 	});
@@ -291,6 +292,39 @@ describe('記錄頁的卡', () => {
 		expect((edit.getByRole('button', { name: '第 1 次 下法 成功' }) as HTMLButtonElement).disabled).toBe(false);
 	});
 
+	it('改第 n 次時，上面記新一次的記號、存檔鈕、整個／只練幾個環節先停用（點那一列也不會勾）；收起來又能按（U106）', async () => {
+		const { name } = setup(mixed());
+		const off = (role: 'button' | 'radio' | 'checkbox', label: string) => (screen.getByRole(role, { name: label }) as HTMLInputElement).disabled;
+		await fireEvent.click(screen.getByRole('radio', { name: '只練幾個環節' }));
+		await fireEvent.click(screen.getByRole('checkbox', { name: '上法' }));
+		await fireEvent.click(screen.getByRole('button', { name: /^改第 2 次/ }));
+		expect(off('button', `${name} 上法 成功`)).toBe(true);
+		expect(off('radio', '整個')).toBe(true);
+		expect(off('checkbox', '中段')).toBe(true);
+		const middle = screen.getByRole('checkbox', { name: '中段' }) as HTMLInputElement;
+		await fireEvent.click(middle.closest('.phase')!);
+		expect(middle.checked).toBe(false);
+		await fireEvent.click(screen.getByRole('radio', { name: '整個' }));
+		expect(off('button', '存這一次')).toBe(true);
+		expect(off('button', '全部 ✓ 存')).toBe(true);
+
+		await fireEvent.click(screen.getByRole('button', { name: '不改了' }));
+		expect(off('button', `${name} 上法 成功`)).toBe(false);
+		expect(off('button', '全部 ✓ 存')).toBe(false);
+	});
+
+	it('有 ✗ 時按鈕不寫「全部 ✓ 存」，寫「其他補 ✓ 存」；取消 ✗ 又寫回來（U107）', async () => {
+		const { session, name } = setup();
+		expect(screen.getByRole('button', { name: '全部 ✓ 存' })).toBeTruthy();
+		await tap(name, '中段', '失敗');
+		expect(screen.queryByRole('button', { name: '全部 ✓ 存' })).toBeNull();
+		await tap(name, '中段', '失敗');
+		expect(screen.getByRole('button', { name: '全部 ✓ 存' })).toBeTruthy();
+		await tap(name, '中段', '失敗');
+		await fireEvent.click(screen.getByRole('button', { name: '其他補 ✓ 存' }));
+		expect(records(session).map((r) => [r.whole, r.marks])).toEqual([[true, { p1: '✓', p2: '✗' }]]);
+	});
+
 	it('改到一半換頁、換動作（卡片重畫）：收起來，改到一半的沒存', async () => {
 		const flow = mixed();
 		const { editor, session } = testEditor(flow);
@@ -331,10 +365,10 @@ describe('記錄頁的卡', () => {
 });
 
 describe('記錄頁的卡：金字塔的環節佔同樣的拍（打 ✗ 之後照拍算）', () => {
-	it('「全部 ✓ 存」：還能打、沒打的補 ✓（佔同樣拍的也補），按不了的空著', async () => {
+	it('打了 ✗ 按「其他補 ✓ 存」：還能打、沒打的補 ✓（佔同樣拍的也補），按不了的空著', async () => {
 		const { session, name } = setup(pyramidSample(), 1);
 		await tap(name, '上法 第二個', '失敗');
-		await fireEvent.click(screen.getByRole('button', { name: '全部 ✓ 存' }));
+		await fireEvent.click(screen.getByRole('button', { name: '其他補 ✓ 存' }));
 		expect(records(session, 1).map((r) => [r.whole, r.marks, r.blanks])).toEqual([
 			[true, { p4: '✓', p5: '✓', p6: '✗' }, ['p7', 'p8']]
 		]);
@@ -400,7 +434,7 @@ describe('記錄頁的卡：英文', () => {
 		await fireEvent.click(screen.getByRole('button', { name: `${name} Load Hit` }));
 		expect(screen.getByText('Unsaved')).toBeTruthy();
 		await fireEvent.click(screen.getByRole('button', { name: 'Save rep' }));
-		expect(session.notice).toBe('Saved');
+		expect(session.notice).toBe(`Saved ${name} ✓··`);
 		session.notice = '';
 		await fireEvent.click(screen.getByRole('radio', { name: 'Some phases only' }));
 		await fireEvent.click(screen.getByRole('button', { name: /^Edit rep 1 \(Full out / }));

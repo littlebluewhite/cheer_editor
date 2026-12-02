@@ -1,11 +1,11 @@
 // 分段練正在記的一次：記錄頁每張卡的「這次練」和點了還沒存的記號。編輯 session 握著一個（session.drill）。
 // 管：每張卡（動作加組或隊員）的這次練（整個，或只練幾個環節、勾了哪些）；每張卡每一天點了還沒存的記號，
 //   和只練幾個環節時最近一次到存的時機點的環節（跟記號放一起、一起清，換頁再回來還是等一樣的環節）；
-//   點一顆記號之後的整串事（留哪些記號、要不要記時機點、現在要不要存）；存（送「記一次」）、「全部 ✓ 存」；
+//   點一顆記號之後的整串事（留哪些記號、要不要記時機點、現在要不要存）；存（送「記一次」，存好交給卡片寫提示）、「全部 ✓ 存」；
 //   換整個／只練幾個環節、改勾的環節時把點到一半的清掉；換一支流程時全部清掉（session 叫 clear）。
 // 回答：卡上亮哪些記號、哪些按不了、是不是跳過了前面的環節、在等哪些、這張卡這一天有沒有還沒存的。
 // 改某一次：給卡片一份「正在改的這一次」（AttemptEdit），卡片握著它，收起來就丟（不放進下面的 Store，換頁、換動作不留）。
-// 不管：一次的規則（在流程核心，這裡只問它）；存好之外的提示、刪掉上一次、救回、這天每一次的那一排、點哪一次在改（卡片管）；
+// 不管：一次的規則（在流程核心，這裡只問它）；存好的提示（寫記了誰、旁邊「刪掉」）、刪掉上一次、救回、這天每一次的那一排、點哪一次在改（卡片管）；
 //   練習的權限（送的 ask 自己擋）。不存進流程檔。
 // 全上表（session.drill.runThrough → RunThroughTable）：這張表正在記的，只活在表開著的時候（表握著它，關掉就沒了）。
 //   管點過的格子、按了沒做的動作、每一欄會存下來的樣子、有沒有改過、要存的是哪些；
@@ -51,9 +51,12 @@ export class DrillAttempts {
 		this.#store = new Store(notify);
 	}
 
-	/** 一張卡（動作、組或隊員 who、哪一天）；存的時候用 ask 送（被擋的原因留在 ask 上）。動作改了要重拿一張。 */
-	card(action: Action, who: string, date: string, ask: Ask): DrillCard {
-		return new DrillCard(this.#store, action, who, date, ask);
+	/**
+	 * 一張卡（動作、組或隊員 who、哪一天）；存的時候用 ask 送（被擋的原因留在 ask 上），存好叫 saved（給新的那一次的 id）。
+	 * 動作改了要重拿一張。
+	 */
+	card(action: Action, who: string, date: string, ask: Ask, saved: (attemptId: string) => void): DrillCard {
+		return new DrillCard(this.#store, action, who, date, ask, saved);
 	}
 
 	/** 這張卡這一天有沒有點了還沒存的（不是這次要練的環節的記號不算）。左邊動作清單也問它。 */
@@ -136,13 +139,15 @@ export class DrillCard {
 	readonly #who: string;
 	readonly #date: string;
 	readonly #ask: Ask;
+	readonly #saved: (attemptId: string) => void;
 
-	constructor(all: Store, action: Action, who: string, date: string, ask: Ask) {
+	constructor(all: Store, action: Action, who: string, date: string, ask: Ask, saved: (attemptId: string) => void) {
 		this.#all = all;
 		this.#action = action;
 		this.#who = who;
 		this.#date = date;
 		this.#ask = ask;
+		this.#saved = saved;
 	}
 
 	get #phases(): Phase[] {
@@ -240,7 +245,7 @@ export class DrillCard {
 	#send(marks: Record<string, Mark>) {
 		this.#set({ marks: {} });
 		const attempt = { date: this.#date, who: this.#who, practice: 'drill', whole: this.whole, marks } as const;
-		this.#ask.send({ name: 'recordAttempt', args: [this.#action.id, attempt] }, { done: () => this.#all.notify(m.practice_saved()) });
+		this.#ask.send({ name: 'recordAttempt', args: [this.#action.id, attempt] }, { done: (r) => this.#saved(r.id) });
 	}
 }
 
