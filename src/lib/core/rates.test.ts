@@ -374,7 +374,7 @@ describe('一格的明細', () => {
 });
 
 describe('格子的顏色', () => {
-	it('90% 以上綠、75–89% 黃、75% 以下紅；沒有紀錄沒有顏色', () => {
+	it('90% 以上綠、75–89% 黃、不到 75% 紅；沒有紀錄沒有顏色', () => {
 		expect(rateBand(100)).toBe('good');
 		expect(rateBand(90)).toBe('good');
 		expect(rateBand(89)).toBe('fair');

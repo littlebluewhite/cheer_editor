@@ -220,10 +220,11 @@ describe('窄螢幕（手機檢視畫面）的上方列：一排，按鈕都收�
 		expect(topbar().querySelector('button, a, input, select')).toBe(menuButton());
 	});
 
-	it('點「選單」：開啟流程檔、回首頁、存檔｜八拍表｜使用說明；練習時也一樣（練習記的紀錄要存）', async () => {
+	it('點「選單」：開啟流程檔、回首頁、存檔｜八拍表、（灰的）輸出影片｜使用說明；練習時也有存檔（練習記的紀錄要存），沒有輸出影片', async () => {
+		// 這裡的假媒體查詢不是觸控螢幕：電腦的視窗縮小，編排時「輸出影片」留著、是灰的（U105）
 		render(Page, editorPage(practiceFlow()).props);
 		await fireEvent.click(menuButton());
-		expect(menuItems()).toEqual(['開啟流程檔', '回首頁', '存檔', '｜', '八拍表', '｜', '使用說明']);
+		expect(menuItems()).toEqual(['開啟流程檔', '回首頁', '存檔', '｜', '八拍表', '輸出影片', '｜', '使用說明']);
 		await fireEvent.click(menuButton());
 		await fireEvent.click(screen.getByRole('button', { name: '練習' }));
 		await fireEvent.click(menuButton());
