@@ -307,7 +307,8 @@ describe('下載成流程檔', () => {
 	});
 
 	it('手機：選單裡是回首頁、分享｜八拍表｜使用說明，沒有「下載」「開啟流程檔」「存檔」', async () => {
-		vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === NARROW_SCREEN }));
+		// 手機是窄螢幕＋觸控（只有窄的是縮小的電腦視窗，多一個灰的「輸出影片」，U105）
+		vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === NARROW_SCREEN || query === '(pointer: coarse)' }));
 		await openCloud(wangsFlow('owner'));
 		await menuItem('回首頁');
 		const items = [...screen.getByRole('dialog', { name: '選單' }).querySelectorAll('button, a, hr')].map((el) => (el.tagName === 'HR' ? '｜' : el.textContent!.trim()));

@@ -25,6 +25,8 @@
 		backdrop?: boolean;
 		/** 關之前再送出對話框自己的東西（例：流程設定還沒按「調整場地」的場地）；回 false 就先不關。 */
 		beforeclose?: () => boolean;
+		/** false：點背景不關（Esc、取消照樣關）。例：輸出影片做到一半，點到外面不能把做到一半的丟掉（U21）。 */
+		backdropCloses?: boolean;
 		/** 只能看：內容（children）整塊停用；head 不停用。 */
 		readonly?: boolean;
 		/** 放在內容前面、readonly 也照樣能按的（標題列：×、試聽）。 */
@@ -34,7 +36,7 @@
 		spacePlays?: string | null;
 	}
 
-	let { label, class: cls, onclose, ask, confirms = [], backdrop = true, beforeclose, readonly = false, head, children, spacePlays = null }: Props = $props();
+	let { label, class: cls, onclose, ask, confirms = [], backdrop = true, beforeclose, backdropCloses = true, readonly = false, head, children, spacePlays = null }: Props = $props();
 
 	/** 開著的確認框都按取消；回傳有沒有。 */
 	function cancelQuestions(): boolean {
@@ -118,7 +120,7 @@
 	}
 
 	function onbackdropclick(e: MouseEvent) {
-		if (e.target === e.currentTarget && downOnBackdrop) close();
+		if (e.target === e.currentTarget && downOnBackdrop && backdropCloses) close();
 		downOnBackdrop = false;
 	}
 </script>

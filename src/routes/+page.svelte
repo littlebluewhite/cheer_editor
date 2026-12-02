@@ -70,7 +70,7 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import LanguagePicker from '#lib/components/LanguagePicker.svelte';
 	import Modal from '#lib/components/Modal.svelte';
-	import { covered, covers, saveKey, topDialog } from '#lib/overlay.svelte.js';
+	import { covered, covers, dialogOpen, saveKey, topDialog } from '#lib/overlay.svelte.js';
 	import MemberPanel from '#lib/components/MemberPanel.svelte';
 	import MemberPicker from '#lib/components/MemberPicker.svelte';
 	import NewFlowForm from '#lib/components/NewFlowForm.svelte';
@@ -673,6 +673,8 @@
 
 	/** 編輯畫面：它外面的對話框（段設定、流程設定、八拍表、輸出影片、「還沒存」的問題…）蓋在上面時點不到、Tab 不到（#lib/overlay.svelte.ts 判斷）。 */
 	let editorEl = $state<HTMLElement>();
+	/** 有對話框開著（段設定、八拍表、名詞對照表…）：提示改放在對話框上層，看得到、「復原」按得到（U02）。 */
+	const toastOnTop = $derived(dialogOpen());
 
 	/**
 	 * 下一個操作（按下滑鼠、手指、鍵盤）就收掉提示泡泡；按在泡泡上（「復原」、✕）不算。先收，操作自己的提示才放得上去。
@@ -844,9 +846,9 @@
 		style:--timeline-h={timelineDivider.px === null ? undefined : `clamp(${TIMELINE_MIN_PX}px, ${timelineDivider.px}px, calc(100dvh - ${fieldKeepPx()}px))`}
 		style:--inspector-w="{inspectorPx}px"
 	>
-		<!-- 提示（存檔、開檔的結果…）：編排時浮在場地上，練習時浮在練習畫面上 -->
+		<!-- 提示（存檔、開檔的結果…）：編排時浮在場地上，練習時浮在練習畫面上；對話框開著時放到對話框上層（見 .dialog-toast） -->
 		{#snippet noticeToast()}
-			<NoticeToast onundo={undo} />
+			{#if !toastOnTop}<NoticeToast onundo={undo} />{/if}
 		{/snippet}
 		<!-- 「我」選單：手機的檢視畫面和電腦的檢視模式右邊欄共用（一次只出現一個） -->
 		{#snippet mePicker(hint: string)}
@@ -1118,6 +1120,11 @@
 							{/if}
 							<hr />
 							<button type="button" onclick={() => fromMenu(() => (printOpen = true))}><Icon name="print" />{m.editor_eight_sheet()}</button>
+							<!-- 電腦的視窗縮太小：「輸出影片」留著、是灰的，寫出原因（U105）。手機、iPad、App 放大視窗也做不了，照樣不出現；練習跟寬的一樣沒有 -->
+							{#if view === 'edit' && !touchScreen && !inApp}
+								<button type="button" disabled aria-describedby="menu-video-why"><Icon name="video" />{m.editor_export_video()}</button>
+								<p class="menu-why" id="menu-video-why">{m.editor_video_window_small()}</p>
+							{/if}
 						{:else}
 							<!-- 雲端流程每一步都存了：沒有開啟、新建，換成下載（擁有者、編輯者）（流程來源說的） -->
 							{#if can.download.ok}
@@ -1611,7 +1618,18 @@
 		/>
 	{/if}
 	{#if videoOpen}
-		<VideoExport {flow} {measure} onclose={() => (videoOpen = false)} />
+		<VideoExport
+			{flow}
+			{measure}
+			onclose={() => (videoOpen = false)}
+			onpickmusic={session.editable
+				? (id) => {
+						videoOpen = false;
+						openSegmentId = id;
+						openSegmentFile = null;
+					}
+				: undefined}
+		/>
 	{/if}
 	{#if shareOpen && editor.file.cloudId}
 		<ShareDialog flowId={editor.file.cloudId} flowName={flow.name} onclose={() => (shareOpen = false)} />
@@ -1658,6 +1676,10 @@
 				</div>
 			{/snippet}
 		</Modal>
+	{/if}
+	{#if toastOnTop}
+		<!-- 對話框（段設定、八拍表…）開著時，提示浮在對話框上層：⌘Z 退了對話框外的東西也看得到退了什麼（U02） -->
+		<div class="dialog-toast"><NoticeToast onundo={undo} /></div>
 	{/if}
 {:else}
 	{#snippet startForm()}
@@ -2772,6 +2794,15 @@
 	.menu-pop button:disabled {
 		color: #8b99b8;
 	}
+	/* 灰的那一項為什麼不能按（U105）：小字接在它下面；小窗是 max-content，字長（英文）就折行，不把小窗撐寬 */
+	.menu-why {
+		max-width: 220px;
+		margin: -2px 0 2px;
+		padding: 0 10px 0 36px;
+		color: #8b99b8;
+		font-size: 12px;
+		line-height: 1.4;
+	}
 	.menu-pop hr {
 		width: 100%;
 		margin: 4px 0;
@@ -3884,6 +3915,12 @@
 		font-size: 12px;
 	}
 
+	/* 對話框開著時的提示：釘在視窗下方中間，蓋過對話框的背景（50）和八拍表（60） */
+	.dialog-toast :global(div.toast) {
+		position: fixed;
+		bottom: max(16px, env(safe-area-inset-bottom));
+		z-index: 70;
+	}
 	/* 首頁的提示浮在視窗下方中間（NoticeToast 自己是 absolute，這裡釘在視窗上） */
 	.home-toast :global(div.toast) {
 		position: fixed;

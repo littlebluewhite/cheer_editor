@@ -132,17 +132,24 @@ export async function downloadFile(bytes: Uint8Array, fileName: string): Promise
 	return 'downloaded';
 }
 
+/** 存影片的結果和存成的檔名。 */
+export interface SavedVideo {
+	outcome: SaveOutcome;
+	name: string;
+}
+
 /** 存影片對話框的檔案類型（同 zipTypes）。 */
 const mp4Types = () => [{ description: m.file_video_type(), accept: { 'video/mp4': ['.mp4'] } }];
 
 /**
  * 存流程影片：跟流程檔的存檔是兩套，不記 handle、不碰流程檔記著的那個檔，每次都問存到哪。
  * 沒有 showSaveFilePicker 的瀏覽器直接下載（影片只在 Chrome、Edge 輸出，這是備用）。
+ * name 是存成的檔名：存檔對話框裡教練可能改過，提示要寫改過的（U103）。
  */
-export async function saveVideo(bytes: Uint8Array, fileName: string): Promise<SaveOutcome> {
+export async function saveVideo(bytes: Uint8Array, fileName: string): Promise<SavedVideo> {
 	if (!('showSaveFilePicker' in window)) {
 		download(bytes, fileName, 'video/mp4');
-		return 'downloaded';
+		return { outcome: 'downloaded', name: fileName };
 	}
 	try {
 		const handle = await (
@@ -151,9 +158,9 @@ export async function saveVideo(bytes: Uint8Array, fileName: string): Promise<Sa
 		const writable = await handle.createWritable();
 		await writable.write(bytes as Uint8Array<ArrayBuffer>);
 		await writable.close();
-		return 'saved';
+		return { outcome: 'saved', name: handle.name };
 	} catch (e) {
-		if (e instanceof DOMException && e.name === 'AbortError') return 'cancelled';
+		if (e instanceof DOMException && e.name === 'AbortError') return { outcome: 'cancelled', name: fileName };
 		throw e;
 	}
 }
