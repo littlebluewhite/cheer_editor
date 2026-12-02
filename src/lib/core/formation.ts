@@ -5,7 +5,7 @@
 import { actionSeconds } from './action-types';
 import { fieldGeometry, type FieldConfig } from './field';
 import type { Flow } from './flow';
-import { blocked, ok, type CommandResult } from './result';
+import { answered, blocked, needsConfirm, ok, type CommandResult, type ConfirmOption } from './result';
 import type { Why, WhyParam } from './why';
 import { newId } from './ids';
 import { tooLong } from './text-length';
@@ -106,6 +106,39 @@ export function moveGroup(flow: Flow, sec: number, moves: Record<string, Positio
 	const here = formationAt(flow, sec);
 	if (here && Object.entries(moves).every(([id, p]) => samePos(here.pos[id], p))) return blocked({ code: 'formation_unchanged' });
 	return moveAt(flow, sec, () => moves);
+}
+
+/**
+ * 跟 moveGroup 一樣，但改完會有人走太快（原本不會）時先問（選人工具列的「跟第 N 張一樣」，U37）：
+ * 這一拍離前一張或後一張站位太近，來不及走過去。看走到這一拍那張、從這一拍那張走到下一張的走位，
+ * 列出誰、多快、至少要幾拍；確定（confirmed）才放。本來就走太快的人不算。
+ */
+export function placeGroup(
+	flow: Flow,
+	sec: number,
+	moves: Record<string, Position>,
+	o: ConfirmOption = {}
+): CommandResult<MoveResult> {
+	const r = moveGroup(flow, sec, moves);
+	if (r.kind !== 'ok' || answered(o)) return r;
+	const was = new Set(fastAround(flow, sec).map((w) => w.memberId));
+	const fast = fastAround(r.flow, sec).filter((w) => !was.has(w.memberId));
+	if (!fast.length) return r;
+	const items = r.flow.members.flatMap((m): Why[] => {
+		const walk = fast.find((w) => w.memberId === m.id);
+		return walk ? [{ code: 'formation_fast_item', name: m.name, speed: walkSpeedWhy(r.flow, walk) }] : [];
+	});
+	return needsConfirm({ code: 'formation_fast' }, items, { code: 'formation_fast_anyway' }) as CommandResult<MoveResult>;
+}
+
+/** 走到 sec 這一拍那張（這一拍沒有站位就是跨過它的那段）和從那張走到下一張的走位裡，走太快的。 */
+function fastAround(flow: Flow, sec: number): FormationWalk[] {
+	const here = formationAt(flow, sec);
+	const i = here ? flow.formations.indexOf(here) : currentFormation(flow, sec).number;
+	return flow.formations
+		.slice(i, here ? i + 2 : i + 1)
+		.flatMap((f) => formationWalks(flow, f.id))
+		.filter((w) => w.tooFast);
 }
 
 /**

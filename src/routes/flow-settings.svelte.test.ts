@@ -315,10 +315,22 @@ describe('流程設定：關掉就套用、Enter 套用、改小先提醒（#219
 		await fireEvent.input(within(dialog).getByLabelText('條數'), { target: { value: '1' } });
 		await fireEvent.click(within(dialog).getByRole('button', { name: '調整場地' }));
 		expect(page.session.flow!.field.strips).toBe(9);
-		expect(dialog.textContent).toContain('會疊在同一點');
+		expect(dialog.textContent).toContain('會疊在一起');
 		expect(dialog.textContent).toContain('站位 1：小美、小A');
 		await fireEvent.click(within(dialog).getByRole('button', { name: '照樣調整' }));
 		expect(page.session.flow!.field.strips).toBe(1);
+	});
+
+	it('改成 2 條：兩人調完只差 1/4 格（沒在同一點，但圓點疊在一起）也先問（U18）', async () => {
+		const page = editorPage(closePair()); // 9 條，兩人相隔 1 格
+		render(Page, page.props);
+		const dialog = await openSettings();
+		const strips = within(dialog).getByLabelText('條數');
+		await fireEvent.input(strips, { target: { value: '2' } });
+		await fireEvent.keyDown(strips, { key: 'Enter' });
+		expect(page.session.flow!.field.strips).toBe(9);
+		expect(dialog.textContent).toContain('這樣調整，這些人會疊在一起（之後可以再拖開）：');
+		expect(dialog.textContent).toContain('站位 1：小美、小A');
 	});
 
 	it('改小會疊人時直接關：先問、不關；取消就退回原本的條數', async () => {
@@ -329,7 +341,7 @@ describe('流程設定：關掉就套用、Enter 套用、改小先提醒（#219
 		await fireEvent.input(input, { target: { value: '1' } });
 		await fireEvent.click(within(dialog).getByRole('button', { name: '關閉' }));
 		expect(screen.getByRole('dialog', { name: '流程設定' })).toBeTruthy();
-		expect(dialog.textContent).toContain('會疊在同一點');
+		expect(dialog.textContent).toContain('會疊在一起');
 		await fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
 		expect(input.value).toBe('9');
 		expect(page.session.flow!.field.strips).toBe(9);
@@ -341,7 +353,7 @@ describe('流程設定：關掉就套用、Enter 套用、改小先提醒（#219
 		const dialog = await openSettings();
 		await fireEvent.input(within(dialog).getByLabelText('條數'), { target: { value: '1' } });
 		await fireEvent.click(within(dialog).getByRole('button', { name: '調整場地' }));
-		expect(dialog.textContent).toContain('會疊在同一點');
+		expect(dialog.textContent).toContain('會疊在一起');
 		await fireEvent.click(within(dialog).getByRole('button', { name: '關閉' }));
 		expect(screen.queryByRole('dialog', { name: '流程設定' })).toBeNull();
 		expect(page.session.flow!.field.strips).toBe(9);
@@ -355,7 +367,7 @@ describe('流程設定：關掉就套用、Enter 套用、改小先提醒（#219
 		await fireEvent.input(input, { target: { value: '1' } });
 		await fireEvent.click(within(dialog).getByRole('button', { name: '調整場地' }));
 		await fireEvent.keyDown(window, { key: 'Escape' });
-		expect(dialog.textContent).not.toContain('會疊在同一點');
+		expect(dialog.textContent).not.toContain('會疊在一起');
 		expect(input.value).toBe('9');
 		expect(screen.getByRole('dialog', { name: '流程設定' })).toBeTruthy();
 	});

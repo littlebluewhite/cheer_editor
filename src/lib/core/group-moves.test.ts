@@ -76,6 +76,62 @@ describe('對齊', () => {
 		const pos: Pos = { a: [0, 0], b: [0.25 * C, C] };
 		expect(alignColumn(vertical9, pos, 2).a[0]).toBeCloseTo(0.125 * C, 9);
 	});
+
+	/** 換成格子單位、四捨五入到 1/1000 格，好比對。 */
+	const cells = (got: Record<string, number[]>) =>
+		Object.fromEntries(Object.entries(got).map(([id, p]) => [id, p.map((v) => Math.round((v / C) * 1000) / 1000 + 0)]));
+
+	it('本來同一橫排的 2 人排成一直排：不疊在同一點，沿著直排前後分開半格（U77）', () => {
+		const pos: Pos = { a: [-1 * C, 0], b: [1 * C, 0] };
+		expect(cells(alignColumn(vertical9, pos, 1))).toEqual({ a: [0, -0.25], b: [0, 0.25] });
+	});
+
+	it('兩橫排各 3 人排成一橫排：同一直線上的兩人分開，6 人沿著橫排每隔半格，照原本的左右順序（U77）', () => {
+		const pos: Pos = {
+			a: [-1 * C, -1 * C],
+			b: [0, -1 * C],
+			c: [1 * C, -1 * C],
+			d: [-1 * C, 1 * C],
+			e: [0, 1 * C],
+			f: [1 * C, 1 * C]
+		};
+		expect(cells(alignRow(vertical9, pos, 1))).toEqual({
+			a: [-1.25, 0],
+			b: [-0.25, 0],
+			c: [0.75, 0],
+			d: [-0.75, 0],
+			e: [0.25, 0],
+			f: [1.25, 0]
+		});
+	});
+
+	it('本來就疊在同一點的人（同一個技巧的上層和底層）排完還是在同一點，整組一起分開（U77）', () => {
+		const pos: Pos = { a: [-1 * C, 0], b: [-1 * C, 0], c: [1 * C, 0], d: [1 * C, 0] };
+		expect(cells(alignColumn(vertical9, pos, 1))).toEqual({ a: [0, -0.25], b: [0, -0.25], c: [0, 0.25], d: [0, 0.25] });
+	});
+
+	it('沒疊在同一點、但只隔 1/4 格（圓點疊到）也算疊在一起：拉直時分開成隔半格（U77）', () => {
+		const pos: Pos = { a: [0, 0], b: [0.25 * C, 0.1], c: [0.5 * C, -0.1] };
+		expect(cells(alignRow(vertical9, pos, 1))).toEqual({ a: [-0.25, 0], b: [0.25, 0], c: [0.75, 0] });
+	});
+
+	it('排完會疊在一起時，選的順序不影響結果（U77）', () => {
+		const base: Pos = { a: [-1 * C, 0], b: [1 * C, 0], c: [0, 2 * C] };
+		const want = cells(alignColumn(vertical9, base, 1));
+		for (const order of permutations(Object.keys(base))) {
+			const pos: Pos = Object.fromEntries(order.map((id) => [id, base[id]]));
+			expect(cells(alignColumn(vertical9, pos, 1))).toEqual(want);
+		}
+	});
+
+	it('分開時不出場地外 1 m：擠在最前面的人往後排（U77）', () => {
+		// 9 條直放深 7 格：最前面能站的吸附點是正面墊子邊外 2/4 格（1 m 內），兩人左右排在那裡
+		const front = 3.5 * C + 0.5 * C;
+		const pos: Pos = { a: [-1 * C, front], b: [1 * C, front] };
+		const got = alignColumn(vertical9, pos, 1);
+		for (const p of Object.values(got)) expect(p[1]).toBeLessThanOrEqual(3.5 * C + 1 + 1e-9);
+		expect(Math.abs(got.a[1] - got.b[1])).toBeCloseTo(0.5 * C, 9);
+	});
 });
 
 describe('平均分開', () => {

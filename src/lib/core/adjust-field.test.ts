@@ -84,19 +84,51 @@ describe('調整場地', () => {
 
 	it('調完會有人疊在一起：先問，列出哪張站位誰疊在一起；本來就疊著的不算；確定才調（#219）', () => {
 		const flow = {
-			...flowWith([{ a: [0, 0], b: [1, 0], c: [-3, 0], d: [-3, 0] }]),
+			...flowWith([{ a: [0, 0], b: [1, 0], c: [-4, 0], d: [-4, 0] }]),
 			members: (['a', 'b', 'c', 'd'] as const).map((id) => ({ id, name: id.toUpperCase(), gender: 'F' as const, globalRole: 'base' as const }))
 		};
 		const ONE_V: FieldConfig = { strips: 1, layout: 'vertical' };
-		// 寬 9 → 1 格：a、b 相隔 1/9 格，吸到同一點；c、d 本來就疊著
+		// 寬 9 → 1 格：a、b 相隔 1/9 格，吸到同一點；c、d 本來就疊著（調完在 a 左邊半格，不算靠太近）
 		expect(adjustField(flow, ONE_V)).toEqual({
 			kind: 'confirm',
-			message: '這樣調整，這些人會疊在同一點（之後可以再拖開）：',
+			message: '這樣調整，這些人會疊在一起（之後可以再拖開）：',
 			why: { code: 'flow_stacked' },
 			items: ['站位 1：A、B'],
 			whyItems: [{ code: 'flow_stacked_item', n: 1, names: { code: 'members_list', first: 'A', rest: 'B' } }]
 		});
 		expect(flowOf(adjustField(flow, ONE_V, { confirmed: true })).field).toEqual(ONE_V);
+	});
+
+	it('調完沒疊在同一點、但只差 1/4 格（圓點疊在一起看不出誰是誰）：也先問，列出靠在一起的那幾個人（U18）', () => {
+		const flow = {
+			...flowWith([{ a: [-1, 0], b: [0, 0], c: [1, 0], d: [4, 3] }]),
+			members: (['a', 'b', 'c', 'd'] as const).map((id) => ({ id, name: id.toUpperCase(), gender: 'F' as const, globalRole: 'base' as const }))
+		};
+		const TWO_V: FieldConfig = { strips: 2, layout: 'vertical' };
+		// 寬 9 → 2 格：a、b、c 本來隔 1 格，調完各差 1/4 格（約 0.46 公尺，比一個圓點還近）
+		const after = flowOf(adjustField(flow, TWO_V, { confirmed: true })).formations[0].pos;
+		expect([after.a, after.b, after.c].map(inCells)).toEqual([[-0.25, 0], [0, 0], [0.25, 0]]);
+		expect(adjustField(flow, TWO_V)).toEqual({
+			kind: 'confirm',
+			message: '這樣調整，這些人會疊在一起（之後可以再拖開）：',
+			why: { code: 'flow_stacked' },
+			items: ['站位 1：A、B、C'],
+			whyItems: [
+				{
+					code: 'flow_stacked_item',
+					n: 1,
+					names: { code: 'members_list', first: 'A', rest: { code: 'members_list', first: 'B', rest: 'C' } }
+				}
+			]
+		});
+	});
+
+	it('本來就靠在一起（同一個技巧的上層和底層）、調完還是靠在一起：不問（U18）', () => {
+		const flow = {
+			...flowWith([{ a: [0, 0], b: [0.25, 0] }]),
+			members: (['a', 'b'] as const).map((id) => ({ id, name: id.toUpperCase(), gender: 'F' as const, globalRole: 'base' as const }))
+		};
+		expect(adjustField(flow, { strips: 7, layout: 'vertical' }).kind).toBe('ok');
 	});
 
 	it('條數不對就擋下', () => {
