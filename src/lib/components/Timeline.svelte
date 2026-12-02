@@ -468,14 +468,7 @@
 					>
 				{/each}
 				{#if spans.length === 0}
-					<span class="empty">
-						<!-- 第一次用找得到放音樂的地方（U07）：選檔、建好音樂段 -->
-						<label class="btn primary put-music" data-edit>
-							{m.timeline_put_music()}
-							<input type="file" accept={AUDIO_EXTENSIONS.map((x) => `.${x}`).join(',')} onchange={putMusic} />
-						</label>
-						{m.timeline_empty()}
-					</span>
+					<span class="empty">{m.timeline_empty()}</span>
 				{/if}
 			</div>
 		</div>
@@ -550,6 +543,19 @@
 			<FormationRow pxPerSec={px} />
 			<div class="ph-film" style:left={`${LABEL_W + playback.sec * px}px`}></div>
 		</div>
+		{#if spans.length === 0}
+			<!-- 第一次用找得到放音樂的地方（U07）：一顆大的「放入音樂」，選檔、建好音樂段。放在段列下面自己一排（段列只有 32px 高） -->
+			<div class="row put-music-row" data-edit>
+				<div class="lab"></div>
+				<div class="put-music-box">
+					<label class="btn primary put-music">
+						{m.timeline_put_music()}
+						<input type="file" accept={AUDIO_EXTENSIONS.map((x) => `.${x}`).join(',')} onchange={putMusic} />
+					</label>
+					<span>{m.timeline_put_music_hint()}</span>
+				</div>
+			</div>
+		{/if}
 		<Lanes pxPerSec={px} {clashes} />
 		{#if flow.members.length === 0}
 			<div class="row lanes-empty">
@@ -938,14 +944,26 @@
 		white-space: nowrap;
 		color: var(--muted, #66718a);
 	}
-	.empty {
-		display: inline-flex;
-		gap: 10px;
+	.put-music-row {
+		position: relative;
+		height: 64px;
+	}
+	.put-music-box {
+		position: absolute;
+		left: calc(var(--lab-w) + 12px);
+		top: 50%;
+		transform: translateY(-50%);
+		display: flex;
+		gap: 12px;
 		align-items: center;
+		white-space: nowrap;
+		color: var(--muted, #66718a);
 	}
 	.put-music {
 		position: relative;
-		padding: 2px 14px;
+		min-height: 48px;
+		padding: 10px 28px;
+		font-size: 16px;
 	}
 	.put-music:focus-within {
 		outline: 2px solid var(--sel, #19b4d8);

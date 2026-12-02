@@ -56,7 +56,11 @@ function spacePlays(el: Element): boolean {
 	return el instanceof HTMLButtonElement && !!el.closest('[data-space-plays]') && !el.closest('[data-owns-space], [role="alertdialog"]');
 }
 
-/** 焦點在段設定裡（沒有確認框開著）：空白鍵在這裡也能開始播（U12）。回傳那一段的 id。 */
-export function spacePlaysIn(el: EventTarget | null): string | null {
-	return el instanceof Element ? (el.closest('[data-space-plays]')?.getAttribute('data-space-plays') ?? null) : null;
+/**
+ * 空白鍵在段設定（沒有確認框開著）裡也能開始播（U12）：焦點在段設定裡，或掉出所有對話框
+ * （剛點的按鈕不見了、停用了，焦點回到 body）而最上面的對話框（top）是段設定。回傳那一段的 id，不是就 null。
+ */
+export function spacePlaysIn(el: EventTarget | null, top: Element | null): string | null {
+	const at = el instanceof Element && el.closest(IN_DIALOG) ? el : top;
+	return at?.closest('[data-space-plays]')?.getAttribute('data-space-plays') ?? null;
 }

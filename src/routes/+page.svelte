@@ -70,7 +70,7 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import LanguagePicker from '#lib/components/LanguagePicker.svelte';
 	import Modal from '#lib/components/Modal.svelte';
-	import { covered, covers, saveKey } from '#lib/overlay.svelte.js';
+	import { covered, covers, saveKey, topDialog } from '#lib/overlay.svelte.js';
 	import MemberPanel from '#lib/components/MemberPanel.svelte';
 	import MemberPicker from '#lib/components/MemberPicker.svelte';
 	import NewFlowForm from '#lib/components/NewFlowForm.svelte';
@@ -728,7 +728,8 @@
 			if (e.repeat || e.defaultPrevented) return;
 			// 對話框開著時只能暫停（播放自己管，頁面告訴它對話框有沒有開）；段設定裡也能開始播，跟它的播放鈕一樣（U12、U72）
 			// Shift＋空白鍵：停的時候做跟「停下來回到起播點」相反的事
-			const segmentId = spacePlaysIn(target);
+			const segDialog = document.querySelector('[data-space-plays]');
+			const segmentId = spacePlaysIn(target, segDialog && topDialog(segDialog) ? segDialog : null);
 			spaceUsed =
 				!ownsKey(target, ' ') && (segmentId ? (playback.toggleIn(segmentId, e.shiftKey), true) : playback.space(covered(), e.shiftKey));
 			if (spaceUsed) e.preventDefault();

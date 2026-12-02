@@ -93,13 +93,13 @@
 	});
 	/** 這一段用到的那一截：音樂檔裡從第一拍到段尾（波形上標亮）。 */
 	const used = $derived({ startSec: music?.firstBeatSec ?? 0, endSec: (music?.firstBeatSec ?? 0) + (span?.durationSec ?? 0) });
-	/** 波形放大到第一拍附近（U13）：以第一拍為中心，前後各一個八拍（不畫 0 前面）。 */
+	/** 波形放大到第一拍附近（U13）：第一拍前一個八拍到後兩個八拍（試聽的 2 個八拍都在裡面；不畫 0 前面）。 */
 	let zoomed = $state(false);
-	/** 波形畫整個音樂檔（段比音樂長就畫到段尾），第一拍前面也點得到；放大時只畫第一拍附近。 */
+	/** 波形畫整個音樂檔（段比音樂長就畫到段尾），第一拍前面也點得到；放大時只畫第一拍附近（拿掉音樂、放大鈕不見了就畫回整個）。 */
 	const wave = $derived.by(() => {
-		if (!zoomed || !music) return { startSec: 0, lengthSec: Math.max(audio?.durationSec ?? 0, used.endSec) };
+		if (!zoomed || !music || !audio) return { startSec: 0, lengthSec: Math.max(audio?.durationSec ?? 0, used.endSec) };
 		const eight = (8 * 60) / music.bpm;
-		return { startSec: Math.max(0, music.firstBeatSec - eight), lengthSec: 2 * eight };
+		return { startSec: Math.max(0, music.firstBeatSec - eight), lengthSec: (3 * 8 * 60) / music.bpm };
 	});
 	/** 播放位置線（音樂檔的秒數）：試聽中，或播放頭在這一段裡播著；不然 null（U13）。 */
 	const nowSec = $derived.by(() => {

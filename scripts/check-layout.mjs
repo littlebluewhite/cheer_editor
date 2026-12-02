@@ -4295,7 +4295,7 @@ for (const [w, h] of [[1440, 900], [1024, 768]]) {
 		return r;
 	});
 
-	await check(`${w}×${h} 新流程還沒有段：「♪ 放入音樂」整顆在段列裡、點得到（#419 U07）`, async () => {
+	await check(`${w}×${h} 新流程還沒有段：「♪ 放入音樂」夠大（至少 44px 高）、整顆看得到、點得到（#419 U07）`, async () => {
 		await setViewport(w, h);
 		await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` });
 		await waitFor(async () => {
@@ -4306,12 +4306,13 @@ for (const [w, h] of [[1440, 900], [1024, 768]]) {
 			await sleep(500);
 			return js(`return !!document.querySelector('.put-music')`);
 		});
-		const v = await js(`const b = document.querySelector('.put-music').getBoundingClientRect(), row = document.querySelector('.timeline .segs').getBoundingClientRect();
+		const v = await js(`const b = document.querySelector('.put-music').getBoundingClientRect(), tl = document.querySelector('.timeline').getBoundingClientRect();
 			const x = b.left + b.width / 2, y = b.top + b.height / 2;
-			return { 按鈕: [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)], 段列: [Math.round(row.top), Math.round(row.bottom)],
-				在段列裡: b.top >= row.top - 0.5 && b.bottom <= row.bottom + 0.5 && b.right <= innerWidth,
+			return { 按鈕: [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)], 時間軸: [Math.round(tl.top), Math.round(tl.bottom)],
+				夠大: b.height >= 44 && b.width >= 120,
+				看得到: b.top >= tl.top && b.bottom <= Math.min(tl.bottom, innerHeight) && b.right <= innerWidth,
 				點得到: document.querySelector('.put-music').contains(document.elementFromPoint(x, y)) };`);
-		return { ok: v.在段列裡 && v.點得到, value: v };
+		return { ok: v.夠大 && v.看得到 && v.點得到, value: v };
 	});
 }
 

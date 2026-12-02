@@ -289,7 +289,8 @@ export class Playback implements SessionPlayback {
 		const f = this.#flow();
 		const span = f && segmentSpans(f).find((s) => s.segment.id === segmentId);
 		const outside = span && (this.#at < span.startSec - 1e-6 || this.#at >= span.startSec + span.durationSec - 1e-6);
-		if (!this.#playing && !this.#previewing && outside) this.#sec = span.startSec;
+		// 音樂還在載入時播不了：播放頭也不跳
+		if (!this.#playing && !this.#previewing && outside && !this.#musicLoading()) this.#sec = span.startSec;
 		this.toggle(flip);
 	}
 

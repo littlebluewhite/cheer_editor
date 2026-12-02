@@ -636,8 +636,11 @@ describe('段設定裡播放、暫停（U12、U72、U73）', () => {
 		const dialog = await settings('音樂 1');
 		await fireEvent.click(dialog.getByRole('button', { name: '往後移' }));
 		expect(session.flow!.segments.map((s) => s.id)).toEqual(['s2', 's1']);
-		dialog.getByRole('button', { name: '往前移' }).focus();
-		expect(await space()).toBe(false);
+		const earlier = dialog.getByRole('button', { name: '往前移' });
+		earlier.focus();
+		expect(await fireEvent.keyDown(earlier, { key: ' ' })).toBe(false);
+		// 瀏覽器是放開空白鍵才按下按鈕：放開也攔下來
+		expect(await fireEvent.keyUp(earlier, { key: ' ' })).toBe(false);
 		expect(pauseIn(dialog)).toBeTruthy();
 		expect(session.flow!.segments.map((s) => s.id)).toEqual(['s2', 's1']);
 		dialog.getByRole('button', { name: '拿掉音樂' }).focus();
@@ -647,6 +650,19 @@ describe('段設定裡播放、暫停（U12、U72、U73）', () => {
 		dialog.getByRole('button', { name: '敲擊測速' }).focus();
 		expect(await space()).toBe(true);
 		expect(pauseIn(dialog)).toBeNull();
+	});
+
+	it('點了「拿掉音樂」（按鈕不見了，焦點掉出段設定）：空白鍵照樣能開始播', async () => {
+		await twoMusic();
+		const dialog = await settings('音樂 1');
+		// 瀏覽器點按鈕時焦點放到它上面（jsdom 的 click 不會）
+		const remove = dialog.getByRole('button', { name: '拿掉音樂' });
+		remove.focus();
+		await fireEvent.click(remove);
+		expect(dialog.queryByRole('button', { name: '拿掉音樂' })).toBeNull();
+		expect(document.activeElement).toBe(document.body);
+		expect(await space()).toBe(false);
+		expect(pauseIn(dialog)).toBeTruthy();
 	});
 
 	it('確認框（刪段）開著時：確認框的按鈕照樣用空白鍵按下', async () => {
@@ -678,24 +694,32 @@ describe('波形放大到第一拍附近（U13）', () => {
 		return settings('音樂 1');
 	}
 
-	it('放大：以第一拍為中心，前後各一個八拍；點波形照放大的範圍算；再按看整首', async () => {
+	it('放大：第一拍前一個八拍到後兩個八拍（試聽的 2 個八拍都看得到）；點波形照放大的範圍算；再按看整首', async () => {
 		const dialog = await firstBeatAt(10);
 		const wave = dialog.getByRole('img', { name: '波形' });
 		await fireEvent.click(dialog.getByRole('button', { name: '放大第一拍附近' }));
 		// 150 BPM：一個八拍 3.2 秒
-		expect(wave.getAttribute('viewBox')).toBe('6.8 0 6.4 2');
+		expect(wave.getAttribute('viewBox')).toBe('6.8 0 9.6 2');
 		vi.spyOn(wave, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 640, 100));
-		// 640 px = 6.4 秒：1 px = 0.01 秒
-		await fireEvent.click(wave, { clientX: 300 });
+		// 640 px = 9.6 秒：1 px = 0.015 秒
+		await fireEvent.click(wave, { clientX: 200 });
 		expect(field(dialog, '第一拍（秒）').value).toBe('9.8');
 		await fireEvent.click(dialog.getByRole('button', { name: '看整首' }));
 		expect(wave.getAttribute('viewBox')).toBe('0 0 60 2');
 	});
 
+	it('放大時拿掉音樂：波形回到整段（放大鈕不見了，不會卡在放大）', async () => {
+		const dialog = await firstBeatAt(10);
+		await fireEvent.click(dialog.getByRole('button', { name: '放大第一拍附近' }));
+		await fireEvent.click(dialog.getByRole('button', { name: '拿掉音樂' }));
+		// 第一拍 10 秒、段長 25.6 秒
+		expect(dialog.getByRole('img', { name: '波形' }).getAttribute('viewBox')).toBe('0 0 35.6 2');
+	});
+
 	it('第一拍靠近 0：放大範圍從 0 開始（點不到 0 前面）', async () => {
 		const dialog = await firstBeatAt(1);
 		await fireEvent.click(dialog.getByRole('button', { name: '放大第一拍附近' }));
-		expect(dialog.getByRole('img', { name: '波形' }).getAttribute('viewBox')).toBe('0 0 6.4 2');
+		expect(dialog.getByRole('img', { name: '波形' }).getAttribute('viewBox')).toBe('0 0 9.6 2');
 	});
 
 	it('第一拍可以 ±0.01 秒微調；在 0 不能再早', async () => {

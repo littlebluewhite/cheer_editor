@@ -1029,6 +1029,7 @@
 	"timeline_add_after": "{segment}の後ろに追加",
 	"timeline_empty": "左の ＋ で最初のパートを追加します：音楽に合わせる「音楽パート」か、コールする「チアクライテリア」です。",
 	"timeline_put_music": "♪ 音楽を入れる",
+	"timeline_put_music_hint": "音楽ファイルを選ぶと音楽パートを追加し、長さを音楽に合わせます。",
 	"timeline_loop": "ループ",
 	"timeline_loop_hint": "ドラッグでループ範囲を作ると（拍単位にスナップ）、ループが自動でオンになります。A、B をドラッグすると両端を変更できます",
 	"timeline_play_start": "再生開始位置：停止するとここに戻ります",
