@@ -7,7 +7,7 @@ import { newId } from './ids';
 import { fieldGeometry, MAX_STRIPS, MIN_STRIPS, type FieldConfig } from './field';
 import type { Formation, Position } from './formation';
 import type { MarkerStyle, Member } from './members';
-import { stackedMembers } from './hints';
+import { crowdedMembers, samePoint, tooClose } from './hints';
 import { answered, blocked, needsConfirm, ok, type CommandResult, type ConfirmOption } from './result';
 import type { CustomRole } from './roles';
 import type { AudioRef, Segment } from './segment';
@@ -94,7 +94,7 @@ export function renameFlow(flow: Flow, name: string): CommandResult {
 /**
  * 調整場地：改條數或鋪向。墊子上的人照比例放大縮小，再吸到最近的 1/4 格（對中線對稱的人吸完還是對稱）；
  * 站在墊子外的人，跟最近那個邊的距離不變（還是在場外）。
- * 調完會有人疊在同一點（原本沒疊在一起）時先問，列出哪張站位誰疊在一起；確定（confirmed）才調。
+ * 調完會有人疊在一起（圓點疊到，見 tooClose；原本沒靠在一起）時先問，列出哪張站位誰疊在一起；確定（confirmed）才調。
  */
 export function adjustField(flow: Flow, field: FieldConfig, o: ConfirmOption = {}): CommandResult {
 	const problem = stripsProblem(field.strips);
@@ -123,10 +123,13 @@ export function adjustField(flow: Flow, field: FieldConfig, o: ConfirmOption = {
 	}));
 	if (!answered(o)) {
 		const items = formations.flatMap((f, i) => {
-			const before = stackedMembers(flow.members, flow.formations[i].pos);
-			const wasStacked = (g: Member[]) => before.some((b) => g.every((m) => b.includes(m)));
-			return stackedMembers(flow.members, f.pos)
-				.filter((g) => !wasStacked(g))
+			const was = flow.formations[i].pos;
+			// 新靠在一起的兩個人才算，本來就靠在一起的不算（例：同一個技巧的上層和底層）；本來只是靠近、調完疊到同一點也算
+			const apart = (p: Member, q: Member) => {
+				const [a, b] = [was[p.id], was[q.id]];
+				return !a || !b || !tooClose(a, b) || (!samePoint(a, b) && samePoint(f.pos[p.id], f.pos[q.id]));
+			};
+			return crowdedMembers(flow.members, f.pos, apart)
 				.map((g): Why => {
 					const names = joined('members_list', g.map((m) => m.name));
 					return f.name ? { code: 'flow_stacked_named', n: i + 1, name: f.name, names } : { code: 'flow_stacked_item', n: i + 1, names };

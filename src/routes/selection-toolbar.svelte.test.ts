@@ -27,7 +27,7 @@ describe('選人工具列', () => {
 		expect(within(toolbar()!).getByRole('button', { name: '鏡像' })).toBeTruthy();
 		await fireEvent.click(screen.getByRole('button', { name: '不選人' }));
 		expect(within(toolbar()!).queryByRole('button', { name: '鏡像' })).toBeNull();
-		expect(within(toolbar()!).getByRole('button', { name: /^全隊跟第 \d+ 張一樣$/ })).toBeTruthy();
+		expect(within(toolbar()!).getByRole('button', { name: /^全隊套用：這一拍跟第 \d+ 張站位一樣$/ })).toBeTruthy();
 	});
 
 	it('在選到的人身上按右鍵：出現跟工具列一樣的選單；在沒選到的人身上按，選取換成他', async () => {

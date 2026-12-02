@@ -166,6 +166,7 @@ export {
 	moveFormationHint,
 	groupPositions,
 	moveGroup,
+	placeGroup,
 	moveMembers,
 	moveTargetWhy,
 	positionsAt,

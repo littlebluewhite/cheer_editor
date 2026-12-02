@@ -3675,7 +3675,7 @@ await check('走位條兩端的把手：觸控（1024×768）時每個點得到�
 
 // ---------- 選人工具列（#222） ----------
 
-await check('1440×900 選到人：工具列浮在場地上面留給它的那一條，場地不跳；按「鏡像」後的提示不蓋住工具列；不選人後工具列只剩全隊那一項（N11）', async () => {
+await check('1440×900 選到人：工具列浮在場地上面留給它的那一條，場地不跳；按「鏡像」後的提示不蓋住工具列；不選人後工具列只剩全隊那一項（N11）；工具列靠左（U78）', async () => {
 	await setViewport(1440, 900);
 	// 小美站在中線上：鏡像一定跳提示（位置都沒變）
 	await openPracticeFlow();
@@ -3687,7 +3687,7 @@ await check('1440×900 選到人：工具列浮在場地上面留給它的那一
 	const bar = await js(`const b = document.querySelector('.field-host [role="toolbar"]');
 		if (!b) return null;
 		const r = b.getBoundingClientRect(), s = document.querySelector('.field-host .stage').getBoundingClientRect();
-		return { 上: Math.round(r.top - s.top), 下緣: Math.round(r.bottom), 左: Math.round(r.left), 右: Math.round(r.right), 置中差: Math.round((r.left + r.right) / 2 - (s.left + s.right) / 2) };`);
+		return { 上: Math.round(r.top - s.top), 下緣: Math.round(r.bottom), 左: Math.round(r.left), 右: Math.round(r.right), 離左邊: Math.round(r.left - s.left) };`);
 	const shown = await fieldAt();
 	await js(`[...document.querySelectorAll('.field-host [role="toolbar"] button')].find((b) => b.textContent.trim() === '鏡像').click()`);
 	await sleep(300);
@@ -3702,7 +3702,7 @@ await check('1440×900 選到人：工具列浮在場地上面留給它的那一
 	};
 	const same = [shown, hidden.場地].every((v) => String(v) === String(before));
 	return {
-		ok: !!bar && bar.上 >= 0 && bar.上 <= 8 && Math.abs(bar.置中差) <= 1 && same && apart && hidden.工具列.length === 1 && /^全隊跟第 \d+ 張一樣$/.test(hidden.工具列[0]),
+		ok: !!bar && bar.上 >= 0 && bar.上 <= 8 && bar.離左邊 >= 0 && bar.離左邊 <= 8 && same && apart && hidden.工具列.length === 1 && /^全隊套用：這一拍跟第 \d+ 張站位一樣$/.test(hidden.工具列[0]),
 		value: { 之前: before, 工具列出現: { 場地: shown, 工具列: bar }, 提示: toast, 收起: hidden }
 	};
 });
@@ -3728,7 +3728,7 @@ await check('1440×900 拖選到的人：工具列收起來，左上角的位置
 	return { ok: shown && !b && t.下 <= f.上, value: r };
 });
 
-await check('1024×768 選人工具列的「跟第 [_] 張一樣」：數字框和字排一行、工具列不換行、整條在場地裡', async () => {
+await check('1024×768 選人工具列的「這一拍跟第 [_] 張站位一樣」：數字框和字排一行、工具列不換行、整條在場地裡', async () => {
 	await setViewport(1024, 768);
 	await openPracticeFlow();
 	const d = await rectOf('.field-host [data-member-id="m1"]');
@@ -3742,6 +3742,29 @@ await check('1024×768 選人工具列的「跟第 [_] 張一樣」：數字框�
 			一行: Math.max(...rows) - Math.min(...rows) <= 2, 字: n.textContent.replace(/\s+/g, '') };`);
 	await press('Escape');
 	return { ok: !!r && r.高 === 36 && r.在場地裡 && r.一行 && r.框寬 >= 32, value: r };
+});
+
+await check('1440×900 選人工具列：沒選人、選 1 人、選 3 人時數字框和「鏡像」都在同一個地方（U78）；「套用」有框，看起來像一顆鈕（U37）', async () => {
+	await setViewport(1440, 900);
+	await openPracticeFlow();
+	const at = () => js(`const b = document.querySelector('.field-host [role="toolbar"]'); if (!b) return null;
+		const x = (e) => e ? Math.round(e.getBoundingClientRect().left) : null;
+		const apply = b.querySelector('.nth .apply');
+		return { 框: x(b.querySelector('.nth input')), 鏡像: x([...b.querySelectorAll('button')].find((e) => e.textContent.trim() === '鏡像')),
+			套用框線: apply ? parseFloat(getComputedStyle(apply).borderTopWidth) : 0 };`);
+	const none = await at();
+	let one = null;
+	for (const [id, modifiers] of [['m1', 0], ['m2', 8], ['m3', 8]]) {
+		const d = await rectOf(`.field-host [data-member-id="${id}"]`);
+		await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: d.x, y: d.y, button: 'left', buttons: 1, clickCount: 1, modifiers });
+		await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: d.x, y: d.y, button: 'left', buttons: 0, clickCount: 1, modifiers });
+		await sleep(150);
+		if (id === 'm1') one = await at();
+	}
+	const three = await at();
+	await press('Escape');
+	const ok = !!none && !!one && !!three && none.框 === one.框 && one.框 === three.框 && one.鏡像 === three.鏡像 && one.套用框線 >= 1;
+	return { ok, value: { 沒選人: none, 選1人: one, 選3人: three } };
 });
 
 await check('1024×768（觸控）選人工具列：按鈕至少 40px 高（ADR 0005）、整條在場地裡；按「鏡像」後的提示不蓋住工具列', async () => {

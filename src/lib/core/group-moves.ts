@@ -1,8 +1,9 @@
 // 一組人一起移到新位置的算法（選人工具列用）：拿選到的人現在的位置，算出新位置。
 // 只算位置；插站位、往後帶、復原交給 moveGroup（formation.ts），跟拖人同一條路。
 
-import { POS_EPS, type FieldConfig } from './field';
+import { CELL_M, POS_EPS, type FieldConfig } from './field';
 import type { Position } from './formation';
+import { CLOSE_M, samePoint } from './hints';
 import { snapPosition } from './snap';
 
 /** 小於這個（公尺）就算站在中線上。 */
@@ -25,12 +26,15 @@ export function mirrorPositions(
 	);
 }
 
-/** 對齊成一橫排：前後位置都改成大家的平均（吸附），左右不變。 */
+/** 排成一排後會疊在一起的人，沿著那一排至少隔這麼多格（吸附點上圓點不疊的最小間隔）。 */
+const APART_CELLS = 0.5;
+
+/** 對齊成一橫排：前後位置都改成大家的平均（吸附），左右不變；會疊在一起就左右分開（見 apart）。 */
 export function alignRow(field: FieldConfig, pos: Record<string, Position>, zoom: number): Record<string, Position> {
 	return alignAxis(field, pos, zoom, 1);
 }
 
-/** 對齊成一直排：左右位置都改成大家的平均（吸附），前後不變。 */
+/** 對齊成一直排：左右位置都改成大家的平均（吸附），前後不變；會疊在一起就前後分開（見 apart）。 */
 export function alignColumn(field: FieldConfig, pos: Record<string, Position>, zoom: number): Record<string, Position> {
 	return alignAxis(field, pos, zoom, 0);
 }
@@ -44,9 +48,57 @@ function alignAxis(
 	const all = Object.values(pos);
 	const mean = all.reduce((s, p) => s + p[axis], 0) / all.length;
 	const v = snapPosition(field, [mean, mean], zoom)[axis];
+	const along = apart(field, pos, zoom, axis === 0 ? 1 : 0);
 	return Object.fromEntries(
-		Object.entries(pos).map(([id, p]) => [id, (axis === 0 ? [v, p[1]] : [p[0], v]) as Position])
+		Object.entries(pos).map(([id, p]) => [id, (axis === 0 ? [v, along[id]] : [along[id], v]) as Position])
 	);
+}
+
+/**
+ * 排成一排後沿著排的方向（free 軸）的位置（U77）：沒有人會疊在一起（相鄰的差不到 CLOSE_M）就不變；
+ * 會疊就照原本在這個方向的先後排（一樣時看另一個方向、再看 id，跟選的順序無關），相鄰的至少隔半格，
+ * 大家移得越少越好（疊在一起的那幾個人以原本的中間為中心分開），再吸附；不超出場地外 1 m（擠在邊上就往裡排）。
+ * 本來就疊在同一點的人（samePoint，例：同一個技巧的上層和底層）當成一個人，一起移、還是在同一點。
+ */
+function apart(field: FieldConfig, pos: Record<string, Position>, zoom: number, free: 0 | 1): Record<string, number> {
+	const other = free === 0 ? 1 : 0;
+	const by = (a: number, b: number) => (Math.abs(a - b) > POS_EPS ? a - b : 0);
+	const people = Object.entries(pos).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+	const units: { ids: string[]; p: Position }[] = [];
+	for (const [id, p] of people) {
+		const unit = units.find((u) => samePoint(u.p, p));
+		if (unit) unit.ids.push(id);
+		else units.push({ ids: [id], p });
+	}
+	units.sort((u, w) => by(u.p[free], w.p[free]) || by(u.p[other], w.p[other]));
+	const c = units.map((u) => u.p[free]);
+	// 沒動到的人照原本的位置（同一點的幾個人可能差一點點）
+	const out = (q: number[]) =>
+		Object.fromEntries(units.flatMap((u, i) => u.ids.map((id) => [id, q[i] === c[i] ? pos[id][free] : q[i]])));
+	if (!c.some((v, i) => i > 0 && v - c[i - 1] < CLOSE_M)) return out(c);
+	const gap = APART_CELLS * CELL_M;
+	// 相鄰至少隔 gap、移得最少：c[i] - i·gap 要不遞減，違反的相鄰幾個併成一組取平均（pool adjacent violators）
+	const groups: { sum: number; n: number }[] = [];
+	for (const [i, v] of c.entries()) {
+		groups.push({ sum: v - i * gap, n: 1 });
+		while (groups.length > 1 && groups.at(-2)!.sum / groups.at(-2)!.n >= groups.at(-1)!.sum / groups.at(-1)!.n) {
+			const last = groups.pop()!;
+			groups.at(-1)!.sum += last.sum;
+			groups.at(-1)!.n += last.n;
+		}
+	}
+	const snap = (v: number) => snapPosition(field, [v, v], zoom)[free];
+	const q: number[] = [];
+	for (const g of groups) {
+		// 一組裡間隔都是 gap：吸附第一個，其他照 gap 排（gap 是吸附間隔的倍數，還在吸附點上）；沒動到的人不吸附
+		const first = g.n === 1 ? c[q.length] : snap(g.sum / g.n + q.length * gap);
+		for (let k = 0; k < g.n; k++) q.push(Math.max(first + k * gap, q.length ? q.at(-1)! + gap : -Infinity));
+	}
+	// 超出場地外 1 m：從最外面那個往回排
+	const [lo, hi] = [snap(-Infinity), snap(Infinity)];
+	for (let i = q.length - 1; i >= 0; i--) q[i] = Math.min(q[i], i === q.length - 1 ? hi : q[i + 1] - gap);
+	for (let i = 0; i < q.length; i++) q[i] = Math.max(q[i], i === 0 ? lo : q[i - 1] + gap);
+	return out(q);
 }
 
 /**
