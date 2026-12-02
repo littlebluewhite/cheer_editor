@@ -225,6 +225,7 @@ describe('使用說明', () => {
 		expect(text).toContain('焦點在拍點小窗的按鈕上也一樣');
 		expect(text).toContain('小窗上面寫出全文');
 		expect(text).toContain('右邊空著');
+		expect(document.getElementById('keys')!.textContent).toContain('（在拍點格子、拍點小窗的按鈕上）');
 	});
 
 	it('試跑的勾選框重新整理後還在', async () => {

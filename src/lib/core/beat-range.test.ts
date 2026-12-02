@@ -222,6 +222,12 @@ describe('拍點格子上字寫在哪一段、往右可以寫多寬（#427 U84�
 		expect(pieces(action)).toEqual([['down 15-16 0 不寫'], ['down 0-1 15 寫'], []]);
 	});
 
+	it('跨八拍、有一段至少一拍寬：寫在第一個至少一拍寬的那段，不管右邊空多少', () => {
+		// 1-5 到 3-4 的動作：down 從 1-7 佔 4 拍到 2-2，後面 2-3 起都空著
+		const flow = flowOf(placeCue(withAction(8, 32), 'x1', { kind: 'count', at: 4, len: 8, word: 'down' }));
+		expect(pieces(flow.actions[0])).toEqual([['down 12-16 0 寫'], ['down 0-4 12 不寫'], []]);
+	});
+
 	it('兩段一樣寬（右邊都沒空）：寫在前面那段', () => {
 		// 動作拖到 1-1&：down 1-8& 到 2-1，2-1& 接著 up
 		let flow = flowOf(placeCue(withAction(0, 32), 'x1', { kind: 'count', at: 14, len: 2, word: 'down' }));

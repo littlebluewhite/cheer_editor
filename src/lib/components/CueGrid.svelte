@@ -8,7 +8,8 @@
 	// 步驟放滿選到的拍，手位只放在選到的第一拍；兩條都可以自己打字，這支流程還有拍點用到的字變成按鈕（清掉最後一個就不見，U16）。
 	// 格子對齊音樂的整拍（動作從 & 開始也一樣），動作外面的格子變淡、不能選。
 	// 一格分前後兩個半格：從 & 開始或結束的拍點只塗半格；點這種拍點，選回它原本的範圍（也從 & 開始）。
-	// 跨八拍的拍點只在一段寫字；字放不下時往右邊空著的格子寫：手位的小牌子變寬，半格的拍子、步驟字寫在旁邊（U84、U85）。
+	// 跨八拍的拍點：字寫在第一段至少一拍寬的，接下去的寫「…字」；從 & 開始的一拍兩段都只有半格，字只寫一次（U85）。
+	// 字放不下時往右邊空著的格子寫：手位的小牌子變寬，半格的拍子、步驟字寫在旁邊（U84、U85）。
 	// 點格子上的拍點，小窗上面寫出它的全文和給誰。
 	// 現在播到的那一拍有標記。格子上、小窗的按鈕上按方向鍵左右移選取，加 Shift 延長選取（U112）；格子、小窗裡按 Delete／Backspace 清掉選的拍裡的拍點。
 	// 放之前選「給誰」：全部、動作裡的任務角色或隊員（選單分「任務角色」「隊員」兩組）。給不同人的拍點疊在同一拍時，那一條往下多開一軌。
@@ -725,7 +726,8 @@
 							{#each lane.pieces as p}
 								{@const to = whyText(whoWhy(flow, p.cue.who))}
 								{@const word = whyText(cueWordWhy(lane.kind, p.cue.word))}
-								<!-- 字放不下時往右邊空著的格子寫（U84、U85）：手位的小牌子跟著字變寬；只有半格的拍子、步驟，字寫在它右邊 -->
+								<!-- 字放不下時往右邊空著的格子寫（U84、U85）：手位的小牌子跟著字變寬；只有半格的拍子、步驟，字寫在它右邊。
+									 跨八拍沒寫字的那段：至少一拍寬的照舊寫「…字」，只有半格的不寫 -->
 								{@const motion = lane.kind === 'motion'}
 								{@const spill = p.label && (motion || p.end - p.start < BEAT) ? p.room : 0}
 								<button
@@ -742,7 +744,7 @@
 									tabindex={p.first ? undefined : -1}
 									title={to ? msg.eight_count_with_role({ name: word, role: to }) : word}
 									onclick={() => pickCue(p.cue)}
-									>{#if p.label && (motion || !spill)}<span class="w">{word}</span>{#if to}<small class="who"
+									>{#if p.label ? motion || !spill : p.end - p.start >= BEAT}<span class="w">{p.label ? word : `…${word}`}</span>{#if to}<small class="who"
 												>{to}</small
 											>{/if}{/if}</button
 								>

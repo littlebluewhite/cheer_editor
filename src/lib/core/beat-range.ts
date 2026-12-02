@@ -149,7 +149,7 @@ export type LabeledPiece = ActionEight['cues'][number] & {
 /**
  * 拍點格子上每一段拍點的字寫在哪、往右可以寫多寬（窄格子的手位、從 & 開始跨八拍的一拍，U84、U85）。
  * room：右邊同一條（同一種拍點）、同一軌空著的半格數，到下一段拍點或八拍結尾。
- * 跨八拍的拍點只在一段寫字：自己的寬加 room 最寬的那段；一樣寬寫前面那段。
+ * 跨八拍的拍點只在一段寫字：第一個至少一拍寬的那段；每段都只有半格（從 & 開始的一拍）時，自己的寬加 room 最寬的那段，一樣寬寫前面那段。
  */
 export function cueLabels(eights: ActionEight[]): (Omit<ActionEight, 'cues'> & { cues: LabeledPiece[] })[] {
 	const withRoom = eights.map((e) => ({
@@ -162,9 +162,10 @@ export function cueLabels(eights: ActionEight[]): (Omit<ActionEight, 'cues'> & {
 		})
 	}));
 	const best = new Map<Cue, LabeledPiece>();
+	const wide = (p: LabeledPiece) => p.end - p.start >= BEAT;
 	for (const p of withRoom.flatMap((e) => e.cues)) {
 		const b = best.get(p.cue);
-		if (!b || p.end - p.start + p.room > b.end - b.start + b.room) best.set(p.cue, p);
+		if (!b || (!wide(b) && (wide(p) || p.end - p.start + p.room > b.end - b.start + b.room))) best.set(p.cue, p);
 	}
 	for (const p of best.values()) p.label = true;
 	return withRoom;

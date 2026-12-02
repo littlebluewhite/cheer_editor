@@ -142,6 +142,14 @@ describe('窄格子的字（U84、U85）', () => {
 		expect(pop().queryByText('手位：touchdown（上層）')).toBeNull();
 	});
 
+	it('檢視模式的前後八拍：點動作名字，下面寫出每個拍點的全文和給誰（觸控、窄格子看不完整時）', async () => {
+		open(flowOf(placeCue(libSample(), 'x1', { kind: 'motion', at: 4, len: 2, word: 'touchdown', who: { role: '上層' } })));
+		await fireEvent.click(screen.getByRole('button', { name: '檢視' }));
+		const near = within(screen.getByRole('region', { name: '前後八拍' }));
+		await fireEvent.click(near.getByRole('button', { name: /Lib/ }));
+		expect(screen.getByRole('region', { name: '動作詳細' }).textContent).toContain('手位 touchdown 1-3・1 拍・給上層');
+	});
+
 	it('動作從 & 開始、跨八拍的一拍 down：只寫一次 down，另一半不寫「…」的半截字', async () => {
 		let flow = flowOf(updateAction(libSample(), 'x1', { start: 1 }, { confirmed: true }));
 		flow = flowOf(placeCue(flow, 'x1', { kind: 'count', at: 14, len: 2, word: 'down' }));
@@ -149,5 +157,15 @@ describe('窄格子的字（U84、U85）', () => {
 		await selectX1();
 		expect(grid().getAllByText('down')).toHaveLength(1);
 		expect(grid().queryAllByText(/…/)).toEqual([]);
+	});
+
+	it('跨八拍、兩邊都至少一拍寬的 down：開始那一排寫 down，接下去那一排照舊寫「…down」', async () => {
+		// x1 拉長到 2 個八拍，down 從 1-7 佔 4 拍到 2-2
+		let flow = flowOf(updateAction(libSample(), 'x1', { length: 32 }, { confirmed: true }));
+		flow = flowOf(placeCue(flow, 'x1', { kind: 'count', at: 12, len: 8, word: 'down' }));
+		open(flow);
+		await selectX1();
+		const pieces = [...document.querySelectorAll('.cues .item.down')].map((b) => b.textContent?.trim());
+		expect(pieces).toEqual(['down', '…down']);
 	});
 });
