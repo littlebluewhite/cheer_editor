@@ -1,14 +1,16 @@
 <script lang="ts">
 	// 拍點格子：像紙本八拍表，動作碰到的每個八拍一排 8 個數字格，下面是拍子、步驟、手位三條。
 	// 點一格選一拍；按住 Shift 點另一格選一段；也可以在數字格或拍點條的空格上按住拖過幾拍。
-	// 選好就在選的拍旁邊跳出拍點小窗，裡面有給誰、＋、－ 和三種拍點的按鈕。
+	// 選好就在選的拍旁邊跳出拍點小窗，裡面有給誰、＋、－ 和三種拍點的按鈕（那一排沒整排看得到就先捲進來，U86）。
 	// 點 down、up 就放滿選到的拍；放完拍子、步驟、手位，選取都跳到下一拍。重新選拍（沒按 Shift）時「給誰」回到全部。
 	// 按住 Shift 時小窗不擋點擊，點得到小窗下面的格子（跨八拍選拍）。
 	// 選好拍按 ⌘C／Ctrl+C（或小窗的「複製」）複製選的拍裡的拍點，到同一個或別的動作選一拍按 ⌘V（「貼上」）貼上。
-	// 步驟放滿選到的拍，手位只放在選到的第一拍；兩條都可以自己打字，這支流程用過的字變成按鈕。
+	// 步驟放滿選到的拍，手位只放在選到的第一拍；兩條都可以自己打字，這支流程還有拍點用到的字變成按鈕（清掉最後一個就不見，U16）。
 	// 格子對齊音樂的整拍（動作從 & 開始也一樣），動作外面的格子變淡、不能選。
 	// 一格分前後兩個半格：從 & 開始或結束的拍點只塗半格；點這種拍點，選回它原本的範圍（也從 & 開始）。
-	// 現在播到的那一拍有標記。格子上按方向鍵左右移選取，加 Shift 延長選取；格子、小窗裡按 Delete／Backspace 清掉選的拍裡的拍點。
+	// 跨八拍的拍點只在一段寫字；字放不下時往右邊空著的格子寫：手位的小牌子變寬，半格的拍子、步驟字寫在旁邊（U84、U85）。
+	// 點格子上的拍點，小窗上面寫出它的全文和給誰。
+	// 現在播到的那一拍有標記。格子上、小窗的按鈕上按方向鍵左右移選取，加 Shift 延長選取（U112）；格子、小窗裡按 Delete／Backspace 清掉選的拍裡的拍點。
 	// 放之前選「給誰」：全部、動作裡的任務角色或隊員（選單分「任務角色」「隊員」兩組）。給不同人的拍點疊在同一拍時，那一條往下多開一軌。
 	// 規則（在動作裡、整數拍、只有 down／up、給的人在動作裡）都交給流程核心；被擋就顯示原因。
 	// 選的拍和給誰放在編輯 session（session.beats，選拍的規則在那裡）；這裡只管選拍的指標、焦點和畫格子。
@@ -48,6 +50,7 @@
 		STEP_WORDS,
 		actionEights,
 		beatSpanWhy,
+		cueLabels,
 		toPosition,
 		copyCues,
 		cueWhy,
@@ -144,11 +147,13 @@
 	let copyNote = $state('');
 	/** 口號段點選的環節 id。 */
 	let chosen = $state<string | null>(null);
+	/** 點格子上的拍點選到的那一個：小窗寫出它的全文（窄格子寫不下、觸控沒有滑鼠移上去看，U84）。 */
+	let tapped = $state.raw<Cue | null>(null);
 
 	/** 自己打的字，步驟和手位各一格。 */
 	let custom = $state({ step: '', motion: '' });
-	/** 動作碰到的每個八拍，和切進去的拍點、環節（切法在流程核心）。 */
-	const slices = $derived(actionEights(action));
+	/** 動作碰到的每個八拍，和切進去的拍點、環節（切法、字寫在哪一段、往右能寫多寬都在流程核心）。 */
+	const slices = $derived(cueLabels(actionEights(action)));
 	/** 動作碰到的八拍（從 0 起）。 */
 	const eights = $derived(slices.map((s) => s.eight));
 
@@ -169,7 +174,7 @@
 	let popPos = $state({ top: 0, left: 0, arrow: 0, above: false });
 	/** 格子下面一直留著的空位（小窗最高那次的高度）：只長不縮，關掉小窗時捲動長度不會變短，畫面不會跳。 */
 	let reserve = $state(0);
-	/** 放完 down／up 自動跳到下一拍時才可以捲；自己點選的時候畫面不動。 */
+	/** 選的那一排（數字格到手位）有一部分在右邊欄看得到的範圍外時，捲到剛好看得到：自己選拍（U86）、放完自動跳到下一拍時。 */
 	let follow = false;
 	/** 按的是小窗裡的按鈕（＋－、放拍點）：小窗留在原地，按鈕不會從滑鼠下面跑掉。 */
 	let hold = false;
@@ -252,6 +257,8 @@
 
 	function openPop() {
 		hold = false;
+		follow = true;
+		tapped = null;
 		copyNote = '';
 		ask.clear();
 		pop = true;
@@ -412,6 +419,11 @@
 		} else if (mod && key === 'v') {
 			e.preventDefault();
 			paste();
+		} else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && popEl?.contains(e.target as Node)) {
+			// 小窗裡的方向鍵也移拍的選取（U112）：焦點留在按的鈕上、小窗不動；移不動也不給頁面（不移播放頭）。
+			e.preventDefault();
+			hold = pop;
+			beats.arrow(e.key === 'ArrowRight' ? 1 : -1, e.shiftKey);
 		}
 	}
 
@@ -429,6 +441,21 @@
 		beats.pick(range, cueWho);
 		openPop();
 	}
+
+	/** 點格子上的拍點：選回它的拍，小窗寫出它的全文。 */
+	function pickCue(cue: Cue) {
+		pick(cue, cue.who);
+		tapped = cue;
+	}
+	/** 點了的拍點還在、選的拍還是它的拍：「手位：touchdown（上層）」；不然是空的。 */
+	const tappedText = $derived.by(() => {
+		const c = tapped;
+		if (!c || !(action.cues ?? []).includes(c) || c.at !== sel.from || c.len !== selLen) return '';
+		const word = whyText(cueWordWhy(c.kind, c.word));
+		const to = whyText(whoWhy(flow, c.who));
+		const cue = to ? msg.eight_count_with_role({ name: word, role: to }) : word;
+		return msg.cue_grid_picked_cue({ kind: whyText(CUE_KIND_LABELS[c.kind]), cue });
+	});
 
 	/** 點環節的色條：選到它的拍，記住點的是這一條。 */
 	function pickPhase(id: string, range: { at: number; len: number }) {
@@ -454,7 +481,7 @@
 		return p ?? document.documentElement;
 	}
 
-	// 拍點小窗放在選的拍下面（手位那條下面），畫面下面放不下就放上面；點選的時候不捲動畫面。
+	// 拍點小窗放在選的拍下面（手位那條下面），畫面下面放不下就放上面；選的那一排沒整排看得到就先捲進來（不然不捲）。
 	// 按小窗裡的按鈕時小窗不動，只有尖角跟著選取（規則在 placeCuePop）。
 	$effect(() => {
 		if (!pop || dragging || !wrapEl || !popEl) return;
@@ -484,7 +511,7 @@
 		untrack(() => {
 			if (h + GAP > reserve) reserve = h + GAP;
 		});
-		// 自動跳到的下一拍在畫面下面看不到：往下捲剛好看得到那一排就好。
+		// 選的拍（或自動跳到的下一拍）那一排在畫面下面看不到：往下捲剛好看得到那一排就好。
 		let scrolled = false;
 		if (follow) {
 			follow = false;
@@ -698,22 +725,36 @@
 							{#each lane.pieces as p}
 								{@const to = whyText(whoWhy(flow, p.cue.who))}
 								{@const word = whyText(cueWordWhy(lane.kind, p.cue.word))}
+								<!-- 字放不下時往右邊空著的格子寫（U84、U85）：手位的小牌子跟著字變寬；只有半格的拍子、步驟，字寫在它右邊 -->
+								{@const motion = lane.kind === 'motion'}
+								{@const spill = p.label && (motion || p.end - p.start < BEAT) ? p.room : 0}
 								<button
 									type="button"
 									class="item {lane.kind} {lane.kind === 'count' ? p.cue.word : ''}"
 									class:cont={!p.first}
 									class:more={!p.last}
-									style:grid-column="{p.start + 2} / {p.end + 2}"
+									class:grow={motion && spill > 0}
+									style:--own={motion && spill ? (p.end - p.start) / (p.end - p.start + spill) : null}
+									style:grid-column="{p.start + 2} / {p.end + 2 + (motion ? spill : 0)}"
 									style:grid-row={lane.row + p.track}
 									aria-label={whyText(cueWhy(lane.kind, p.cue.word, segment ? beatSpanWhy(segment, action.start + p.cue.at, p.cue.len) : '', whoWhy(flow, p.cue.who)))}
 									aria-hidden={!p.first || undefined}
 									tabindex={p.first ? undefined : -1}
 									title={to ? msg.eight_count_with_role({ name: word, role: to }) : word}
-									onclick={() => pick(p.cue, p.cue.who)}
-									><span class="w">{p.first ? word : `…${word}`}</span>{#if to}<small class="who"
-											>{to}</small
-										>{/if}</button
+									onclick={() => pickCue(p.cue)}
+									>{#if p.label && (motion || !spill)}<span class="w">{word}</span>{#if to}<small class="who"
+												>{to}</small
+											>{/if}{/if}</button
 								>
+								{#if spill && !motion}
+									<span
+										class="spill {lane.kind} {lane.kind === 'count' ? p.cue.word : ''}"
+										aria-hidden="true"
+										style:grid-column="{p.end + 2} / {p.end + 2 + spill}"
+										style:grid-row={lane.row + p.track}
+										><span class="w">{word}</span>{#if to}<small class="who">{to}</small>{/if}</span
+									>
+								{/if}
 							{/each}
 						{/each}
 					</div>
@@ -769,6 +810,7 @@
 						</label>
 						<button type="button" class="x" aria-label={msg.cue_grid_close()} onclick={() => (pop = false)}>✕</button>
 					</div>
+					{#if tappedText}<p class="hint">{tappedText}</p>{/if}
 					<div class="pop-row count" role="group" aria-label={whyText(CUE_KIND_LABELS.count)}>
 						<span class="lbl">{whyText(CUE_KIND_LABELS.count)}</span>
 						<div class="words">
@@ -1114,7 +1156,7 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
-	/* 手位：一拍的粉紅小牌子，只待在自己那一格。 */
+	/* 手位：一拍的粉紅小牌子，只待在自己那一格；右邊空著時跟著字變寬（.grow，U84）。 */
 	.item.motion {
 		margin: 1px;
 		padding: 0 2px;
@@ -1124,6 +1166,35 @@
 		color: var(--cue-motion-ink);
 		font-size: 10px;
 		justify-content: center;
+	}
+	/* 右邊空著：小牌子最窄是自己那一拍，跟著字變寬，最寬到下一個手位（或八拍結尾）前面。 */
+	.item.motion.grow {
+		justify-self: start;
+		width: max-content;
+		min-width: calc(var(--own) * 100% - 2px);
+		max-width: calc(100% - 2px);
+	}
+	/* 只有半格（從 & 開始、跨八拍）的拍子、步驟：字寫在它右邊空著的格子裡，用拍點的顏色；點得穿，點到的是下面的格子（U85）。 */
+	.spill {
+		z-index: 1;
+		display: flex;
+		flex-direction: column;
+		justify-content: center;
+		min-width: 0;
+		padding: 0 2px;
+		pointer-events: none;
+		font-size: 11px;
+		font-weight: 700;
+		line-height: 1.15;
+		white-space: nowrap;
+		overflow: hidden;
+		color: var(--cue-step-ink);
+	}
+	.spill.down {
+		color: var(--cue-down);
+	}
+	.spill.up {
+		color: var(--cue-up);
 	}
 	/* 給誰寫在字下面。 */
 	.item:has(.who) {

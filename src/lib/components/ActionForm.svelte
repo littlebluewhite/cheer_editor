@@ -182,12 +182,11 @@
 		legendOpen = false;
 	}
 
-	/** 問句是改長度問的：畫在長度欄位旁邊。 */
-	let askAtLength = $state(false);
+	/** 問句是改長度、改人問的：畫在長度欄位、人員清單旁邊（U17）。null：表單最下面。 */
+	let askAt = $state<'length' | 'people' | null>(null);
 
 	function lengthChanged() {
 		changed('length');
-		askAtLength = !!ask.question;
 	}
 
 	/** 表單上的一格（或「新增動作」鈕）：被擋的原因寫在它旁邊。 */
@@ -202,11 +201,15 @@
 		if (errorAt === at) ask.edited();
 	}
 
-	/** 改了表單（at：改的是哪一格）：改選到的動作就馬上送出（草稿的 update）；新增時什麼都不做（等按「新增動作」）。 */
-	function changed(at: Spot) {
-		askAtLength = false;
+	/**
+	 * 改了表單（at：改的是哪一格）：改選到的動作就馬上送出（草稿的 update），成功（問了答好也算）就叫 done；
+	 * 新增時什麼都不做（等按「新增動作」）。改人要問時，確認前名單先不變（草稿先回到動作的樣子，U17）。
+	 */
+	function changed(at: Spot, done?: () => void) {
+		askAt = null;
 		errorAt = at;
-		draft.update();
+		draft.update(done, at === 'people');
+		if (ask.question && (at === 'length' || at === 'people')) askAt = at;
 	}
 
 	/** 新動作的名稱、開始、長度欄按 Enter 就新增（選字中的 Enter 不算）。 */
@@ -220,7 +223,7 @@
 	function remove() {
 		// 點「刪除動作」不搶焦點（例：觸控）時，名稱欄打的字先送出，跟離開欄位一樣；表單換成新動作時「未存」不卡住
 		editor.adapters.pendingInput.flush();
-		askAtLength = false;
+		askAt = null;
 		errorAt = null;
 		if (action) session.removeAction(action.id, ask);
 		keepFocus('form');
@@ -286,6 +289,8 @@
 			if (k === i || (all && together.includes(m.memberId) && allowed(m))) draft.setRole(k, role);
 		});
 		changed('people');
+		// 要問（會清掉拍點）：焦點在問句的取消上，不搶走
+		if (askAt) return;
 		// 先把列換好位置再給焦點：換位置時被搬動的列會掉焦點，接著按 Backspace 會刪掉整個動作
 		flushSync();
 		if (byKey && !all && next !== undefined) rolePickers[next]?.focus();
@@ -321,13 +326,24 @@
 		changed('people');
 	}
 
-	/** 移出一個人。焦點留在表單裡（下一個人的 ×，沒人了就「加人」），不掉到頁面上：不然接著按 Backspace 會刪掉整個動作。 */
+	/**
+	 * 移出一個人。焦點留在表單裡（下一個人的 ×，沒人了就「加人」），不掉到頁面上：不然接著按 Backspace 會刪掉整個動作。
+	 * 要問（會清掉拍點、動到紀錄）：焦點先在問句的取消上，答了確定才換到下一個人的 ×。
+	 */
 	function removeMember(i: number) {
 		// 畫面上排第幾（清單照任務角色排，不是 draft.members 的順序）
 		const at = order.indexOf(i);
 		draft.removeMember(i);
-		changed('people');
+		let asked = false;
+		changed('people', () => asked && void tick().then(() => focusAfterRemove(at)));
+		asked = !!askAt;
+		if (asked) return;
 		flushSync();
+		focusAfterRemove(at);
+	}
+
+	/** 移出畫面上第 at 個人之後：焦點給下一個人的 ×（沒有就前一個、「加人」）。 */
+	function focusAfterRemove(at: number) {
 		// 新動作移出最後一個人，表單收起來了：給「＋ 新動作」
 		if (!formEl) return expandEl?.focus();
 		const xs = formEl.querySelectorAll<HTMLElement>('button[data-remove-member]');
@@ -347,9 +363,9 @@
 		const source = flow.actions.find((a) => a.id === select.value);
 		select.value = '';
 		if (!source) return;
-		askAtLength = false;
 		errorAt = 'people';
 		draft.copyMembers(source);
+		askAt = ask.question ? 'people' : null;
 	}
 
 	function setCategory(select: HTMLSelectElement) {
@@ -515,7 +531,7 @@
 				{@render errorAtSpot('length')}
 			</div>
 			<!-- 改長度要確認（會切到拍點）：問句就在長度下面，不用捲到表單最底下找。 -->
-			{#if askAtLength && ask.question}
+			{#if askAt === 'length' && ask.question}
 				<div class="wide" {@attach reveal(ask.failures)}>
 					<ConfirmList {ask} />
 				</div>
@@ -654,6 +670,12 @@
 				{/if}
 			</div>
 			{@render errorAtSpot('people')}
+			<!-- 拿掉人、改任務角色會清掉拍點（或動到紀錄）：問句就在人員清單下面，確認前名單不變（U17） -->
+			{#if askAt === 'people' && ask.question}
+				<div {@attach reveal(ask.failures)}>
+					<ConfirmList {ask} />
+				</div>
+			{/if}
 		</div>
 
 		<label class="note">
@@ -696,7 +718,7 @@
 	{/if}
 
 	<!-- 問句在拍點格子下面，常在看得到的範圍外：出現時捲過去。 -->
-	{#if ask.question && !askAtLength}
+	{#if ask.question && !askAt}
 		<div {@attach reveal(ask.failures)}>
 			<ConfirmList {ask} />
 		</div>

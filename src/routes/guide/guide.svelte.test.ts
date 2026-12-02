@@ -217,6 +217,16 @@ describe('使用說明', () => {
 		expect(document.getElementById('practice')!.textContent).not.toContain('拍點格子多一條「環節」');
 	});
 
+	it('拍點那一節跟格子一樣（#427）：自己打的字有拍點用到才是按鈕、小窗裡 ← → 移選取、點拍點看全文、字往右邊空格寫', () => {
+		render(Guide);
+		const text = document.getElementById('cues')!.textContent!;
+		expect(text).not.toContain('下次直接按');
+		expect(text).toContain('還有拍點用到的字才是按鈕');
+		expect(text).toContain('焦點在拍點小窗的按鈕上也一樣');
+		expect(text).toContain('小窗上面寫出全文');
+		expect(text).toContain('右邊空著');
+	});
+
 	it('試跑的勾選框重新整理後還在', async () => {
 		localStorage.clear();
 		const first = render(Guide);

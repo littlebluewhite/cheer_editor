@@ -1536,6 +1536,7 @@
 	"cue_grid_fewer": "1拍減らす",
 	"cue_grid_more": "1拍増やす",
 	"cue_grid_selected": "選択：{span}",
+	"cue_grid_picked_cue": "{kind}：{cue}",
 	"cue_grid_copy_label": "選んだキューをコピー",
 	"cue_grid_copy_title": "コピー（{keys}）",
 	"cue_grid_copy": "コピー",

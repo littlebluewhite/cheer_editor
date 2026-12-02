@@ -138,6 +138,38 @@ export function actionEights(action: Action, cues: readonly Cue[] = action.cues 
 	});
 }
 
+/** 拍點格子上的一段拍點：多了字往右可以寫多寬、寫不寫字（cueLabels）。 */
+export type LabeledPiece = ActionEight['cues'][number] & {
+	/** 右邊同一條、同一軌空著幾個半格（到下一段拍點，或到這個八拍結尾）：字放不下時可以往右寫過去。 */
+	room: number;
+	/** 字寫在這一段：跨八拍的拍點只寫一段。 */
+	label: boolean;
+};
+
+/**
+ * 拍點格子上每一段拍點的字寫在哪、往右可以寫多寬（窄格子的手位、從 & 開始跨八拍的一拍，U84、U85）。
+ * room：右邊同一條（同一種拍點）、同一軌空著的半格數，到下一段拍點或八拍結尾。
+ * 跨八拍的拍點只在一段寫字：自己的寬加 room 最寬的那段；一樣寬寫前面那段。
+ */
+export function cueLabels(eights: ActionEight[]): (Omit<ActionEight, 'cues'> & { cues: LabeledPiece[] })[] {
+	const withRoom = eights.map((e) => ({
+		...e,
+		cues: e.cues.map((p) => {
+			const next = e.cues
+				.filter((q) => q.cue.kind === p.cue.kind && q.track === p.track && q.start >= p.end)
+				.reduce((at, q) => Math.min(at, q.start), EIGHT);
+			return { ...p, room: next - p.end, label: false };
+		})
+	}));
+	const best = new Map<Cue, LabeledPiece>();
+	for (const p of withRoom.flatMap((e) => e.cues)) {
+		const b = best.get(p.cue);
+		if (!b || p.end - p.start + p.room > b.end - b.start + b.room) best.set(p.cue, p);
+	}
+	for (const p of best.values()) p.label = true;
+	return withRoom;
+}
+
 /** 有沒有兩個環節佔同樣的拍（標的拍有重疊的部分；一個做完、下一個才開始不算）。沒標拍的不算。 */
 export function phasesOverlap(phases: readonly Phase[]): boolean {
 	const marked = phases.flatMap((p) => (p.beats ? [p.beats] : [])).sort((a, b) => a.at - b.at);
