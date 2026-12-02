@@ -226,6 +226,49 @@ describe('新動作表單：打到一半的內容', () => {
 	});
 });
 
+describe('復原「新增動作」：播放頭和開始回到新增前（B08）', () => {
+	it('開始跟著播放頭（3-1）新增、⌘Z：開始回到 3-1、播放頭也回去；再按新增還是加在 3-1', async () => {
+		const page = editorPage(teamFlow());
+		render(Page, page.props);
+		// 150 BPM 一拍 0.4 秒：3-1 是 6.4 秒
+		page.editor.playback.seek(6.4);
+		await tick();
+		await fireEvent.click(screen.getByRole('button', { name: '全隊' }));
+		expect(field('開始').value).toBe('3-1');
+		await fireEvent.input(field('名稱'), { target: { value: '抬人' } });
+		await fireEvent.click(screen.getByRole('button', { name: '新增動作' }));
+		expect(page.editor.playback.sec).toBeCloseTo(9.6);
+
+		await fireEvent.keyDown(window, { key: 'z', metaKey: true });
+		expect(field('名稱').value).toBe('抬人');
+		expect(field('開始').value).toBe('3-1');
+		expect(page.editor.playback.sec).toBeCloseTo(6.4);
+
+		await fireEvent.click(screen.getByRole('button', { name: '新增動作' }));
+		expect(page.session.flow!.actions.find((a) => a.name === '抬人')).toMatchObject({ start: 32 });
+	});
+
+	it('開始自己打 2-1（播放頭在 3-1）新增、⌘Z：開始還是 2-1、播放頭回 3-1；⌘⇧Z：播放頭跳到動作開始、選著它（U19）', async () => {
+		const page = editorPage(teamFlow());
+		render(Page, page.props);
+		page.editor.playback.seek(6.4);
+		await tick();
+		await fireEvent.click(screen.getByRole('button', { name: '全隊' }));
+		await fireEvent.input(field('名稱'), { target: { value: '抬人' } });
+		await fireEvent.input(field('開始'), { target: { value: '2-1' } });
+		await fireEvent.click(screen.getByRole('button', { name: '新增動作' }));
+
+		await fireEvent.keyDown(window, { key: 'z', metaKey: true });
+		expect(field('開始').value).toBe('2-1');
+		expect(page.editor.playback.sec).toBeCloseTo(6.4);
+
+		await fireEvent.keyDown(window, { key: 'z', metaKey: true, shiftKey: true });
+		expect(page.editor.playback.sec).toBeCloseTo(3.2);
+		expect(field('名稱').value).toBe('抬人');
+		expect(screen.getByRole('button', { name: '開新的動作表單' })).toBeTruthy();
+	});
+});
+
 describe('接下一個動作', () => {
 	/** Lib（第 1 個八拍，有環節）分 3 組：小美、小A 第 1 組，小芳第 2 組，小B 第 3 組。 */
 	function threeSquads() {

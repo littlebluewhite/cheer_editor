@@ -1,7 +1,8 @@
 // 復原、重做（#139）：元件自己開的確認框一起收掉；還沒送出的輸入框裡 ⌘Z 只退字；復原、重做說退了什麼。
 import { fireEvent, render, screen } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { describe, expect, it } from 'vitest';
-import { moveMembers, type Flow } from '#lib/core';
+import { moveMembers, recordAttempt, setSquad, updateAction, type Flow } from '#lib/core';
 import { editorPage } from '#lib/test-fakes.js';
 import { flowOf, libSample } from '#lib/test-flows.js';
 import Page from './+page.svelte';
@@ -91,5 +92,127 @@ describe('復原、重做說退了什麼', () => {
 		await undoKey();
 		expect(button('重做').title).toContain('重做：插入站位 2');
 		expect(button('復原').title).not.toContain('插入站位 2');
+	});
+});
+
+describe('對話框開著時按 ⌘Z：「已復原」的提示在對話框上層，寫出退了什麼（U02）', () => {
+	/** el 在被蓋住（inert）的地方裡：點不到。 */
+	const covered = (el: HTMLElement | null): boolean => !!el && (el.inert || covered(el.parentElement));
+	/** 提示不在被對話框蓋住（inert）的編輯畫面裡：看得到、按得到。 */
+	const shown = () => {
+		const status = screen.getByRole('status');
+		expect(covered(status)).toBe(false);
+		return status.textContent;
+	};
+
+	it('段設定開著，⌘Z 退的是對話框外的改動：提示寫「已復原：改動作…的名稱」，不在被蓋住的畫面裡', async () => {
+		const session = setup();
+		session.change(flowOf(updateAction(session.flow!, 'x1', { name: '新名字' })));
+		await fireEvent.click(screen.getByRole('button', { name: /^音樂 1/ }));
+		const dialog = screen.getByRole('dialog', { name: '音樂 1 設定' });
+		await undoKey(dialog);
+		expect(shown()).toContain('已復原：');
+		expect(shown()).toContain('名稱');
+		await redoKey(dialog);
+		expect(shown()).toContain('已重做：');
+	});
+
+	it('段設定裡改 BPM：「已改…・復原」的提示和「復原」按得到', async () => {
+		const session = setup();
+		await fireEvent.click(screen.getByRole('button', { name: /^音樂 1/ }));
+		const bpm = screen.getByLabelText('BPM') as HTMLInputElement;
+		await fireEvent.change(bpm, { target: { value: '120' } });
+		expect(shown()).toContain('BPM');
+		const undo = screen.getByRole('button', { name: /^復原：/ });
+		expect(covered(undo)).toBe(false);
+		await fireEvent.click(undo);
+		expect(session.flow!.segments[0]).toMatchObject({ bpm: 150 });
+	});
+
+	it('八拍表開著按 ⌘Z：提示看得到', async () => {
+		const session = setup();
+		session.change(flowOf(updateAction(session.flow!, 'x1', { name: '新名字' })));
+		await fireEvent.click(screen.getByRole('button', { name: '八拍表' }));
+		await undoKey(screen.getByRole('dialog', { name: '八拍表' }));
+		expect(shown()).toContain('已復原：');
+	});
+});
+
+describe('在編排復原分組，重做時那組之後記的紀錄回來（U22）', () => {
+	it('分出第 3 組、記了第 3 組一次，⌘Z 再 ⌘⇧Z：那一次回來', async () => {
+		const session = setup();
+		session.change(flowOf(setSquad(session.flow!, 'x1', ['m4'], 3)));
+		const squad = session.flow!.actions[0].members.find((m) => m.memberId === 'm4')!.squad!;
+		const attempt = { date: '2026-11-04', who: squad, practice: 'drill' as const, whole: true, marks: { p1: '✓' as const } };
+		session.record(flowOf(recordAttempt(session.flow!, 'x1', attempt)));
+		const records = () => session.flow!.actions[0].successRate!.records.map((r) => r.who);
+
+		await undoKey();
+		expect(records()).toEqual([]);
+		await redoKey();
+		expect(records()).toEqual([squad]);
+	});
+});
+
+describe('復原、重做的改動不在畫面上：播放頭跳過去、選起來（U19）', () => {
+	/** 站位 2 在 8 秒（3-5）。 */
+	const twoFormations = () => flowOf(moveMembers(libSample(), 8, { m1: [3, 3] }));
+	const thumb = (n: number) => screen.getByRole('button', { name: `站位 ${n}` });
+
+	function page(flow: Flow) {
+		const p = editorPage(flow);
+		render(Page, p.props);
+		return p;
+	}
+
+	it('改了站位 2，播放頭移到站位 1 再 ⌘Z、⌘⇧Z：播放頭跳到站位 2，站位 2 選著', async () => {
+		const p = page(twoFormations());
+		p.session.change(flowOf(moveMembers(p.session.flow!, 8, { m2: [5, 5] })));
+		p.editor.playback.seek(0);
+		await tick();
+
+		await undoKey();
+		expect(screen.getByRole('status').textContent).toContain('已復原：改站位 2');
+		expect(p.editor.playback.sec).toBeCloseTo(8);
+		expect(thumb(2).getAttribute('aria-pressed')).toBe('true');
+
+		p.session.selectFormation(null);
+		p.editor.playback.seek(0);
+		await tick();
+		await redoKey();
+		expect(p.editor.playback.sec).toBeCloseTo(8);
+		expect(thumb(2).getAttribute('aria-pressed')).toBe('true');
+	});
+
+	it('刪了站位 2 再 ⌘Z：救回來的站位 2 選著，播放頭在它那裡', async () => {
+		const p = page(twoFormations());
+		p.editor.playback.seek(0);
+		await tick();
+		p.session.removeFormation(p.session.flow!.formations[1].id);
+		await undoKey();
+		expect(p.editor.playback.sec).toBeCloseTo(8);
+		expect(thumb(2).getAttribute('aria-pressed')).toBe('true');
+	});
+
+	it('播放頭就在改的那張站位上：⌘Z 不動播放頭、不換選取', async () => {
+		const p = page(twoFormations());
+		p.session.change(flowOf(moveMembers(p.session.flow!, 8, { m2: [5, 5] })));
+		p.editor.playback.seek(9);
+		await tick();
+		await undoKey();
+		expect(p.editor.playback.sec).toBeCloseTo(9);
+		expect(thumb(2).getAttribute('aria-pressed')).toBe('false');
+	});
+
+	it('改了動作 Lib 的名字，播放頭移到別處再 ⌘Z：播放頭跳到 Lib 的開始，Lib 選著', async () => {
+		const p = page(libSample());
+		p.session.change(flowOf(updateAction(p.session.flow!, 'x1', { name: '新名字' })));
+		p.session.clearSelection();
+		p.editor.playback.seek(9);
+		await tick();
+		await undoKey();
+		expect(p.editor.playback.sec).toBeCloseTo(0);
+		expect(p.session.selectedActionId).toBe('x1');
+		expect((screen.getByLabelText('名稱') as HTMLInputElement).value).toBe('Lib');
 	});
 });

@@ -658,6 +658,46 @@ describe('復原把這一步清掉的紀錄加回來、重做再清一次（ADR 
 		]);
 	});
 
+	it('分出新的組、之後記了那組，復原再重做：那組記的回來；復原後用「記」刪掉的不回來（U22）', () => {
+		const before = flowOf(recordAttempt(sample(), 'x1', drill({ p1: '✓' })));
+		const after = flowOf(setSquad(before, 'x1', ['m4'], 3));
+		const current = flowOf(recordAttempt(after, 'x1', drill({ p1: '△' }, { who: 'g3' })));
+		const [kept, later] = recordsOf(current).map((r) => r.id);
+
+		// 復原記的是 (改之前, 改之後)；重做記的是 (復原換上的, 復原前的)，跟 LocalUndo 一樣
+		const undone = undoRecords(before, after, current);
+		expect(recordsOf(undone).map((r) => r.id)).toEqual([kept]);
+		expect(recordsOf(redoRecords(undone, current, undone)).map((r) => [r.id, r.who])).toEqual([
+			[kept, 'g1'],
+			[later, 'g3']
+		]);
+
+		const fewer = flowOf(deleteAttempt(undone, 'x1', kept));
+		expect(recordsOf(redoRecords(undone, current, fewer)).map((r) => r.id)).toEqual([later]);
+	});
+
+	it('加了環節、之後記了它，復原再重做：那格記號回來（U22）', () => {
+		const before = flowOf(clearPhaseBeats(sample(), 'x1', 12, 16, { confirmed: true }));
+		const after = flowOf(addPhase(before, 'x1', { kind: 'dismount', name: '', beats: { at: 12, len: 4 } }));
+		const added = after.actions[0].successRate!.phases.at(-1)!.id;
+		const current = flowOf(recordAttempt(after, 'x1', drill({ p1: '✓', [added]: '✗' }, { whole: false })));
+
+		const undone = undoRecords(before, after, current);
+		expect(recordsOf(undone).map((r) => r.marks)).toEqual([{ p1: '✓' }]);
+		expect(recordsOf(redoRecords(undone, current, undone)).map((r) => r.marks)).toEqual([{ p1: '✓', [added]: '✗' }]);
+	});
+
+	it('動作加了第一個環節、之後記了，復原再重做：那一次回來（U22）', () => {
+		const before = flowOf(clearPhaseBeats(sample(), 'x2', 0, 999, { confirmed: true }));
+		const after = flowOf(addPhase(before, 'x2', { kind: 'tumble', name: '騰翻', beats: { at: 0, len: 16 } }));
+		const phase = after.actions[1].successRate!.phases[0].id;
+		const current = flowOf(recordAttempt(after, 'x2', drill({ [phase]: '✓' }, { who: 'm2' })));
+
+		const undone = undoRecords(before, after, current);
+		expect(undone.actions[1].successRate).toBeUndefined();
+		expect(recordsOf(redoRecords(undone, current, undone), 'x2').map((r) => r.marks)).toEqual([{ [phase]: '✓' }]);
+	});
+
 	it('拿掉了什麼：整筆不見的、少了記號的（改之前的樣子）', () => {
 		const { before, after } = stepped();
 		const { removed, stripped } = recordsLoss(recordsOf(before), recordsOf(after));
