@@ -2,7 +2,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { placeCue, updateAction } from '#lib/core';
+import { createFlow, placeCue, updateAction } from '#lib/core';
 import { Ask } from '#lib/ask.svelte.js';
 import { m } from '#lib/paraglide/messages.js';
 import { editorPage, menuItem } from '#lib/test-fakes.js';
@@ -119,6 +119,16 @@ describe('檢視模式', () => {
 			expect(t).not.toContain('版面回原狀');
 			expect(t).toContain('雙擊');
 		}
+	});
+
+	it('檢視模式的空場地：只寫場上還沒有人，不教到「隊員」加人、拖人（#431 U116）', async () => {
+		const { props } = editorPage(flowOf(createFlow({ name: '空的', field: { strips: 9, layout: 'vertical' } })));
+		render(Page, props);
+		expect(document.querySelector('.field-empty')!.textContent).toContain('可以直接拖');
+		await fireEvent.click(viewBtn());
+		const empty = document.querySelector('.field-empty')!.textContent!;
+		expect(empty).toContain('場上還沒有人');
+		expect(empty).not.toContain('拖');
 	});
 
 	it('檢視模式下空白鍵照樣播放', async () => {

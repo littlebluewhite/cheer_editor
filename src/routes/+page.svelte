@@ -1167,7 +1167,7 @@
 								>
 								<!-- 檢視模式灰掉：寫為什麼（U92）。只能看的（檢視者、有新版、斷線）寫那個原因，因為「編輯」也按不了 -->
 								{#if !session.editable}
-									<p class="menu-why" id="menu-settings-why">{session.readOnly || m.editor_flow_settings_view_only()}</p>
+									<p class="menu-why" id="menu-settings-why">{session.readOnly || (viewOnly ? m.editor_view_only() : m.editor_flow_settings_view_only())}</p>
 								{/if}
 							{/if}
 						{/if}
@@ -1465,7 +1465,8 @@
 				{#if flow.members.length === 0}
 					<div class="field-empty">
 						<b>{m.editor_field_empty()}</b>
-						<span>{m.editor_field_empty_hint()}</span>
+						<!-- 檢視模式沒有「隊員」分頁、拖不動：不教怎麼加人、拖人（U116） -->
+						{#if session.editable}<span>{m.editor_field_empty_hint()}</span>{/if}
 					</div>
 				{/if}
 				<!-- 場上的確認框和提示：找一個不蓋住場上的人、條號、「正面／裁判」、選人工具列的地方
