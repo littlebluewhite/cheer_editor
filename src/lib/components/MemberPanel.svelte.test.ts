@@ -138,6 +138,7 @@ describe('隊員名單', () => {
 		expect(screen.getByText(/40 \/ 40/)).toBeTruthy();
 		expect(screen.getByRole('button', { name: '加隊員' }).matches(':disabled')).toBe(true);
 		expect(screen.getByText('已經 40 人了（一支流程最多 40 人），刪掉隊員才能再加')).toBeTruthy();
+		expect(screen.getByLabelText(/^名字/).getAttribute('placeholder')).toBe('已滿 40 人');
 	});
 
 	it('超過 40 人時寫還能加幾人，一個都不加', async () => {
@@ -181,7 +182,7 @@ describe('隊員名單', () => {
 		expect(screen.queryByRole('alert')).toBeNull();
 	});
 
-	it('名字超過 20 個字：加的時候擋下；改名字時切到前 20 個字存進去，不整段退回', async () => {
+	it('名字超過 20 個字：加的時候擋下；改名字時也擋下，原因寫在那一列下面，名字還原，不切字（B37）', async () => {
 		const session = setup();
 		const long = '一二三四五六七八九十一二三四五六七八九十一';
 		await fillNew(long, 'F', 'top');
@@ -189,10 +190,52 @@ describe('隊員名單', () => {
 		expect(screen.getByRole('alert').textContent).toBe('隊員名字最多 20 個字');
 		await fillNew('小A', 'F', 'top');
 		const input = screen.getByLabelText('第 1 位隊員的名字') as HTMLInputElement;
-		await fireEvent.change(input, { target: { value: long } });
-		expect(screen.queryByRole('alert')).toBeNull();
-		expect(input.value).toBe(long.slice(0, 20));
-		expect(session.flow!.members[0].name).toBe(long.slice(0, 20));
+		await fireEvent.input(input, { target: { value: long } });
+		expect(input.value).toBe(long);
+		await fireEvent.change(input);
+		const alert = screen.getByRole('alert');
+		expect(alert.closest('li')).toBe(input.closest('li'));
+		expect(alert.textContent).toBe('隊員名字最多 20 個字，已還原');
+		expect(input.value).toBe('小A');
+		expect(session.flow!.members[0].name).toBe('小A');
+	});
+
+	it('名字框的提示寫出一行三欄的寫法；滿 40 人時寫已滿（U132、U67）', () => {
+		setup();
+		expect(screen.getByLabelText(/^名字/).getAttribute('placeholder')).toBe('小美,女,上層（一行一個）');
+	});
+
+	it('看得出只打名字的行要選性別和全局角色；沒選就把那個選單標紅，選了就收掉（U08）', async () => {
+		setup();
+		const gender = screen.getByLabelText('性別');
+		const role = screen.getByLabelText('全局角色');
+		expect(screen.getByText('只打名字的行一定要選性別和全局角色；寫成「小美,女,上層」的行用那一行自己的')).toBeTruthy();
+		await fireEvent.input(screen.getByLabelText(/^名字/), { target: { value: '小A\n小B' } });
+		await fireEvent.click(screen.getByRole('button', { name: '加隊員' }));
+		expect(gender.getAttribute('aria-invalid')).toBe('true');
+		expect(role.getAttribute('aria-invalid')).toBe('true');
+		await fireEvent.change(gender, { target: { value: 'F' } });
+		expect(gender.getAttribute('aria-invalid')).toBeNull();
+	});
+
+	it('一次加多人時每行可以寫自己的性別和全局角色，頓號隔開也認得（U08、U11）', async () => {
+		const session = setup();
+		await fillNew('阿明、男、底層\n小美,女,上層', 'F', 'top');
+		expect(session.flow!.members).toEqual([
+			expect.objectContaining({ name: '阿明', gender: 'M', globalRole: 'base' }),
+			expect.objectContaining({ name: '小美', gender: 'F', globalRole: 'top' })
+		]);
+	});
+
+	it('同名的列標出來，寫「跟第 N 位同名」（U66）', async () => {
+		setup();
+		await fillNew('王小明\n阿強\n王小明', 'M', 'base');
+		const rows = [...document.querySelectorAll('.members li')];
+		expect(rows[0].textContent).toContain('跟第 3 位同名');
+		expect(rows[1].textContent).not.toContain('同名');
+		expect(rows[2].textContent).toContain('跟第 1 位同名');
+		expect(rows[0].querySelector('.name-cell input')!.classList.contains('dupe')).toBe(true);
+		expect(rows[1].querySelector('.name-cell input')!.classList.contains('dupe')).toBe(false);
 	});
 
 	it('被擋下的原因在名單下面看不到時，捲過去讓它看得到', async () => {
@@ -307,7 +350,7 @@ describe('刪隊員', () => {
 		expect(session.canUndo).toBe(false);
 		const box = screen.getByRole('alertdialog');
 		expect(box.textContent).toContain('刪掉隊員「小A」（標記 1、上層）：他在 1 個動作裡，其中 1 個會被整個刪掉');
-		expect(box.textContent).toContain('動作「跳躍·T」（音樂 1 1-1 起）');
+		expect(box.textContent).toContain('動作「跳躍·T」（音樂 1 的 1-1 起）');
 		await fireEvent.click(screen.getByRole('button', { name: '確定刪除' }));
 		const flow = session.flow!;
 		expect(flow.members.map((m) => m.name)).toEqual(['小B']);

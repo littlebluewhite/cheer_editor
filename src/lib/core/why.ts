@@ -72,7 +72,7 @@ const ZH = {
 	// flow.ts
 	flow_no_name: '請幫流程取名字',
 	flow_strips: '條數要是 {min}–{max} 的整數',
-	flow_stacked: '這樣調整，這些人會疊在同一點（之後可以再拖開）：',
+	flow_stacked: '這樣調整，這些人會疊在一起（之後可以再拖開）：',
 	flow_stacked_item: '站位 {n}：{names}',
 	flow_stacked_named: '站位 {n}「{name}」：{names}',
 	// time-rules.ts
@@ -330,7 +330,7 @@ const ZH = {
 	members_no_name: '請填隊員名字',
 	members_pick_gender: '請選性別',
 	members_pick_global_role: '請選全局角色',
-	members_line_columns: '一行寫一個名字，或「名字、性別、全局角色」三欄（用 Tab、空白或逗號隔開）',
+	members_line_columns: '一行寫一個名字，或「名字、性別、全局角色」三欄（用 Tab、空白、逗號或頓號隔開）',
 	members_line_gender: '性別要寫「男」或「女」',
 	members_line_global_role: '全局角色要寫「底層」或「上層」',
 	members_line_task_role: '「{role}」是任務角色（每個動作各自設），全局角色要寫「底層」或「上層」',
@@ -365,10 +365,10 @@ const ZH = {
 	members_gender_f: '女',
 	members_gender_m: '男',
 	members_record_item: '動作「{action}」{item}',
-	members_delete_item: '動作「{action}」（{segment} {from}）',
-	members_delete_item_emptied: '動作「{action}」（{segment} {from}）：只有他，會整個刪掉',
-	members_delete_item_role: '動作「{action}」（{segment} {from}）：他是{role}',
-	members_delete_item_squad_role: '動作「{action}」（{segment} {from}）：他是第 {squad} 組的{role}',
+	members_delete_item: '動作「{action}」（{segment} 的 {from}）',
+	members_delete_item_emptied: '動作「{action}」（{segment} 的 {from}）：只有他，會整個刪掉',
+	members_delete_item_role: '動作「{action}」（{segment} 的 {from}）：他是{role}',
+	members_delete_item_squad_role: '動作「{action}」（{segment} 的 {from}）：他是第 {squad} 組的{role}',
 
 	// segment-order.ts
 	segment_order_no_segment: '找不到這一段',
@@ -581,6 +581,9 @@ const ZH = {
 	formation_speed: '每秒 {n} 公尺',
 	formation_too_fast: '走太快：{speed}，至少要 {need}',
 	formation_tiring: '很喘：{speed}，不喘要 {need}',
+	formation_fast: '這一拍離前後的站位太近，這些人會走太快：',
+	formation_fast_item: '{name}：{speed}',
+	formation_fast_anyway: '照樣放',
 	formation_can_move_between: '可以挪到 {before} 之後、{after} 之前',
 	formation_can_move_after: '可以挪到 {before} 之後',
 

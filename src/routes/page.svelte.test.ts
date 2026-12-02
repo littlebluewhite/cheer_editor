@@ -316,7 +316,7 @@ describe('動作', () => {
 		expect(screen.getByRole('combobox', { name: '小A 的任務角色' }).textContent).toBe('（沒有任務）');
 	});
 
-	it('新增的動作出現在泳道上；任務角色是上層的人在場上畫在最上面；閒著的人標「閒」', async () => {
+	it('新增的動作出現在泳道上；任務角色是上層的人在場上畫在最上面；閒著的人標「空檔」', async () => {
 		await withAction();
 		expect(bar()?.textContent).toContain('上層');
 		// 新增後播放頭跳到動作結束：移回動作裡
@@ -1897,7 +1897,7 @@ describe('復原和重做', () => {
 		await seek(7); // 小A 正走向站位 2（最後一個八拍才走）
 		const before = dotAt();
 		await fireEvent.click(screen.getByRole('button', { name: '全隊' }));
-		await fireEvent.click(screen.getByRole('button', { name: '跟第 1 張一樣' }));
+		await fireEvent.click(screen.getByRole('button', { name: '套用：跟第 1 張一樣' }));
 		expect(thumbs()).toHaveLength(3);
 		expect(dotAt()).not.toBe(before);
 

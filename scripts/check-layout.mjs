@@ -3678,7 +3678,7 @@ await check('走位條兩端的把手：觸控（1024×768）時每個點得到�
 
 // ---------- 選人工具列（#222） ----------
 
-await check('1440×900 選到人：工具列浮在場地上面留給它的那一條，場地不跳；按「鏡像」後的提示不蓋住工具列；不選人後工具列只剩全隊那一項（N11）', async () => {
+await check('1440×900 選到人：工具列浮在場地上面留給它的那一條，場地不跳；按「鏡像」後的提示不蓋住工具列；不選人後工具列只剩全隊那一項（N11）；工具列靠左（U78）', async () => {
 	await setViewport(1440, 900);
 	// 小美站在中線上：鏡像一定跳提示（位置都沒變）
 	await openPracticeFlow();
@@ -3690,7 +3690,7 @@ await check('1440×900 選到人：工具列浮在場地上面留給它的那一
 	const bar = await js(`const b = document.querySelector('.field-host [role="toolbar"]');
 		if (!b) return null;
 		const r = b.getBoundingClientRect(), s = document.querySelector('.field-host .stage').getBoundingClientRect();
-		return { 上: Math.round(r.top - s.top), 下緣: Math.round(r.bottom), 左: Math.round(r.left), 右: Math.round(r.right), 置中差: Math.round((r.left + r.right) / 2 - (s.left + s.right) / 2) };`);
+		return { 上: Math.round(r.top - s.top), 下緣: Math.round(r.bottom), 左: Math.round(r.left), 右: Math.round(r.right), 離左邊: Math.round(r.left - s.left) };`);
 	const shown = await fieldAt();
 	await js(`[...document.querySelectorAll('.field-host [role="toolbar"] button')].find((b) => b.textContent.trim() === '鏡像').click()`);
 	await sleep(300);
@@ -3705,7 +3705,7 @@ await check('1440×900 選到人：工具列浮在場地上面留給它的那一
 	};
 	const same = [shown, hidden.場地].every((v) => String(v) === String(before));
 	return {
-		ok: !!bar && bar.上 >= 0 && bar.上 <= 8 && Math.abs(bar.置中差) <= 1 && same && apart && hidden.工具列.length === 1 && /^全隊跟第 \d+ 張一樣$/.test(hidden.工具列[0]),
+		ok: !!bar && bar.上 >= 0 && bar.上 <= 8 && bar.離左邊 >= 0 && bar.離左邊 <= 8 && same && apart && hidden.工具列.length === 1 && /^全隊套用：跟第 \d+ 張一樣$/.test(hidden.工具列[0]),
 		value: { 之前: before, 工具列出現: { 場地: shown, 工具列: bar }, 提示: toast, 收起: hidden }
 	};
 });
@@ -3745,6 +3745,46 @@ await check('1024×768 選人工具列的「跟第 [_] 張一樣」：數字框�
 			一行: Math.max(...rows) - Math.min(...rows) <= 2, 字: n.textContent.replace(/\s+/g, '') };`);
 	await press('Escape');
 	return { ok: !!r && r.高 === 36 && r.在場地裡 && r.一行 && r.框寬 >= 32, value: r };
+});
+
+await check('1440×900 選人工具列：沒選人、選 1 人、選 3 人時數字框和「鏡像」都在同一個地方（U78）；「套用」有框，看起來像一顆鈕（U37）', async () => {
+	await setViewport(1440, 900);
+	await openPracticeFlow();
+	const at = () => js(`const b = document.querySelector('.field-host [role="toolbar"]'); if (!b) return null;
+		const x = (e) => e ? Math.round(e.getBoundingClientRect().left) : null;
+		const apply = b.querySelector('.nth .apply');
+		return { 框: x(b.querySelector('.nth input')), 鏡像: x([...b.querySelectorAll('button')].find((e) => e.textContent.trim() === '鏡像')),
+			套用框線: apply ? parseFloat(getComputedStyle(apply).borderTopWidth) : 0 };`);
+	const none = await at();
+	let one = null;
+	for (const [id, modifiers] of [['m1', 0], ['m2', 8], ['m3', 8]]) {
+		const d = await rectOf(`.field-host [data-member-id="${id}"]`);
+		await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: d.x, y: d.y, button: 'left', buttons: 1, clickCount: 1, modifiers });
+		await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: d.x, y: d.y, button: 'left', buttons: 0, clickCount: 1, modifiers });
+		await sleep(150);
+		if (id === 'm1') one = await at();
+	}
+	const three = await at();
+	await press('Escape');
+	const ok = !!none && !!one && !!three && none.框 === one.框 && one.框 === three.框 && one.鏡像 === three.鏡像 && one.套用框線 >= 1;
+	return { ok, value: { 沒選人: none, 選1人: one, 選3人: three } };
+});
+
+await check('1024×768 選 3 人時最長的選人工具列：四項排一行、整條在場地裡（U37 多了「套用」、U78 靠左）', async () => {
+	await setViewport(1024, 768);
+	await openPracticeFlow();
+	for (const [id, modifiers] of [['m1', 0], ['m2', 8], ['m3', 8]]) {
+		const d = await rectOf(`.field-host [data-member-id="${id}"]`);
+		await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: d.x, y: d.y, button: 'left', buttons: 1, clickCount: 1, modifiers });
+		await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: d.x, y: d.y, button: 'left', buttons: 0, clickCount: 1, modifiers });
+		await sleep(150);
+	}
+	const r = await js(`const b = document.querySelector('.field-host [role="toolbar"]'); if (!b) return null;
+		const br = b.getBoundingClientRect(), s = document.querySelector('.field-host .stage').getBoundingClientRect();
+		return { 項數: b.children.length, 高: Math.round(br.height), 左: Math.round(br.left), 右: Math.round(br.right), 場地右: Math.round(s.right),
+			寬: [...b.children].map((e) => Math.round(e.getBoundingClientRect().width)) };`);
+	await press('Escape');
+	return { ok: !!r && r.項數 === 4 && r.高 === 36 && r.右 <= r.場地右 + 1, value: r };
 });
 
 await check('1024×768（觸控）選人工具列：按鈕至少 40px 高（ADR 0005）、整條在場地裡；按「鏡像」後的提示不蓋住工具列', async () => {
@@ -4362,7 +4402,7 @@ await check('被截短的字（「…」、輸入框裝不下）都有 title 寫
  * 不在這裡的字一律要 4.5:1。
  */
 const CONTRAST_ALLOW = [
-	{ sel: '.lab.idle .name', 原因: '泳道裡這一刻「閒」的人名字刻意調淡：淡下去才一眼看出誰在忙（旁邊有深色的「閒」字）', 最少: 2 },
+	{ sel: '.lab.idle .name', 原因: '泳道裡這一刻「閒」的人名字刻意調淡：淡下去才一眼看出誰在忙（旁邊有深色的「空檔」字）', 最少: 2 },
 	{ sel: '.walk-tools .clash-mark', 原因: '圖例的 ✕ 是圖形不是字（WCAG 1.4.11 只要 3:1），顏色要跟場上的撞位 ✕ 一樣才對得起來', 最少: 3 },
 	{
 		sel: 'button.bar > b, button.bar > .role',
@@ -4757,6 +4797,77 @@ await check('1440×900 自訂 1 條直放、還沒有人：「場上還沒有人
 		return { 框: [Math.round(e.left), Math.round(e.right)], 場地: [Math.round(f.left), Math.round(f.right)] };`);
 	const covers = await fieldCovers('.field-host');
 	return { ok: m.框[0] >= m.場地[0] && m.框[1] <= m.場地[1] && !covers.length, value: { ...m, 蓋到: covers } };
+});
+
+// ---------- 隊員名單（#425） ----------
+
+/** 開一份流程（libSample 再照 more 改），切到隊員分頁。 */
+async function openMembers(more = '') {
+	await setViewport(1440, 900);
+	await openPracticeFlow(more);
+	await js(`document.getElementById('tab-members').click()`);
+	await waitFor(() => js(`return !!document.querySelector('.members li .no')`));
+	await sleep(200);
+}
+
+/**
+ * 在頁面裡跑：名單上擠到的標記、名字欄的左邊（對齊就只有一個值）、排錯的列。
+ * 排錯：電腦上名字、選單、按鈕在同一行；觸控（pointer: coarse）時名字自己一行，選單和按鈕在下一行。
+ */
+const ROSTER_JS = `const nos = [...document.querySelectorAll('.members li .no')];
+		const coarse = matchMedia('(pointer: coarse)').matches;
+		const rowOf = (li) => {
+			const name = li.querySelector('.name-cell').getBoundingClientRect();
+			const select = li.querySelector('select').getBoundingClientRect();
+			const remove = li.querySelector('.remove').getBoundingClientRect();
+			const below = select.top >= name.bottom - 0.5 && Math.abs(remove.top - select.top) < 12;
+			const same = Math.abs(select.top - name.top) < 12 && Math.abs(remove.top - name.top) < 12;
+			return coarse ? below : same;
+		};
+		// 圓圈高度是固定的：字擠成上下兩行時圓圈不會變高，要量字排成幾行、有沒有超出圓圈
+		const squeezed = (n) => {
+			const range = document.createRange();
+			range.selectNodeContents(n);
+			const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+			const text = range.getBoundingClientRect();
+			const box = n.getBoundingClientRect();
+			return lines > 1 || text.left < box.left - 0.5 || text.right > box.right + 0.5;
+		};
+		return {
+			擠到的標記: nos.filter(squeezed).map((n) => n.textContent + ' ' + Math.round(n.getBoundingClientRect().width) + 'px'),
+			名字欄的左邊: [...new Set([...document.querySelectorAll('.members li .name-cell input')].map((i) => Math.round(i.getBoundingClientRect().left)))],
+			排錯的列: [...document.querySelectorAll('.members li')].filter((li) => !rowOf(li)).map((li) => li.querySelector('.name-cell input').value)
+		};`;
+
+await check('隊員名單：標記是開頭字時，兩個字的標記拉成膠囊、不疊成兩行、不超出；每一列的名字欄還是對齊；觸控時名字一行、選單和按鈕排第二行（B28）', async () => {
+	await openMembers(`flow = core.addMembers(flow, ['王小明', '王小美', '隊員01'].map((name) => ({ name, gender: 'F', globalRole: 'base' }))).flow;
+		flow = core.setMarkers(flow, 'initial').flow;`);
+	const value = { 1440: await js(ROSTER_JS) };
+	await setTouchViewport(1024, 768);
+	value['1024 觸控'] = await js(ROSTER_JS);
+	await clearTouch();
+	await setViewport(1440, 900);
+	const good = (r) => r.擠到的標記.length === 0 && r.名字欄的左邊.length === 1 && r.排錯的列.length === 0;
+	return { ok: good(value[1440]) && good(value['1024 觸控']), value };
+});
+
+await check('隊員名單：點號碼圓圈改號碼，框至少 36 px 寬（兩位數不擠），名字欄不會被推走（U44）', async () => {
+	await openMembers();
+	const circle = await rectOf('.members li .no');
+	const moved = await staysPut({ 名字欄: '.members li .name-cell input' }, () => click(circle.x, circle.y), `document.querySelector('.members .no-input')`);
+	const width = await js(`return Math.round(document.querySelector('.members .no-input')?.getBoundingClientRect().width ?? 0)`);
+	return { ok: moved.ok && width >= 36, value: { 號碼框寬: width, ...moved.value } };
+});
+
+await check('隊員名單：滿 40 人時加隊員的名字框和選單是灰底，看起來就不能打（U67）', async () => {
+	await setViewport(1440, 900);
+	await openBigFlow();
+	await js(`document.getElementById('tab-members').click()`);
+	await waitFor(() => js(`return !!document.querySelector('.members .add textarea:disabled')`));
+	const r = await js(`const bg = (sel) => getComputedStyle(document.querySelector(sel)).backgroundColor;
+		return { 名字框: bg('.members .add textarea'), 選單: bg('.members .add select'), 表單: bg('.members .add') };`);
+	const gray = (c) => c !== 'rgb(255, 255, 255)' && c !== r.表單;
+	return { ok: gray(r.名字框) && gray(r.選單), value: r };
 });
 
 if (pageErrors.length) {

@@ -19,6 +19,7 @@ import {
 	groupPositions,
 	moveGroup,
 	moveMembers,
+	placeGroup,
 	moveTargetWhy,
 	positionsAt,
 	renameFormation,
@@ -854,6 +855,40 @@ describe('一組人移到新位置（鏡像、對齊…共用）', () => {
 		expect(moveGroup(walking(), 20, { nobody: [0, 0] })).toEqual({ kind: 'blocked', message: '找不到這個隊員', why: { code: 'formation_no_member' } });
 		expect(moveGroup(walking(), 20, groupPositions(walking(), 20, [A]))).toEqual({ kind: 'blocked', message: '位置都沒變', why: { code: 'formation_unchanged' } });
 		expect(moveGroup(walking(), 18.05, groupPositions(walking(), 18.05, [A])).kind).toBe('ok');
+	});
+});
+
+describe('一組人移到新位置，會讓人走太快時先問（跟第 N 張一樣，U37）', () => {
+	it('離前一張太近：插下去小A 會走太快，先問、列出誰和多快；流程沒變；確定才放', () => {
+		// 站位 2 在 20 秒，小A 在 [4, 0]；兩拍後（20.8 秒）放回站位 1 的位置 [0, 0]：0.8 秒走 4 公尺
+		const flow = walking();
+		const moves = { [A]: [0, 0] as [number, number] };
+		expect(placeGroup(flow, 20.8, moves)).toEqual({
+			kind: 'confirm',
+			message: '這一拍離前後的站位太近，這些人會走太快：',
+			why: { code: 'formation_fast' },
+			items: ['小A：走太快：每秒 5.0 公尺，至少要 2.5 拍'],
+			whyItems: [expect.objectContaining({ code: 'formation_fast_item', name: '小A' })],
+			confirmLabel: '照樣放',
+			confirmWhy: { code: 'formation_fast_anyway' }
+		});
+		expect(placeGroup(flow, 20.8, moves, { confirmed: true })).toEqual(moveGroup(flow, 20.8, moves));
+	});
+
+	it('不會走太快就直接放（跟 moveGroup 一樣）', () => {
+		const flow = walking();
+		const moves = { [A]: [4, 1] as [number, number] };
+		expect(placeGroup(flow, 25, moves)).toEqual(moveGroup(flow, 25, moves));
+	});
+
+	it('本來就走太快的人不算：只問這一下才變太快的', () => {
+		// 小A 走到站位 2 本來就太快；這一下只挪小B 一點點
+		const flow = okFlow(
+			setWalks(walking(), 'f2', { [A]: { depart: { segmentId: 's1', at: 98 }, arrive: { segmentId: 's1', at: 100 } } })
+		);
+		expect(formationWalks(flow, 'f2')[0].tooFast).toBe(true);
+		const moves = { [B]: [-2, 0.5] as [number, number] };
+		expect(placeGroup(flow, 20, moves)).toEqual(moveGroup(flow, 20, moves));
 	});
 });
 

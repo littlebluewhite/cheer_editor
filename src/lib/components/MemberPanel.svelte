@@ -1,7 +1,8 @@
 <script lang="ts">
 	// 隊員名單：加隊員、改隊員、排順序、刪隊員。名單順序 = 泳道順序和號碼。規則（40 人上限、必填、名字長度、貼上的行認不認得）都交給流程核心判斷；
 	// 已經滿 40 人時加隊員表單停用，寫為什麼。
-	// 排順序：每一列「往上」「往下」，拖圓圈（標記）放到別列，或點圓圈打號碼（打 1 就移到第一個）。
+	// 排順序：每一列「往上」「往下」，拖圓圈（標記）放到別列，或點圓圈打號碼（打 1 就移到第一個；不是 1–人數的整數就標紅、寫範圍，U44）。
+	// 同名的列框黃，寫「跟第 N 位同名」（U66）。名字太長不切字，交給流程核心擋下、寫原因（B37）。
 	// 刪隊員先在那一列下面顯示流程核心給的「要確認」說明，按確定才刪；他在的組有紀錄時跟在動作裡移人一樣，選保留舊紀錄或清掉重算。改名字被擋下的原因也畫在那一列下面。
 	// 改名字而他有紀錄時，核心回「要選」：保留舊紀錄（改錯字）、清掉重算（換人了）、取消（名字還原）。
 	import { tick } from 'svelte';
@@ -13,6 +14,7 @@
 	import Icon from './Icon.svelte';
 	import { isLongMarker } from '#lib/marker.js';
 	import { reveal, revealAlert } from './reveal';
+	import { invalid } from './field-error';
 	import { reasonText, whyText, joinText } from '#lib/reason-text.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import {
@@ -22,10 +24,13 @@
 		duplicateNames,
 		memberMarkers,
 		memberName,
+		readNumber,
+		sameNameAs,
 		said,
 		type Gender,
 		type GlobalRole,
-		type MemberChanges
+		type MemberChanges,
+		type Why
 	} from '#lib/core';
 
 	const session = getEditorSession();
@@ -44,11 +49,21 @@
 	let askingId = $state<string | null>(null);
 	/** 正在打號碼的那個人（圓圈換成輸入框）。 */
 	let numbering = $state<string | null>(null);
+	/** 號碼欄打的不是 1–人數的整數：寫在那一列下面的範圍（號碼欄收起來、再打字就收掉）。 */
+	let numberError = $state('');
+	/** 號碼又打錯幾次：同一句又出現時再捲過去。 */
+	let numberTries = $state(0);
 	/** 正在拖的那個人。 */
 	let dragging = $state<string | null>(null);
+	/** 上次加隊員是不是因為沒選性別、全局角色被擋（那個選單標紅；原因收掉就不標）。 */
+	let unpicked = $state({ gender: false, role: false });
+	const uid = $props.id();
 	const markers = $derived(memberMarkers(flow));
 	const dupes = $derived(duplicateNames(flow.members));
+	const same = $derived(sameNameAs(flow.members));
 	/** 一串名字接成一句（「、」或「, 」照語言）。 */
+	/** 加隊員表單（不是哪一列）送的被擋下的原因。 */
+	const addError = $derived(ask.error && !flow.members.some((m) => m.id === askingId) ? ask.error : '');
 	/** 滿了：加隊員表單停用，寫為什麼（開檔進來超過的也算滿）。 */
 	const full = $derived(flow.members.length >= MAX_MEMBERS);
 	/** 名單每一列的性別、全局角色選單很窄：英文用短的字（F、M、Top、Base），中文照舊。 */
@@ -63,12 +78,22 @@
 		e.preventDefault();
 		// 性別、全局角色加完不清掉：下一批常常一樣。有幾行沒加進去：輸入框留下那幾行，原因一次列出。
 		askingId = null;
-		ask.send({ name: 'addMemberLines', args: [names, { gender: gender || null, globalRole: globalRole || null }] }, {
+		const r = ask.send({ name: 'addMemberLines', args: [names, { gender: gender || null, globalRole: globalRole || null }] }, {
 			done: (r) => {
 				names = r.rejected.join('\n');
 				ask.error = r.errors.map((e) => reasonText(said(e))).join('\n');
 			}
 		});
+		const whys = r.kind === 'ok' ? r.errors : r.kind === 'blocked' && r.why ? [r.why] : [];
+		unpicked = {
+			gender: whys.some((w) => mentions(w, 'members_pick_gender')),
+			role: whys.some((w) => mentions(w, 'members_pick_global_role'))
+		};
+	}
+
+	/** 原因（一層包一層）裡有沒有這個代號。 */
+	function mentions(why: Why, code: string): boolean {
+		return why.code === code || Object.values(why).some((v) => typeof v === 'object' && mentions(v, code));
 	}
 
 	/** 改性別、全局角色。 */
@@ -101,14 +126,24 @@
 		target?.focus();
 	}
 
-	/** 打的號碼：移到第幾個（超過人數就排最後）；不是號碼就不動。打完焦點回到他的圓圈。 */
+	/** 打的號碼：移到第幾個。不是 1–人數的整數就不動，號碼欄留著、標紅、寫範圍。打完焦點回到他的圓圈。 */
 	async function renumber(id: string, text: string) {
-		numbering = null;
-		const n = Number(text.normalize('NFKC').trim());
-		if (!Number.isInteger(n)) return;
-		const to = Math.min(Math.max(n, 1), flow.members.length) - 1;
+		const read = readNumber(text, { step: 1, min: 1, max: flow.members.length });
+		if (read.kind !== 'ok') {
+			numberError = m.members_panel_number_range({ max: flow.members.length });
+			numberTries++;
+			return;
+		}
+		closeNumber();
+		const to = read.value - 1;
 		if (to !== flow.members.findIndex((m) => m.id === id)) await move(id, to);
 		await focusCircle(id);
+	}
+
+	/** 號碼欄收起來，紅字一起收掉。 */
+	function closeNumber() {
+		numbering = null;
+		numberError = '';
 	}
 
 	/** 號碼欄收起來：焦點回到他的圓圈，不掉到整個頁面。這段時間又點開別人的號碼：不搶焦點。 */
@@ -172,12 +207,14 @@
 							aria-label={m.members_panel_number({ n: i + 1 })}
 							inputmode="numeric"
 							value={i + 1}
+							{...invalid(numberError, `${uid}-number`)}
 							{@attach focusSelect}
 							onchange={(e) => renumber(member.id, e.currentTarget.value)}
-							onblur={() => (numbering = null)}
+							oninput={() => (numberError = '')}
+							onblur={closeNumber}
 							onkeydown={(e) => {
 								if (e.key !== 'Escape') return;
-								numbering = null;
+								closeNumber();
 								void focusCircle(member.id);
 							}}
 						/>
@@ -207,12 +244,13 @@
 					<span class="name-cell">
 						<input
 							aria-label={m.members_panel_name({ n: i + 1 })}
+							class:dupe={same[member.id]}
 							value={member.name}
 							bind:this={nameInputs[i]}
 							{@attach nameField(member.id)}
 							{@attach truncate}
 						/>
-						<CharCount field="memberName" input={nameInputs[i]} value={member.name} quiet />
+						<CharCount field="memberName" input={nameInputs[i]} value={member.name} quiet clip={false} />
 					</span>
 					<select
 						aria-label={m.members_panel_gender_of({ n: i + 1 })}
@@ -252,6 +290,12 @@
 							if (e.key === 'Escape' && ask.question && askingId === member.id) ask.answer('cancel');
 						}}><Icon name="trash" size={14} /></button
 					>
+					{#if same[member.id]}
+						<p class="dupe-note">{m.members_panel_same_name({ list: joinText(same[member.id].map(String)) })}</p>
+					{/if}
+					{#if numbering === member.id && numberError}
+						<p class="error asking" id="{uid}-number" {@attach revealAlert(numberTries)}>{numberError}</p>
+					{/if}
 					<!-- 名單很長時問句可能在看得到的範圍外，按了像沒反應：出現時捲過去。 -->
 					{#if ask.question && askingId === member.id}
 						<div class="asking" {@attach reveal(ask.failures)}><ConfirmList {ask} /></div>
@@ -271,30 +315,36 @@
 		{#if full}<p class="full">{m.members_panel_full({ n: flow.members.length, max: MAX_MEMBERS })}</p>{/if}
 		<label class="names">
 			{m.members_panel_names()}
-			<textarea rows="3" bind:value={names} placeholder={m.members_panel_names_placeholder()} disabled={full}></textarea>
+			<textarea
+				rows="3"
+				bind:value={names}
+				placeholder={full ? m.members_panel_names_full_placeholder({ max: MAX_MEMBERS }) : m.members_panel_names_placeholder()}
+				disabled={full}
+			></textarea>
 		</label>
 		<div class="pair">
 			<label>
 				{m.members_panel_gender()}
-				<select bind:value={gender} disabled={full}>
+				<select bind:value={gender} disabled={full} aria-describedby="{uid}-pair" {...invalid(addError && unpicked.gender, `${uid}-add`)}>
 					<option value="">{m.members_panel_choose()}</option>
 					{#each GENDERS as g (g.key)}<option value={g.key}>{whyText(g.label)}</option>{/each}
 				</select>
 			</label>
 			<label>
 				{m.members_panel_role()}
-				<select bind:value={globalRole} disabled={full}>
+				<select bind:value={globalRole} disabled={full} aria-describedby="{uid}-pair" {...invalid(addError && unpicked.role, `${uid}-add`)}>
 					<option value="">{m.members_panel_choose()}</option>
 					{#each GLOBAL_ROLES as r (r.key)}<option value={r.key}>{whyText(r.label)}</option>{/each}
 				</select>
 			</label>
 		</div>
+		<p class="pair-hint" id="{uid}-pair">{m.members_panel_pair_hint()}</p>
 		<button type="submit" class="primary" disabled={full}>{m.members_panel_add()}</button>
 	</form>
 
 	<!-- 那一列送的被擋下：原因畫在那一列下面（上面），這裡不畫。 -->
-	{#if ask.error && !flow.members.some((m) => m.id === askingId)}
-		<p class="error" {@attach revealAlert(ask.failures)}>
+	{#if addError}
+		<p class="error" id="{uid}-add" {@attach revealAlert(ask.failures)}>
 			{#each ask.error.split('\n') as line, i (i)}<span>{line}</span>{/each}
 		</p>
 	{/if}
@@ -319,23 +369,32 @@
 		font-size: 12px;
 		color: var(--muted, #66718a);
 	}
+	/* 欄寬寫在整個名單上，每一列照用（subgrid）：開頭字的膠囊（「王小」「隊01」）把第一欄撐寬時，每一列一起寬，名字欄還是對齊（B28）。
+	   li 先寫一份自己的欄寬，給還不認得 subgrid 的瀏覽器。 */
 	ol {
 		list-style: none;
 		margin: 0;
 		padding: 0;
 		display: grid;
+		grid-template-columns: minmax(22px, auto) minmax(0, 1fr) 54px 64px 22px 22px 26px;
 		gap: 4px;
 	}
 	li {
+		grid-column: 1 / -1;
 		display: grid;
 		grid-template-columns: 22px minmax(0, 1fr) 54px 64px 22px 22px 26px;
+		grid-template-columns: subgrid;
 		gap: 4px;
 		align-items: center;
 	}
 	/* 手指：↑ ↓ 刪除是 40px 的按鈕，一行放不下：名字自己一行，性別、全局角色和按鈕排第二行。 */
 	@media (pointer: coarse) {
+		ol {
+			grid-template-columns: minmax(22px, auto) minmax(0, 1fr) minmax(0, 1fr) 40px 40px 40px;
+		}
 		li {
 			grid-template-columns: 22px minmax(0, 1fr) minmax(0, 1fr) 40px 40px 40px;
+			grid-template-columns: subgrid;
 		}
 		li > .name-cell {
 			grid-column: 2 / -1;
@@ -364,8 +423,12 @@
 		background: #fff;
 		cursor: grab;
 	}
+	/* 兩位數也放得下（U44）：比圓圈寬，多出來的蓋到名字欄上，不把整欄撐寬（打號碼時名單不跳）。 */
 	.no-input {
-		width: 22px;
+		position: relative;
+		z-index: 1;
+		width: 40px;
+		margin-right: -18px;
 		height: 22px;
 		padding: 0;
 		border-radius: 6px;
@@ -405,6 +468,17 @@
 		transform: translateY(-50%);
 		pointer-events: none;
 	}
+	/* 同名的列：名字欄框黃，下面寫跟第幾位同名（U66）。 */
+	.name-cell input.dupe {
+		border-color: #d9a400;
+		background: var(--warn-bg, #fff3d1);
+	}
+	.dupe-note {
+		grid-column: 2 / -1;
+		margin: 0;
+		font-size: 12px;
+		color: var(--warn-text, #7a5200);
+	}
 	.remove,
 	.move {
 		color: var(--muted, #66718a);
@@ -439,6 +513,18 @@
 	.add select {
 		width: 100%;
 		font-weight: 400;
+	}
+	/* 滿了：看起來就是不能打（U67）。 */
+	.add textarea:disabled,
+	.add select:disabled {
+		background-color: var(--line-soft, #e8ecf3);
+		color: var(--muted, #5c677f);
+		cursor: not-allowed;
+	}
+	.pair-hint {
+		margin: -4px 0 0;
+		font-size: 12px;
+		color: var(--muted, #66718a);
 	}
 	.pair {
 		display: grid;
