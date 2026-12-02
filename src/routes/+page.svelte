@@ -341,11 +341,60 @@
 		settingsFocus = 'name';
 		settingsOpen = true;
 	}
-	/** 丟掉以後的回饋：「已丟掉」，或另一個分頁正在編、沒丟掉。 */
-	let discardNote = $state('');
+	/**
+	 * 「已丟掉…」提示的「復原」（U63）：提示收掉了（按 ×、過了幾秒、換成別的提示）才真的刪那支的草稿；
+	 * 先真的刪了（分頁藏起來了）就收掉提示，不留一顆按了沒用的「復原」。
+	 */
+	let undoDiscard: (() => void) | null = null;
+	$effect(() => {
+		const run = session.noticeButton?.run;
+		const pending = editor.file.discarded;
+		if (!undoDiscard) return;
+		if (run !== undoDiscard) {
+			undoDiscard = null;
+			void editor.file.finishDiscard();
+		} else if (!pending) {
+			undoDiscard = null;
+			session.notice = '';
+		}
+	});
+
+	/** 焦點放到最近的流程裡那一支（草稿 id）的列上；沒有那一列回 false。 */
+	function focusRecent(id: string | undefined): boolean {
+		const row = [...document.querySelectorAll<HTMLElement>('li[data-recent]')].find((li) => li.dataset.recent === id);
+		row?.querySelector<HTMLElement>('.recent-open')?.focus();
+		return !!row;
+	}
+
+	/**
+	 * 首頁確認框按了「丟掉」：先從清單拿掉，下面浮出「已丟掉…・復原」，焦點移到下一列（最後一列就上一列，都沒了放在「復原」）。
+	 * 另一個分頁正在編的不丟，提示說為什麼（U62）。
+	 */
+	async function discardRecent(f: RecentFlow) {
+		const { id, name } = f;
+		const rows = editor.file.recent;
+		const at = rows.findIndex((g) => g.id === id);
+		const next = (rows[at + 1] ?? rows[at - 1])?.id;
+		if ((await editor.file.discardRecent(id)) === 'busy') {
+			session.notice = m.home_drop_busy({ name });
+			return;
+		}
+		const run = () => {
+			undoDiscard = null;
+			session.notice = '';
+			void editor.file.undoDiscard().then(async (back) => {
+				await tick();
+				if (back) focusRecent(id);
+			});
+		};
+		undoDiscard = run;
+		session.toast(m.home_dropped({ name }), { label: m.session_undo(), run });
+		await tick();
+		if (!focusRecent(next)) document.querySelector<HTMLElement>('.home-toast .undo')?.focus();
+	}
 	/**
 	 * 最近的流程裡同名的另一支：有的話「丟掉」和它的確認框也寫最後改的時間，分得出是哪一支。
-	 * 時間照最後改的時間寫；同名的又在同一分鐘改，就寫到秒。
+	 * 時間照最後改的時間寫；同名的又在同一分鐘改，就寫到秒。同名的清單上還寫人數、總長，分得出版本（U95）。
 	 */
 	function recentEdited(f: RecentFlow): { text: string; twin: boolean } {
 		if (!f.savedAt) return { text: '', twin: false };
@@ -610,25 +659,22 @@
 		if (file) void editor.file.open(file);
 	}
 
-	/** 開檔：有還沒存的修改先問，答應了才選檔。Chrome、Edge 不跳選檔欄位，改用選檔視窗。 */
+	/** 開檔：馬上選檔，選到的檔打得開才問要不要丟掉還沒存的修改（U135）。Chrome、Edge 不跳選檔欄位，改用選檔視窗。 */
 	function pickOpen(e: Event) {
-		const input = e.currentTarget as HTMLInputElement;
-		const pick = editor.file.canPick;
-		// 答應了再按一次選檔欄位：這次照常跳選檔（按「不存了，繼續」還算教練按的，瀏覽器肯開）
-		const choose = pick ? () => void editor.file.pick() : () => input.click();
-		if (!editor.file.mayChoose(choose)) e.preventDefault();
-		else if (pick) {
-			e.preventDefault();
-			choose();
-		}
+		if (!editor.file.canPick) return;
+		e.preventDefault();
+		void editor.file.pick();
 	}
 
 	/** 編輯畫面：它外面的對話框（段設定、流程設定、八拍表、輸出影片、「還沒存」的問題…）蓋在上面時點不到、Tab 不到（#lib/overlay.svelte.ts 判斷）。 */
 	let editorEl = $state<HTMLElement>();
 
-	/** 下一個操作（按下滑鼠、手指、鍵盤）就收掉提示泡泡；按在泡泡上（「復原」、✕）不算。先收，操作自己的提示才放得上去。 */
+	/**
+	 * 下一個操作（按下滑鼠、手指、鍵盤）就收掉提示泡泡；按在泡泡上（「復原」、✕）不算。先收，操作自己的提示才放得上去。
+	 * 首頁不收（「已丟掉・復原」要 Tab 得到，U63）：過幾秒自己收、開了流程就收。
+	 */
 	function dismissNotice(e: Event) {
-		if (session.notice && !(e.target as Element | null)?.closest?.('.toast')) session.notice = '';
+		if (session.notice && flow && !(e.target as Element | null)?.closest?.('.toast')) session.notice = '';
 	}
 
 	// 焦點所在的東西自己用不用這個鍵（打字的地方、選單、對話框裡的按鈕…）只看 #lib/key-owner.js 一份規則（G 群）。
@@ -1629,14 +1675,21 @@
 			{#each editor.file.recent as f (f.id)}
 				<!-- 同名的不只一支：「丟掉」也寫最後改的時間，聽得出是哪一支 -->
 				{@const { text: edited, twin } = recentEdited(f)}
-				<li>
+				<li data-recent={f.id}>
 					<button type="button" class="recent-open" onclick={() => editor.file.openRecent(f.id)}>
 						<span class="recent-name" title={f.name}>{f.name}</span>
-						<span class="recent-meta"
-							>{recentMeta([edited, f.busy ? m.home_busy() : f.unsaved ? m.home_unsaved() : ''])}</span
+						<span class="recent-meta" id="recent-meta-{f.id}"
+							>{recentMeta([
+								edited,
+								twin ? (f.members === 1 ? m.home_people_one : m.home_people)({ n: f.members }) : '',
+								twin ? clockText(f.seconds) : '',
+								f.busy ? m.home_busy() : f.unsaved ? m.home_unsaved() : ''
+							])}</span
 						>
 					</button>
+					<!-- 另一個分頁正在編的丟不掉：灰的，報讀唸旁邊寫的「另一個分頁正在編」（U62） -->
 					<button type="button" class="link recent-drop" aria-label={m.home_discard_named({ which: twin ? m.home_quoted_when({ name: f.name, when: edited }) : m.home_quoted({ name: f.name }) })}
+						disabled={f.busy} aria-describedby={f.busy ? `recent-meta-${f.id}` : undefined}
 						onclick={() => (discarding = f)}>{m.home_discard()}</button
 					>
 				</li>
@@ -1764,7 +1817,6 @@
 					<h2 id="here-title">{m.home_this_computer()}</h2>
 					<h3 id="recent-title">{m.home_recent()}</h3>
 					{@render recentList()}
-					<p class="recent-note" role="status">{discardNote}</p>
 				</section>
 			</div>
 			<section class="start" class:narrow>{@render startForm()}</section>
@@ -1821,11 +1873,12 @@
 						{@render recentList()}
 					</div>
 				{/if}
-				<p class="recent-note" role="status">{discardNote}</p>
 			</section>
 			<div class="home-foot"><PrivacyLinks /></div>
 		</div>
 	{/if}
+	<!-- 首頁的提示（已丟掉・復原、為什麼沒丟掉）：浮在視窗下方，清單再長也看得到（U62） -->
+	<div class="home-toast"><NoticeToast /></div>
 	{#if deletingCloud}
 		{@const f = deletingCloud}
 		<!-- 首頁「⋯」的刪掉（#436）：跟分享框的刪掉同一句 -->
@@ -1858,16 +1911,9 @@
 					items={[]}
 					confirmLabel={m.home_discard()}
 					onconfirm={() => {
-						const { id, name } = f; // 關掉對話框後 f 不能再讀（Svelte derived_inert）
+						const picked = f; // 關掉對話框後 f 不能再讀（Svelte derived_inert）
 						discarding = null;
-						discardNote = '';
-						void editor.file.discardRecent(id).then((outcome) => {
-							discardNote = {
-								dropped: m.home_dropped({ name }),
-								busy: m.home_drop_busy({ name }),
-								failed: m.home_drop_failed({ name })
-							}[outcome];
-						});
+						void discardRecent(picked);
 					}}
 					oncancel={() => (discarding = null)}
 					focusCancel
@@ -3808,10 +3854,11 @@
 		font-size: 12px;
 	}
 
-	/* 丟掉的回饋還沒有字：不佔格子的間距（留在畫面上，報讀才唸得到後來的字） */
-	.start > .recent-note:empty,
-	.area > .recent-note:empty {
-		position: absolute;
+	/* 首頁的提示浮在視窗下方中間（NoticeToast 自己是 absolute，這裡釘在視窗上） */
+	.home-toast :global(div.toast) {
+		position: fixed;
+		bottom: max(16px, env(safe-area-inset-bottom));
+		z-index: 20;
 	}
 	@media (max-width: 760px) {
 		.home {

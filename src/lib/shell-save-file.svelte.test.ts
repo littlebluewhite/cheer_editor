@@ -213,6 +213,7 @@ describe('編輯器裡存檔', () => {
 		expect(drafts.all.size).toBe(1);
 		await editor.file.leaveToHome();
 		for (const id of [...drafts.all.keys()]) await editor.file.discardRecent(id);
+		await editor.file.finishDiscard();
 		expect([...saved.values()]).not.toContain('mark:全國賽.cheer');
 		disconnect();
 	});
