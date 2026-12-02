@@ -44,6 +44,15 @@ describe('規則警告', () => {
 		expect(screen.getByRole('dialog', { name: '流程設定' })).toBeTruthy();
 	});
 
+	it('規則警告說這是比賽規則的提醒、可以在流程設定關掉；點了打開流程設定（U52）', async () => {
+		render(Page, editorPage(teamFlow()).props);
+		const warning = within(warningList()).getByRole('button');
+		expect(warning.textContent).toContain('還沒有口號段');
+		expect(warning.textContent).toContain('比賽規則提醒，點這裡到流程設定改或關掉');
+		await fireEvent.click(warning);
+		expect(screen.getByRole('dialog', { name: '流程設定' })).toBeTruthy();
+	});
+
 	it('沒有口號段：不寫「少於 30 秒」', async () => {
 		render(Page, editorPage(teamFlow()).props);
 		const text = warningList().textContent!;

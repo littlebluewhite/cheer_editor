@@ -16,6 +16,7 @@
 	import {
 		AUDIO_EXTENSIONS,
 		BROKEN_AUDIO,
+		DEFAULT_BPM,
 		MAX_BPM,
 		MAX_CHANT_SEC,
 		MAX_EIGHTS,
@@ -31,6 +32,7 @@
 		said,
 		segmentSpans,
 		tapBpm,
+		units,
 		type Flow,
 		type SegmentNumberField,
 		type SegmentPatch
@@ -214,11 +216,37 @@
 		update({ bpm }, 'tempo');
 	}
 
-	/** 打開段設定時的 BPM：改了以後（而且有音樂檔）BPM 旁邊才出現「照音樂長度重算八拍數」（改 BPM 不自動改八拍數）。 */
-	const openedBpm = untrack(() => music?.bpm);
-	/** 打開時還沒有音樂、這次才第一次載入：八拍數是照那時的 BPM 自動算的，提醒先設好 BPM 再重算（不偵測 BPM）。 */
+	/** 打開段設定時的音樂檔：這次才第一次載入、換了一首，都提醒（不偵測 BPM）。照流程算，復原了提醒也跟著收掉。 */
 	const openedAudioId = untrack(() => music?.audioId);
-	const firstLoaded = $derived(openedAudioId === null && !!music?.audioId && !!audio);
+	/** 打開時還沒有音樂、這次才第一次載入，BPM 還是預設的：八拍數是照預設的 BPM 算的，帶去敲擊測速（U06）。 */
+	const defaultBpmLoaded = $derived(openedAudioId === null && !!music?.audioId && !!audio && music.bpm === DEFAULT_BPM);
+	/** 本來就有音樂、這次換了一首（載入或選用已載入的），還沒照新的音樂算過：問要不要重算 BPM 和長度（U06）。 */
+	const audioChanged = $derived(
+		!!openedAudioId && !!music?.audioId && music.audioId !== openedAudioId && !!audio && music.fitBpm === undefined
+	);
+	/** BPM 改過（八拍數還是照舊的 BPM 算的）或換了音樂：「照音樂長度算」變顯眼（U04）。 */
+	const fitStale = $derived(!!audio && ((music?.fitBpm !== undefined && music.fitBpm !== music.bpm) || audioChanged));
+
+	/**
+	 * BPM 下面的灰字：八拍數真正照哪個 BPM 算的（段記著最後一次照音樂長度算時的 BPM）；BPM 改過叫人重算；
+	 * 沒照音樂長度算過就說為什麼（B09）。沒有音樂、還在載入、壞了不寫。
+	 */
+	const fitNote = $derived.by(() => {
+		if (!music || !audio) return '';
+		if (music.fitBpm !== undefined) {
+			return music.fitBpm === music.bpm
+				? m.segment_settings_fit_bpm({ bpm: music.bpm })
+				: m.segment_settings_fit_bpm_changed({ fit: music.fitBpm });
+		}
+		const r = fitSegmentToAudio(flow, segmentId, editor.music.lengths);
+		if (r.kind === 'blocked') return m.segment_settings_not_fit_blocked({ reason: reasonText(r) });
+		if (r.kind !== 'ok') return m.segment_settings_not_fit_shrink();
+		// 長度剛好就是照音樂長度算出來的（例：舊的流程檔）：照實寫
+		return units(r.flow.segments[index]) === music.halfBeats ? m.segment_settings_fit_bpm({ bpm: music.bpm }) : m.segment_settings_not_fit();
+	});
+
+	/** 「去敲擊測速」把焦點帶過去。 */
+	let tapButton = $state<HTMLButtonElement>();
 
 	function fitToAudio(at: Spot) {
 		errorAt = at;
@@ -244,10 +272,12 @@
 
 <!-- 試聽不改流程：檢視模式（readonly，欄位整塊停用）時放到標題列，照樣能聽 -->
 {#snippet listen()}
-	<!-- 同一顆按鈕換字：按了以後焦點留在上面，再按一次就停。 -->
-	<button type="button" class="listen" onclick={() => (playback.previewing ? playback.stopPreview() : playback.preview(segmentId))}
-		>{playback.previewing ? m.segment_settings_stop_preview() : m.segment_settings_preview()}</button
-	>
+	<!-- 同一顆按鈕換字：按了以後焦點留在上面，再按一次就停。兩句疊在同一格、只顯示一句，按鈕照長的那句寬，換字時版面不跳（U04）。 -->
+	{@const label = playback.previewing ? m.segment_settings_stop_preview() : m.segment_settings_preview()}
+	<button type="button" class="listen" aria-label={label} onclick={() => (playback.previewing ? playback.stopPreview() : playback.preview(segmentId))}>
+		<span class:off={playback.previewing}>{m.segment_settings_preview()}</span>
+		<span class:off={!playback.previewing}>{m.segment_settings_stop_preview()}</span>
+	</button>
 {/snippet}
 
 <Modal label={m.segment_settings_title({ segment: spanName })} class="dialog seg-dialog" {ask} {onclose} {readonly}>
@@ -326,19 +356,27 @@
 						/>
 					</label>
 					{#if !readonly}{@render listen()}{/if}
-					{#if audio || audioLoading}
-						<!-- 改了 BPM（或剛載入音樂）才看得到；沒出現時也佔著位置（藏起來），出現時第一拍、下一排不被推走（N48）。音樂還在載入也先佔著位置 -->
-						{@const hide = (music.bpm === openedBpm && !firstLoaded) || audioLoading}
-						<button type="button" class:unchanged={hide} aria-hidden={hide || undefined} disabled={audioLoading} onclick={() => fitToAudio('tempo')}>{m.segment_settings_refit()}</button>
-					{/if}
 				</div>
 				{@render fieldErrors(['bpm', 'firstBeatSec'])}
 				{@render errorAtSpot('tempo')}
-				{#if firstLoaded}
-					<p class="hint">{m.segment_settings_refit_hint({ bpm: music.bpm })}</p>
+				{#if fitNote}<p class="hint">{fitNote}</p>{/if}
+				<!-- 載入、換了音樂後的提醒：看得到的警告框，不是一閃就沒的提示（U06） -->
+				{#if defaultBpmLoaded}
+					<div class="hint-warn note-row" role="note">
+						<span>{m.segment_settings_default_bpm({ bpm: music.bpm, n: MIN_TAPS })}</span>
+						<button type="button" onclick={() => tapButton?.focus()}>{m.segment_settings_go_tap()}</button>
+					</div>
+				{/if}
+				{#if audioChanged && audio && span}
+					<p class="hint-warn" role="note">
+						{m.segment_settings_audio_changed({
+							sec: Math.max(0, audio.durationSec - music.firstBeatSec).toFixed(1),
+							used: span.durationSec.toFixed(1)
+						})}
+					</p>
 				{/if}
 				<div class="row">
-					<button type="button" onclick={tap}>{m.segment_settings_tap()}</button>
+					<button type="button" bind:this={tapButton} onclick={tap}>{m.segment_settings_tap()}</button>
 					<span class="hint" aria-live="polite">
 						{tapped !== null
 							? (tapOutOfRange ? m.segment_settings_tapped_out : m.segment_settings_tapped)({ n: taps.length, bpm: tapped, min: MIN_BPM, max: MAX_BPM })
@@ -390,7 +428,8 @@
 						/>
 					</label>
 					<span class="hint">{m.segment_settings_max_eights({ max: MAX_EIGHTS })}</span>
-					<button type="button" disabled={audioLoading} onclick={() => fitToAudio('length')}>{m.segment_settings_fit()}</button>
+					<!-- 重算長度只有這一顆（U04）：BPM 改過、換了音樂時變顯眼（只換顏色，大小不變） -->
+					<button type="button" class:attention={fitStale} disabled={audioLoading} onclick={() => fitToAudio('length')}>{m.segment_settings_fit()}</button>
 				</div>
 				{@render fieldErrors(['eights', 'lastBeats'])}
 				{@render errorAtSpot('length')}
@@ -518,10 +557,26 @@
 	}
 	.listen {
 		margin-left: auto;
+		display: inline-grid;
+		justify-items: center;
 	}
-	/* 「照音樂長度重算八拍數」沒改 BPM 時藏起來，但還佔著位置 */
-	.unchanged {
+	.listen > span {
+		grid-area: 1 / 1;
+	}
+	.listen > .off {
 		visibility: hidden;
+	}
+	/* BPM 改過、換了音樂：「照音樂長度算」換成警告色，邊框粗細、字重不變（大小不變） */
+	.attention {
+		background: var(--warn-bg);
+		border-color: #e0b84a;
+		color: var(--warn-text);
+	}
+	.note-row {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px 10px;
+		align-items: center;
 	}
 	.hint {
 		margin: 0;
