@@ -47,7 +47,8 @@ describe('段設定的音樂檔', () => {
 		// 30 × 150 ÷ 60 = 75 拍 = 10 個八拍，最後一個 3 拍
 		await vi.waitFor(() => expect(field(dialog, '八拍數').value).toBe('10'));
 		expect(field(dialog, '最後一個八拍有幾拍').value).toBe('3');
-		expect(dialog.queryByRole('note')).toBeNull();
+		// 算好了：不提醒段比音樂長（只有「BPM 還是預設的」那個提醒，U06）
+		expect(dialog.getAllByRole('note').map((n) => n.textContent)).toEqual([expect.stringContaining('BPM 還是預設的 150')]);
 		session.undo();
 		expect(session.flow!.segments[0]).toMatchObject({ audioId: null, halfBeats: 128 });
 	});
@@ -283,7 +284,7 @@ describe('延遲校正', () => {
 	});
 });
 
-describe('段設定的拿掉音樂、重算八拍數、測速範圍（#230）', () => {
+describe('段設定的拿掉音樂、重算八拍數、測速範圍（#230、#418）', () => {
 	it('拿掉音樂：段還在、沒有音樂檔，播放只響節拍器；⌘Z 音樂回來', async () => {
 		const engine = createFakeEngine();
 		const { session } = await open(flowOf(loadSegmentAudio(oneMusic(), 's1', '歌.mp3')), 30, true, engine);
@@ -306,50 +307,117 @@ describe('段設定的拿掉音樂、重算八拍數、測速範圍（#230）', 
 		expect(engine.clips.map((c) => c.audioId)).toEqual(['a1']);
 	});
 
-	it('載入音樂後說八拍數是照現在的 BPM 算的，BPM 不對先改 BPM 再重算，不讓人以為 150 是偵測出來的（N57）', async () => {
+	it('載入音樂後灰字寫八拍數照哪個 BPM 算的；改了 BPM 改寫「BPM 改了」、叫人重算，重算後寫新的 BPM（B09）', async () => {
 		await open(oneMusic(), 30);
 		const dialog = await settings('音樂 1');
 		const file = new File([new Uint8Array([1])], '主歌.mp3', { type: 'audio/mpeg' });
 		await fireEvent.change(dialog.getByLabelText('載入音樂檔'), { target: { files: [file] } });
 		await vi.waitFor(() => expect(field(dialog, '八拍數').value).toBe('10'));
-		expect(dialog.getByText(/八拍數照 150 BPM 算的/).textContent).toBe(
-			'八拍數照 150 BPM 算的：先設好 BPM，再按「照音樂長度重算八拍數」'
-		);
-		expect(dialog.getByRole('button', { name: '照音樂長度重算八拍數' })).toBeTruthy();
+		expect(dialog.getByText(/八拍數照/).textContent).toBe('八拍數照 150 BPM 和音樂長度算的');
+
+		await fireEvent.change(field(dialog, 'BPM'), { target: { value: '128' } });
+		// 改 BPM 不動八拍數：灰字還是照 150 算的那個，不寫「照 128 BPM 算的」
+		expect(field(dialog, '八拍數').value).toBe('10');
+		expect(dialog.getByText(/BPM 改了/).textContent).toBe('BPM 改了：八拍數還是照 150 BPM 算的，請按「照音樂長度算」重算');
+		const fit = dialog.getByRole('button', { name: '照音樂長度算' });
+		expect(fit.classList.contains('attention')).toBe(true);
+
+		await fireEvent.click(fit);
+		// 30 × 128 ÷ 60 = 64 拍 = 8 個八拍
+		expect(field(dialog, '八拍數').value).toBe('8');
+		expect(dialog.getByText(/八拍數照/).textContent).toBe('八拍數照 128 BPM 和音樂長度算的');
+		expect(fit.classList.contains('attention')).toBe(false);
 	});
 
-	it('改了 BPM，旁邊才出現「照音樂長度重算八拍數」；改 BPM 本身不動八拍數', async () => {
+	it('段尾有動作、第一次載入沒自動算長度：灰字說沒算、為什麼，不寫「八拍數照 150 BPM 算的」（B09）', async () => {
+		// libSample 的音樂 1：4 個八拍，Lib 1-1 到 2-8；3 秒的歌照音樂長度算會裁短 Lib
+		await open(libSample(), 3);
+		const dialog = await settings('音樂 1');
+		const file = new File([new Uint8Array([1])], '主歌.mp3', { type: 'audio/mpeg' });
+		await fireEvent.change(dialog.getByLabelText('載入音樂檔'), { target: { files: [file] } });
+		await vi.waitFor(() => expect(dialog.getByText(/主歌\.mp3/)).toBeTruthy());
+		expect(field(dialog, '八拍數').value).toBe('4');
+		expect(dialog.queryByText(/八拍數照/)).toBeNull();
+		expect(dialog.getByText(/沒有照音樂長度算/).textContent).toBe(
+			'八拍數沒有照音樂長度算：照音樂長度算會裁短或刪掉段尾的動作、站位'
+		);
+		// 「BPM 還是預設的」提醒框不能又說八拍數是照 150 算的（這次沒算）
+		expect(dialog.getByText(/BPM 還是預設的/).textContent).not.toContain('照它算');
+	});
+
+	it('選用已載入的音樂（沒自動算）：灰字說八拍數不是照這首音樂算的（B09）', async () => {
+		let flow = flowOf(loadSegmentAudio(oneMusic(), 's1', '歌.mp3'));
+		flow = flowOf(addSegment(flow, 'music'));
+		await open(flow, 90, true);
+		const dialog = await settings('音樂 2');
+		await fireEvent.change(dialog.getByLabelText(/用已載入的音樂/), { target: { value: 'a1' } });
+		expect(dialog.queryByText(/八拍數照/)).toBeNull();
+		expect(dialog.getByText(/不是照這首音樂/).textContent).toBe(
+			'八拍數不是照這首音樂的長度算的（自己打的、換過音樂，或選用已載入的音樂）'
+		);
+	});
+
+	it('重算長度的鈕只有一顆「照音樂長度算」；改了 BPM 也不多一顆（U04）', async () => {
 		await open(flowOf(loadSegmentAudio(oneMusic(), 's1', '歌.mp3')), 30, true);
 		const dialog = await settings('音樂 1');
-		expect(dialog.queryByRole('button', { name: '照音樂長度重算八拍數' })).toBeNull();
 		await fireEvent.change(field(dialog, 'BPM'), { target: { value: '120' } });
-		expect(field(dialog, '八拍數').value).toBe('8');
-		await fireEvent.click(dialog.getByRole('button', { name: '照音樂長度重算八拍數' }));
+		expect(dialog.getAllByRole('button', { name: /照音樂長度/ }).map((b) => b.textContent!.trim())).toEqual(['照音樂長度算']);
+		await fireEvent.click(dialog.getByRole('button', { name: '照音樂長度算' }));
 		// 30 秒 × 120 ÷ 60 = 60 拍 = 7 個滿的八拍 + 4 拍
 		expect(field(dialog, '八拍數').value).toBe('8');
 		expect(field(dialog, '最後一個八拍有幾拍').value).toBe('4');
 	});
 
-	it('拿掉音樂後改 BPM：不出現「照音樂長度重算八拍數」（沒有音樂按了也只會說先載入音樂檔）（N47）', async () => {
+	it('第一次載入音樂、BPM 還是預設的 150：看得到的警告框提醒，「去敲擊測速」把焦點帶到敲擊測速；改了 BPM 就收掉（U06）', async () => {
+		await open(oneMusic(), 30);
+		const dialog = await settings('音樂 1');
+		const file = new File([new Uint8Array([1])], '主歌.mp3', { type: 'audio/mpeg' });
+		await fireEvent.change(dialog.getByLabelText('載入音樂檔'), { target: { files: [file] } });
+		await vi.waitFor(() => expect(field(dialog, '八拍數').value).toBe('10'));
+		const note = dialog.getByText(/BPM 還是預設的/);
+		expect(note.textContent).toContain('BPM 還是預設的 150');
+		expect(note.textContent).toContain('敲擊測速');
+		await fireEvent.click(dialog.getByRole('button', { name: '去敲擊測速' }));
+		expect(document.activeElement).toBe(dialog.getByRole('button', { name: '敲擊測速' }));
+
+		await fireEvent.change(field(dialog, 'BPM'), { target: { value: '128' } });
+		expect(dialog.queryByText(/BPM 還是預設的/)).toBeNull();
+	});
+
+	it('已經有音樂的段換一首歌：BPM、長度不動，警告框寫新歌多長、這段用了多長，問要不要重算；按了照音樂長度算就收掉（U06）', async () => {
+		const { session } = await open(flowOf(loadSegmentAudio(oneMusic(), 's1', '舊歌.mp3')), 30, true);
+		const dialog = await settings('音樂 1');
+		await fireEvent.change(field(dialog, 'BPM'), { target: { value: '120' } });
+		const file = new File([new Uint8Array([1])], '新歌.m4a', { type: 'audio/mp4' });
+		await fireEvent.change(dialog.getByLabelText('載入音樂檔'), { target: { files: [file] } });
+		await vi.waitFor(() => expect(dialog.getByText(/新歌\.m4a/)).toBeTruthy());
+		expect(session.flow!.segments[0]).toMatchObject({ bpm: 120, halfBeats: 128 });
+		// 8 個八拍 × 120 BPM = 32 秒
+		expect(dialog.getByText(/換了音樂/).textContent).toBe(
+			'換了音樂：新的音樂從第一拍到結尾 30.0 秒，這一段用了 32.0 秒。要重算 BPM 和長度嗎？先確認 BPM（不知道就用「敲擊測速」），再按「照音樂長度算」'
+		);
+		expect(dialog.getByRole('button', { name: '照音樂長度算' }).classList.contains('attention')).toBe(true);
+		await fireEvent.click(dialog.getByRole('button', { name: '照音樂長度算' }));
+		expect(dialog.queryByText(/換了音樂/)).toBeNull();
+	});
+
+	it('段設定開著時從時間軸點另一段：提醒照新的那段判斷，那段本來就有音樂就不說「BPM 還是預設的」「換了音樂」', async () => {
+		let flow = flowOf(addSegment(oneMusic(), 'music'));
+		flow = flowOf(loadSegmentAudio(flow, 's2', '歌.mp3'));
+		await open(flow, 30, true);
+		await settings('音樂 1');
+		await fireEvent.click(screen.getByRole('button', { name: /^音樂 2/, hidden: true }));
+		const second = within(screen.getByRole('dialog', { name: '音樂 2 設定' }));
+		expect(second.queryByText(/BPM 還是預設的|換了音樂/)).toBeNull();
+	});
+
+	it('拿掉音樂後改 BPM：灰字不寫八拍數照哪個 BPM 算的、照音樂長度算不變顯眼（N47）', async () => {
 		await open(flowOf(loadSegmentAudio(oneMusic(), 's1', '歌.mp3')), 30, true);
 		const dialog = await settings('音樂 1');
 		await fireEvent.click(dialog.getByRole('button', { name: '拿掉音樂' }));
 		await fireEvent.change(field(dialog, 'BPM'), { target: { value: '120' } });
-		expect(dialog.queryByRole('button', { name: '照音樂長度重算八拍數' })).toBeNull();
-	});
-
-	it('段設定開著時從時間軸點另一段：「照音樂長度重算八拍數」照新的那段的 BPM 判斷，沒改 BPM 就不出現', async () => {
-		let flow = flowOf(loadSegmentAudio(oneMusic(), 's1', '歌.mp3'));
-		flow = flowOf(addSegment(flow, 'music'));
-		flow = flowOf(updateSegment(flow, 's2', { audioId: 'a1', bpm: 120 }));
-		await open(flow, 90, true);
-		const first = await settings('音樂 1');
-		expect(first.queryByRole('button', { name: '照音樂長度重算八拍數' })).toBeNull();
-
-		await fireEvent.click(screen.getByRole('button', { name: /^音樂 2/, hidden: true }));
-		const second = within(screen.getByRole('dialog', { name: '音樂 2 設定' }));
-		expect(field(second, 'BPM').value).toBe('120');
-		expect(second.queryByRole('button', { name: '照音樂長度重算八拍數' })).toBeNull();
+		expect(dialog.queryByText(/八拍數照|BPM 改了|照音樂長度算的|不是照這首音樂/)).toBeNull();
+		expect(dialog.getByRole('button', { name: '照音樂長度算' }).classList.contains('attention')).toBe(false);
 	});
 
 	it('重算讓段變短：動作裁短到段尾，有紀錄會不見就先問，按確定才改', async () => {
@@ -364,7 +432,7 @@ describe('段設定的拿掉音樂、重算八拍數、測速範圍（#230）', 
 		const dialog = await settings('音樂 1');
 		await fireEvent.change(field(dialog, 'BPM'), { target: { value: '120' } });
 		const before = session.flow;
-		await fireEvent.click(dialog.getByRole('button', { name: '照音樂長度重算八拍數' }));
+		await fireEvent.click(dialog.getByRole('button', { name: '照音樂長度算' }));
 		// 3 秒 × 120 ÷ 60 = 6 拍：Lib 裁短到 1-6，下法刪掉、紀錄不見
 		const confirm = within(screen.getByRole('alertdialog'));
 		expect(confirm.getByText(/縮短成/).textContent).toContain('會一起清掉 1 次紀錄（清掉的紀錄按「復原」會回來）');

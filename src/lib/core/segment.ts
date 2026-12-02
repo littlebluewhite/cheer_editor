@@ -24,6 +24,11 @@ export interface MusicSegment {
 	/** 第一拍在音樂檔的第幾秒。第一拍之前的音樂不算在流程裡。 */
 	firstBeatSec: number;
 	halfBeats: number;
+	/**
+	 * 最後一次「照音樂長度算」八拍數時的 BPM（段設定的灰字照這個寫，BPM 改過就叫人重算）。
+	 * 換了音樂、長度改成別的（自己打、切段的前半段）就拿掉：八拍數不再是照這個音樂算的。沒有就是沒照音樂長度算過。
+	 */
+	fitBpm?: number;
 }
 
 export interface ChantSegment {
@@ -144,7 +149,7 @@ export function fitSegmentToAudio(
 	if (late) return blocked(late);
 	const length = musicLengthFromAudio({ ...segment, durationSec });
 	if (!length) return blocked({ code: 'segment_under_one_beat' });
-	return updateSegment(flow, segmentId, length, options);
+	return changeSegment(flow, segmentId, length, options, null, segment.bpm);
 }
 
 /** 波形上的一條拍子線。秒數是音樂檔裡的秒數。 */
@@ -205,6 +210,18 @@ export function updateSegment(
 	options: ConfirmOption = {},
 	lengths?: AudioLengths | null
 ): CommandResult {
+	return changeSegment(flow, segmentId, patch, options, lengths);
+}
+
+/** 改段；fitBpm：「照音樂長度算」送的，記下算的時候的 BPM。 */
+function changeSegment(
+	flow: Flow,
+	segmentId: string,
+	patch: SegmentPatch,
+	options: ConfirmOption,
+	lengths?: AudioLengths | null,
+	fitBpm?: number
+): CommandResult {
 	const index = flow.segments.findIndex((s) => s.id === segmentId);
 	if (index === -1) return blocked({ code: 'segment_no_segment' });
 	const old = flow.segments[index];
@@ -232,7 +249,10 @@ export function updateSegment(
 		if (audioId !== null && !flow.audio.some((a) => a.id === audioId)) {
 			return blocked({ code: 'segment_no_audio' });
 		}
-		next = { ...old, audioId, bpm, firstBeatSec, halfBeats };
+		// 同一個音樂、長度沒變：還是照那時候的 BPM 算的長度。拿掉時整個 key 拿掉（流程會經過 JSON，不寫 undefined）
+		const { fitBpm: oldFit, ...rest } = old;
+		const fit = fitBpm ?? (audioId === old.audioId && halfBeats === old.halfBeats ? oldFit : undefined);
+		next = { ...rest, audioId, bpm, firstBeatSec, halfBeats, ...(fit !== undefined && { fitBpm: fit }) };
 	} else {
 		const tenths = patch.seconds === undefined ? old.tenths : Math.round(patch.seconds * 10);
 		const tooLong = lengthProblem({ tenths });

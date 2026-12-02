@@ -44,6 +44,15 @@ describe('規則警告', () => {
 		expect(screen.getByRole('dialog', { name: '流程設定' })).toBeTruthy();
 	});
 
+	it('規則警告說這是比賽規則的提醒、可以在流程設定關掉；點了打開流程設定（U52）', async () => {
+		render(Page, editorPage(teamFlow()).props);
+		const warning = within(warningList()).getByRole('button');
+		expect(warning.textContent).toContain('還沒有口號段');
+		expect(warning.textContent).toContain('比賽規則提醒，點這裡到流程設定改或關掉');
+		await fireEvent.click(warning);
+		expect(screen.getByRole('dialog', { name: '流程設定' })).toBeTruthy();
+	});
+
 	it('超過時間：寫成「共…，上限…（多…）」，不會讀成多了上限那麼多（U69）', async () => {
 		// teamFlow 的音樂段 4 個八拍、150 BPM：12.8 秒；上限 1 秒、整支上限 2 秒
 		render(Page, editorPage(flowOf(updateTimeRules(teamFlow(), { minChantSec: 1, maxMusicSec: 1, maxTotalSec: 2 }))).props);
