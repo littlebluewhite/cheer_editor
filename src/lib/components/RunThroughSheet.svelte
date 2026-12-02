@@ -485,6 +485,8 @@
 		}
 		.actions {
 			position: static;
+			margin: 0;
+			padding: 0;
 			border: 0;
 		}
 		header p.print-only {
