@@ -5077,7 +5077,8 @@ for (const [w, h, touch] of [[1440, 900, false], [390, 844, true]]) {
 		try {
 			await openFourSquads('記錄', 10);
 			await js(`[...document.querySelectorAll('button')].find((b) => b.textContent.includes('記一次全上')).click()`);
-			await sleep(300);
+			// 開檔的「已開啟…」提示幾秒後自己收掉（浮在練習畫面下方，跟黏在底下的按鈕列疊在一起），等它收掉再量
+			await waitFor(() => js(`return !document.querySelector('.toast')`), 50);
 			const buttons = await js(`${REACHABLE}
 				const practice = document.querySelector('.practice');
 				const out = { 要捲: practice.scrollHeight > practice.clientHeight + 100 };
