@@ -4539,10 +4539,20 @@ async function openMembers(more = '') {
 	await sleep(200);
 }
 
-await check('隊員名單：標記是開頭字時，兩個字的標記拉成膠囊、不疊成兩行、不超出；每一列的名字欄還是對齊（B28）', async () => {
-	await openMembers(`flow = core.addMembers(flow, ['王小明', '王小美', '隊員01'].map((name) => ({ name, gender: 'F', globalRole: 'base' }))).flow;
-		flow = core.setMarkers(flow, 'initial').flow;`);
-	const r = await js(`const nos = [...document.querySelectorAll('.members li .no')];
+/**
+ * 在頁面裡跑：名單上擠到的標記、名字欄的左邊（對齊就只有一個值）、排錯的列。
+ * 排錯：電腦上名字、選單、按鈕在同一行；觸控（pointer: coarse）時名字自己一行，選單和按鈕在下一行。
+ */
+const ROSTER_JS = `const nos = [...document.querySelectorAll('.members li .no')];
+		const coarse = matchMedia('(pointer: coarse)').matches;
+		const rowOf = (li) => {
+			const name = li.querySelector('.name-cell').getBoundingClientRect();
+			const select = li.querySelector('select').getBoundingClientRect();
+			const remove = li.querySelector('.remove').getBoundingClientRect();
+			const below = select.top >= name.bottom - 0.5 && Math.abs(remove.top - select.top) < 12;
+			const same = Math.abs(select.top - name.top) < 12 && Math.abs(remove.top - name.top) < 12;
+			return coarse ? below : same;
+		};
 		// 圓圈高度是固定的：字擠成上下兩行時圓圈不會變高，要量字排成幾行、有沒有超出圓圈
 		const squeezed = (n) => {
 			const range = document.createRange();
@@ -4554,9 +4564,20 @@ await check('隊員名單：標記是開頭字時，兩個字的標記拉成膠�
 		};
 		return {
 			擠到的標記: nos.filter(squeezed).map((n) => n.textContent + ' ' + Math.round(n.getBoundingClientRect().width) + 'px'),
-			名字欄的左邊: [...new Set([...document.querySelectorAll('.members li .name-cell input')].map((i) => Math.round(i.getBoundingClientRect().left)))]
-		};`);
-	return { ok: r.擠到的標記.length === 0 && r.名字欄的左邊.length === 1, value: r };
+			名字欄的左邊: [...new Set([...document.querySelectorAll('.members li .name-cell input')].map((i) => Math.round(i.getBoundingClientRect().left)))],
+			排錯的列: [...document.querySelectorAll('.members li')].filter((li) => !rowOf(li)).map((li) => li.querySelector('.name-cell input').value)
+		};`;
+
+await check('隊員名單：標記是開頭字時，兩個字的標記拉成膠囊、不疊成兩行、不超出；每一列的名字欄還是對齊；觸控時名字一行、選單和按鈕排第二行（B28）', async () => {
+	await openMembers(`flow = core.addMembers(flow, ['王小明', '王小美', '隊員01'].map((name) => ({ name, gender: 'F', globalRole: 'base' }))).flow;
+		flow = core.setMarkers(flow, 'initial').flow;`);
+	const value = { 1440: await js(ROSTER_JS) };
+	await setTouchViewport(1024, 768);
+	value['1024 觸控'] = await js(ROSTER_JS);
+	await clearTouch();
+	await setViewport(1440, 900);
+	const good = (r) => r.擠到的標記.length === 0 && r.名字欄的左邊.length === 1 && r.排錯的列.length === 0;
+	return { ok: good(value[1440]) && good(value['1024 觸控']), value };
 });
 
 await check('隊員名單：點號碼圓圈改號碼，框至少 36 px 寬（兩位數不擠），名字欄不會被推走（U44）', async () => {

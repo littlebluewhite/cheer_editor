@@ -111,6 +111,7 @@ describe('打號碼排順序', () => {
 			expect(alert.textContent).toBe('號碼要是 1–5 的整數');
 			expect(alert.closest('li')).toBe(no.closest('li'));
 			expect(no.getAttribute('aria-errormessage')).toBe(alert.id);
+			expect(no.value).toBe(text);
 		}
 		await fireEvent.input(no, { target: { value: '２' } });
 		expect(screen.queryByRole('alert')).toBeNull();
