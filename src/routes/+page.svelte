@@ -354,9 +354,12 @@
 		return { text: m.home_last_edited({ time: draftTime(f.savedAt, sameMinute) }), twin: twins.length > 0 };
 	}
 
-	/** 切到編排或練習。練習時不放音樂，先停下來。 */
+	/** 切到編排或練習。練習時不放音樂，先停下來；編排裡還沒回答的確認當作取消（練習畫面看不到它，U110）。 */
 	function setView(next: 'edit' | 'practice') {
-		if (next === 'practice') playback.pause();
+		if (next === 'practice') {
+			playback.pause();
+			session.cancelQuestion();
+		}
 		tappedId = null;
 		// 全上表改過格子：先問（session.practiceLeave），丟掉才切
 		if (next === 'edit' && view === 'practice') session.leavePracticePage(() => (view = next));
