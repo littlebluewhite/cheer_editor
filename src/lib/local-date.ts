@@ -5,3 +5,9 @@ export function localDate(date: Date = new Date()): string {
 	const pad = (n: number) => String(n).padStart(2, '0');
 	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
+
+/** YYYY-MM-DD 寫成「11/4」。 */
+export function monthDay(day: string): string {
+	const [, m, d] = day.split('-').map(Number);
+	return `${m}/${d}`;
+}
