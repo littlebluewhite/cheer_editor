@@ -7,6 +7,8 @@ import { afterEach, beforeEach, vi } from 'vitest';
 // 測試一律用中文畫面（jsdom 的瀏覽器語言是英文）：存的語言、瀏覽器語言都設成中文，
 // 有的測試清掉 localStorage 也還是中文。要測英文的測試自己改 localStorage。
 beforeEach(() => {
+	// 每個測試是新的分頁：這個分頁剛剛在編哪支（sessionStorage，#407）不帶到下一個測試
+	sessionStorage.clear();
 	localStorage.setItem('PARAGLIDE_LOCALE', 'zh-TW');
 	vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['zh-TW']);
 });

@@ -12,6 +12,9 @@ import { hasUnsavedChanges } from '#lib/unsaved.js';
 import { localStorageKey } from '#lib/paraglide/runtime.js';
 import Page from './+page.svelte';
 
+// jsdom 沒有 scrollIntoView（換流程前先問的框打開時，欄位會捲進畫面）。
+Element.prototype.scrollIntoView = () => {};
+
 function setup(saver: FileSaver = fakeSaver().saver) {
 	render(Page, editorPage(null, { createSaver: () => saver }).props);
 }
@@ -167,7 +170,7 @@ describe('開檔', () => {
 		expect(after.map((p) => p.scrollTop)).toEqual([0, 0]);
 	});
 
-	it('開另一個流程檔：上一支沒送出的新動作名稱、加隊員名單不帶過去', async () => {
+	it('開另一個流程檔：上一支沒送出的加隊員名單先問（#407），不要了就換；新動作名稱、名單都不帶過去', async () => {
 		setup();
 		await openFile(writeFlowFile(sampleFlow(), { a1: new Uint8Array([1]) }));
 		await fireEvent.click(screen.getByRole('button', { name: '＋ 新動作' }));
@@ -176,6 +179,9 @@ describe('開檔', () => {
 		await fireEvent.input(screen.getByLabelText(/^名字/), { target: { value: '阿強\n阿美' } });
 		const other = flowOf(createFlow({ name: '另一支', field: { strips: 9, layout: 'vertical' } }));
 		await openFile(writeFlowFile(other, {}));
+		expect(screen.getByRole('alertdialog').textContent).toContain('還沒送出');
+		await fireEvent.click(screen.getByRole('button', { name: '不要了，繼續' }));
+		await flush();
 		expect(screen.getByText('另一支')).toBeTruthy();
 		expect((screen.getByLabelText(/^名字/) as HTMLInputElement).value).toBe('');
 		await fireEvent.click(screen.getByRole('tab', { name: /^動作/ }));
