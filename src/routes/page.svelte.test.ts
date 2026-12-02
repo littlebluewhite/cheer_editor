@@ -1897,7 +1897,7 @@ describe('復原和重做', () => {
 		await seek(7); // 小A 正走向站位 2（最後一個八拍才走）
 		const before = dotAt();
 		await fireEvent.click(screen.getByRole('button', { name: '全隊' }));
-		await fireEvent.click(screen.getByRole('button', { name: '跟第 1 張一樣' }));
+		await fireEvent.click(screen.getByRole('button', { name: '套用：跟第 1 張一樣' }));
 		expect(thumbs()).toHaveLength(3);
 		expect(dotAt()).not.toBe(before);
 

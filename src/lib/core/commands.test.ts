@@ -34,6 +34,7 @@ import {
 	loadSegmentAudio,
 	markPhaseBeats,
 	moveGroup,
+	placeGroup,
 	moveAction,
 	moveFormation,
 	moveMember,
@@ -363,6 +364,10 @@ const cases: Case[] = [
 	),
 	at('moveMembers', base, { name: 'moveMembers', args: [4, { m1: [1, 1] }] }, (f) => moveMembers(f, 4, { m1: [1, 1] })),
 	at('moveGroup', base, { name: 'moveGroup', args: [4, { m1: [1, 1] }] }, (f) => moveGroup(f, 4, { m1: [1, 1] })),
+	at('placeGroup', base, { name: 'placeGroup', args: [4, { m1: [1, 1] }] }, (f) => placeGroup(f, 4, { m1: [1, 1] })),
+	at('placeGroup 帶著確定', base, { name: 'placeGroup', args: [4, { m1: [1, 1] }], options: { confirmed: true } }, (f) =>
+		placeGroup(f, 4, { m1: [1, 1] }, { confirmed: true })
+	),
 	at('renameFormation', base, { name: 'renameFormation', args: ['f2', '開場'] }, (f) =>
 		renameFormation(f, 'f2', '開場')
 	),
@@ -486,8 +491,8 @@ describe('用名字＋參數叫指令', () => {
 		expect(runCommand(flow, sent, STEP)).toEqual(inStep(STEP, () => c.direct(flow)));
 	});
 
-	it('57 個指令都登記，每個都有情境', () => {
-		expect(COMMAND_NAMES).toHaveLength(57);
+	it('58 個指令都登記，每個都有情境', () => {
+		expect(COMMAND_NAMES).toHaveLength(58);
 		expect(new Set(cases.map((c) => c.command.name))).toEqual(new Set(COMMAND_NAMES));
 	});
 
