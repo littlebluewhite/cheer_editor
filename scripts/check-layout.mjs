@@ -4435,6 +4435,36 @@ for (const [w, h] of [[1440, 900], [1024, 768]]) {
 	});
 }
 
+await check('段設定開著：「已改 BPM・復原」和 ⌘⇧Z 的「已重做」、八拍表開著時 ⌘Z 的「已復原」提示浮在對話框上層，點得到（#420 U02）', async () => {
+	await openMusicSegment(1440, 900, false);
+	await typeSegField('BPM', '120');
+	await waitFor(() => js(`return !!document.querySelector('.toast .undo')`));
+	await sleep(300);
+	const undo = await hitAndClick('.toast .undo');
+	await sleep(200);
+	const bpm = await js(`return [...document.querySelectorAll('.seg-dialog label')].find((l) => l.textContent.trim().startsWith('BPM')).querySelector('input').value`);
+	for (const type of ['keyDown', 'keyUp'])
+		await send('Input.dispatchKeyEvent', { type, key: 'z', code: 'KeyZ', windowsVirtualKeyCode: 90, modifiers: 4 | 8 });
+	await sleep(300);
+	const redo = await js(`const t = document.querySelector('.toast'); if (!t) return null;
+		const r = t.getBoundingClientRect(), el = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+		return { 字: t.textContent.trim(), 在最上面: !!el && t.contains(el) };`);
+	// 關掉段設定、打開八拍表再按 ⌘Z：提示也在八拍表上面
+	await press('Escape');
+	await waitFor(() => js(`return !document.querySelector('.seg-dialog')`));
+	await js(`document.querySelector('.topbar button[title="八拍表"]').click()`);
+	await waitFor(() => js(`return !!document.querySelector('.print-sheet')`));
+	for (const type of ['keyDown', 'keyUp'])
+		await send('Input.dispatchKeyEvent', { type, key: 'z', code: 'KeyZ', windowsVirtualKeyCode: 90, modifiers: 4 });
+	await sleep(300);
+	const sheet = await js(`const t = document.querySelector('.toast'); if (!t) return null;
+		const r = t.getBoundingClientRect(), el = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+		return { 字: t.textContent.trim(), 在最上面: !!el && t.contains(el) };`);
+	await js(`[...document.querySelectorAll('.print-sheet button')].find((b) => b.textContent.trim() === '關閉')?.click()`);
+	const ok = undo.self && bpm === '150' && !!redo?.在最上面 && redo.字.includes('已重做') && !!sheet?.在最上面 && sheet.字.includes('已復原');
+	return { ok, value: { 復原: undo, 按了復原的BPM: bpm, 重做: redo, 八拍表: sheet } };
+});
+
 await check('1440×900 新流程加第一個音樂段、關掉段設定，真的點「還沒有口號段」：打開流程設定（#418 U52）', async () => {
 	await openMusicSegment(1440, 900);
 	await press('Escape');
@@ -4619,6 +4649,10 @@ const LOW_CONTRAST_JS = `${CONTRAST_JS}
 		const s = getComputedStyle(t);
 		const fill = rgba(s.fill); fill[3] *= parseFloat(s.fillOpacity);
 		const r = t.getBoundingClientRect();
+		// 字的中間在自己的 svg 外面：被 svg 裁掉看不到（八拍表小站位圖的「正面／裁判」會落在下一張圖上，#421）
+		const box = t.ownerSVGElement.getBoundingClientRect();
+		const [cx, cy] = [r.left + r.width / 2, r.top + r.height / 2];
+		if (cx < box.left || cx > box.right || cy < box.top || cy > box.bottom) continue;
 		const stroke = rgba(s.stroke);
 		const halo = stroke && s.paintOrder.startsWith('stroke') && parseFloat(s.strokeWidth) >= 0.15 * parseFloat(s.fontSize) ? [stroke[0], stroke[1], stroke[2], stroke[3] * parseFloat(s.strokeOpacity)] : null;
 		const under = document.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2)
@@ -5119,6 +5153,30 @@ await check('隊員名單：滿 40 人時加隊員的名字框和選單是灰底
 		return { 名字框: bg('.members .add textarea'), 選單: bg('.members .add select'), 表單: bg('.members .add') };`);
 	const gray = (c) => c !== 'rgb(255, 255, 255)' && c !== r.表單;
 	return { ok: gray(r.名字框) && gray(r.選單), value: r };
+});
+
+await check('八拍表的小站位圖：有人站在最後一排、最左一條，條號也不跟圓點疊在一起（直放、橫放）（#421，B29）', async () => {
+	await setViewport(1440, 900);
+	const value = {};
+	for (const [layout, pos] of [
+		// 站得開（範圍大、圓點和條號跟著放大），最後一排（直放）、最左一條（橫放）有人站在第 5 條的正中間
+		['vertical', { m1: [-7, -5], m2: [0, -5], m3: [7, -5], m4: [0, 3] }],
+		['horizontal', { m1: [-5, -7], m2: [-5, 0], m3: [-5, 7], m4: [3, 0] }]
+	]) {
+		await openPracticeFlow(`if ('${layout}' === 'horizontal') flow = core.adjustField(flow, { strips: 9, layout: 'horizontal' }, { confirmed: true }).flow;
+			flow = core.setPositions(flow, flow.formations[0].id, ${JSON.stringify(pos)}).flow;`);
+		await openEightCount();
+		value[layout] = await js(`const fig = document.querySelector('.print-sheet figure');
+			if (!fig) return '沒有小站位圖';
+			const hit = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
+			const dots = [...fig.querySelectorAll('g.dot')].map((d) => [d.querySelector('text')?.textContent, d.getBoundingClientRect()]);
+			return [...fig.querySelectorAll('[data-strip-number]')].flatMap((t) => {
+				const r = t.getBoundingClientRect();
+				return dots.filter(([, d]) => hit(r, d)).map(([n]) => '條號 ' + t.textContent + ' 疊到 ' + n);
+			});`);
+		await js(`document.querySelector('.print-sheet button.close, .print-sheet [aria-label="關閉"]')?.click()`);
+	}
+	return { ok: Object.values(value).every((v) => Array.isArray(v) && v.length === 0), value };
 });
 
 if (pageErrors.length) {

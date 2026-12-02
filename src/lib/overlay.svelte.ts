@@ -44,6 +44,11 @@ export function covers(el: Element): boolean {
 	return layers.some((l) => l.kind === 'dialog' && !el.contains(l.el));
 }
 
+/** 有對話框開著（不管在不在編輯畫面裡面）：編輯器的提示改放到對話框上層（U02）。 */
+export function dialogOpen(): boolean {
+	return layers.some((l) => l.kind === 'dialog');
+}
+
 /** el 是最上面的對話框（上面可以有小窗）。 */
 export function topDialog(el: Element): boolean {
 	return layers.findLast((l) => l.kind === 'dialog')?.el === el;

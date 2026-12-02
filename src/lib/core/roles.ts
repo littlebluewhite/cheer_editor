@@ -204,7 +204,7 @@ export function pickableRoles(flow: Flow, category: ActionCategory, used: (strin
 }
 
 /** 這個大類裡，全局角色是 globalRole 的人先填哪個任務角色；null 是不填。 */
-function defaultRole(category: ActionCategory, globalRole: GlobalRole | undefined): string | null {
+export function defaultRole(category: ActionCategory, globalRole: GlobalRole | undefined): string | null {
 	if (category === 'tumbling') return '騰翻';
 	if (category !== 'stunt' && category !== 'pyramid' && category !== 'toss') return null;
 	if (!globalRole) return null;
