@@ -4558,6 +4558,28 @@ await check('844×390、667×375（觸控，手機橫拿）練習記錄頁：第
 	}
 });
 
+await check('390×844（觸控）練習記錄卡：第一下就點 ✗，「全部 ✓ 存」換成「其他補 ✓ 存」，存檔鈕和下面的記號不動（#424，U107）', async () => {
+	await setTouchViewport(390, 844);
+	try {
+		await openPracticeFlow();
+		await waitFor(async () => {
+			const go = await rectOf('.topbar .view button:last-child');
+			await tap(go.x, go.y);
+			return js(`return !!document.querySelector('.card .phase .mark')`);
+		}, 30);
+		const fail = await js(`const b = document.querySelector('.card .phase:nth-child(2) .mark.fail');
+			b.scrollIntoView({ block: 'center' });
+			const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 };`);
+		return await staysPut(
+			{ 存這一次: '.card .save', 存檔鈕: '.card .all-ok', 下法的勾: '.card .phase:nth-child(3) .mark.ok' },
+			() => tap(fail.x, fail.y),
+			`document.querySelector('.card .all-ok > span:last-child:not(.gone)')`
+		);
+	} finally {
+		await clearTouch();
+	}
+});
+
 if (pageErrors.length) {
 	console.log(`失敗  整個腳本跑完，頁面沒丟過例外`);
 	for (const e of pageErrors) console.log(`      在「${e.check}」時：${e.error.replaceAll('\n', '\n        ')}`);

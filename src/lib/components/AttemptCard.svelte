@@ -2,11 +2,13 @@
 	// 記錄頁的一張卡：一組（騰翻、跳躍的動作是一個人）記分段練。
 	// 每個環節三顆大按鈕 ✓ △ ✗；再按一次點著的那顆就取消。
 	// 正在記的這一次（這次練、點了還沒存的記號、留哪些、哪些按不了、什麼時候存）都在 session.drill，卡片只畫、把點的傳進去：
-	// 「整個」點好按「存這一次」才存，「全部 ✓ 存」補 ✓，跳過了前面的環節存之前就提醒；只有一個環節點了就存；
+	// 「整個」點好按「存這一次」才存，「全部 ✓ 存」補 ✓（點了 ✗ 寫「其他補 ✓ 存」），跳過了前面的環節存之前就提醒；只有一個環節點了就存；
+	// 存好提示寫記了誰、記了什麼（已記下 小B ✗），旁邊「刪掉」只刪這一次（也可以救回）；
 	// 「只練幾個環節」點到最後一個要練的環節、或點了 ✗ 就自動存（卡上寫一行怎麼用；點環節那一列的空白處也能勾），
 	// 還在等同時在做的環節時，卡上多一顆「存這一次」、提示寫為什麼在等。換動作、換頁再回來還在，卡上標「還沒存」。
 	// 下面一排是這天的每一次，全上記的用虛線框、只練幾個環節的用淡色框分出來，雲端流程還沒傳上去的後面黃色「沒傳」（#260）；「刪掉上一次」只刪這張卡記的分段練，刪了幾秒內可以救回（提示寫出刪了哪一次；提示走編輯器唯一的提示，不在卡上）。
-	// 點那一排裡的某一次（全上記的也一樣）可以改它的記號（改到一半的記號、按不了的環節問 session.drill 給的那一份），或只刪掉那一次（也可以救回）。
+	// 點那一排裡的某一次（全上記的也一樣）可以改它的記號（改到一半的記號、按不了的環節問 session.drill 給的那一份），或只刪掉那一次（也可以救回）；
+	// 改的時候上面記新一次的記號、存檔鈕、整個／只練幾個環節先停用，免得按到上面多記一次。
 	// 雲端流程別人記的那一次，記號後面小字寫名字（自己記的不寫，#257）。
 	// 雲端流程（#258）：「刪掉上一次」寫成「刪掉我的上一次」，只刪自己記的（編輯者也是）；記錄者點別人記的那一次只看得到是誰記的，不能改、刪。
 	import {
@@ -48,7 +50,7 @@
 	const ask = session.recordAsk();
 
 	/** 這張卡正在記的一次（這次練、點了還沒存的記號、什麼時候存都在 session.drill；換動作、切頁再回來還在）。 */
-	const drill = $derived(session.drill.card(action, who, date, ask));
+	const drill = $derived(session.drill.card(action, who, date, ask, savedNotice));
 	const phases = $derived(action.successRate?.phases ?? []);
 	const whole = $derived(drill.whole);
 	const picked = $derived(drill.picked);
@@ -63,9 +65,12 @@
 	/** 這組在這一天的每一次（分段練和全上），照記的先後。 */
 	const today = $derived((action.successRate?.records ?? []).filter((r) => r.who === who && r.date === date));
 
-	/** 只練幾個環節時點那一列的空白處（不是勾選框、名字、能按的記號）：跟點勾選框一樣。 */
+	/** 有 ✗：「全部 ✓ 存」寫成「其他補 ✓ 存」（✗ 照存，不是全部 ✓）。 */
+	const failed = $derived(Object.values(shown).includes('✗'));
+
+	/** 只練幾個環節時點那一列的空白處（不是勾選框、名字、能按的記號）：跟點勾選框一樣。改某一次的時候不算。 */
 	function pickRow(e: MouseEvent, id: string) {
-		if (whole || (e.target as Element).closest('label, button:enabled')) return;
+		if (whole || editing || (e.target as Element).closest('label, button:enabled')) return;
 		drill.pick(id, !picked.includes(id));
 	}
 
@@ -73,6 +78,8 @@
 	let edit = $state<AttemptEdit | null>(null);
 	/** 改的那一次（紀錄被別的地方拿掉了就收起來）。 */
 	const edited = $derived(edit && today.find((r) => r.id === edit!.id));
+	/** 正在改某一次：上面記新一次的那一塊停用。 */
+	const editing = $derived(!!edited);
 
 	function openEdit(attempt: Attempt) {
 		edit = edit?.id === attempt.id ? null : session.drill.edit(() => action, attempt.id, ask);
@@ -84,8 +91,8 @@
 	/** 環節的名字，照畫面的語言（教練取的名字照原樣）。 */
 	const phaseText = (p: Phase) => whyText(phaseWhy(p));
 
-	function removeEdited(attempt: Attempt) {
-		edit = null;
+	/** 刪掉這天的某一次，提示寫刪了哪一次、旁邊「救回」。 */
+	function remove(attempt: Attempt) {
 		removeWithRestore(
 			ask,
 			session,
@@ -93,6 +100,24 @@
 			{ name: 'deleteAttempt', args: [action.id, attempt.id] },
 			({ attempt, index }) => ({ name: 'restoreAttempt', args: [action.id, attempt, index] })
 		);
+	}
+
+	function removeEdited(attempt: Attempt) {
+		edit = null;
+		remove(attempt);
+	}
+
+	/** 存好了：提示寫記了誰、記了什麼（例：已記下 小B ✗），旁邊「刪掉」只刪這一次（U108）。 */
+	function savedNotice(id: string) {
+		const saved = session.flow!.actions.find((a) => a.id === action.id)?.successRate?.records.find((r) => r.id === id);
+		if (!saved) return;
+		session.toast(t.practice_saved_rep({ name, marks: attemptText(action, saved) }), {
+			label: t.practice_delete_saved(),
+			run: () => {
+				const attempt = today.find((r) => r.id === id);
+				if (attempt) remove(attempt);
+			}
+		});
 	}
 
 	/** 自己記的（本機流程全是自己的；雲端流程別人記的、沒有記的人的在 session.practice.recordedBy 裡）。 */
@@ -103,14 +128,7 @@
 	const othersOnly = $derived(edited && session.practice.ownRecordsOnly && !mine(edited) ? edited : null);
 
 	function removeLast() {
-		const last = lastMine!;
-		removeWithRestore(
-			ask,
-			session,
-			removedText(last),
-			{ name: 'deleteAttempt', args: [action.id, last.id] },
-			({ attempt, index }) => ({ name: 'restoreAttempt', args: [action.id, attempt, index] })
-		);
+		remove(lastMine!);
 	}
 </script>
 
@@ -125,10 +143,22 @@
 			<div class="scope" role="radiogroup" aria-label={t.practice_scope_label({ name })}>
 				<span>{t.practice_scope()}</span>
 				<label
-					><input type="radio" name="scope-{action.id}-{who}" checked={whole} onchange={() => drill.setWhole(true)} />{t.practice_scope_whole()}</label
+					><input
+						type="radio"
+						name="scope-{action.id}-{who}"
+						checked={whole}
+						disabled={editing}
+						onchange={() => drill.setWhole(true)}
+					/>{t.practice_scope_whole()}</label
 				>
 				<label
-					><input type="radio" name="scope-{action.id}-{who}" checked={!whole} onchange={() => drill.setWhole(false)} />{t.practice_some_phases()}</label
+					><input
+						type="radio"
+						name="scope-{action.id}-{who}"
+						checked={!whole}
+						disabled={editing}
+						onchange={() => drill.setWhole(false)}
+					/>{t.practice_some_phases()}</label
 				>
 			</div>
 		{/if}
@@ -145,7 +175,12 @@
 					<span class="phase-name"><span class="chip" style:--c={phaseColor(p)}></span>{phaseText(p)}</span>
 				{:else}
 					<label class="phase-name">
-						<input type="checkbox" checked={picked.includes(p.id)} onchange={(e) => drill.pick(p.id, e.currentTarget.checked)} />
+						<input
+							type="checkbox"
+							checked={picked.includes(p.id)}
+							disabled={editing}
+							onchange={(e) => drill.pick(p.id, e.currentTarget.checked)}
+						/>
 						<span class="chip" style:--c={phaseColor(p)}></span>{phaseText(p)}
 					</label>
 				{/if}
@@ -156,7 +191,7 @@
 							class="mark {m.key === '✓' ? 'ok' : m.key === '△' ? 'minor' : 'fail'}"
 							aria-label="{name} {phaseText(p)} {whyText(m.label)}"
 							aria-pressed={shown[p.id] === m.key}
-							disabled={!on}
+							disabled={!on || editing}
 							onclick={() => drill.tap(p.id, m.key)}>{m.key}</button
 						>
 					{/each}
@@ -168,12 +203,17 @@
 	<!-- 存檔鈕在右（靠近 ✓）。提示（已記下、已刪掉…救回）浮在練習畫面下方，不在卡上推動版面 -->
 	{#if whole && phases.length > 1}
 		<div class="save-row">
-			<button type="button" class="save" disabled={!drill.unsaved} onclick={() => drill.save()}>{t.practice_save_rep()}</button>
-			<button type="button" class="primary all-ok" onclick={() => drill.saveAllOk()}>{t.practice_save_all_ok()}</button>
+			<button type="button" class="save" disabled={!drill.unsaved || editing} onclick={() => drill.save()}>{t.practice_save_rep()}</button>
+			<!-- 兩種字疊在同一格、只露出一種：換字時按鈕寬度不變，旁邊的「存這一次」不左右跳 -->
+			<button type="button" class="primary all-ok" disabled={editing} onclick={() => drill.saveAllOk()}
+				><span aria-hidden={failed} class:gone={failed}>{t.practice_save_all_ok()}</span><span aria-hidden={!failed} class:gone={!failed}
+					>{t.practice_save_rest_ok()}</span
+				></button
+			>
 		</div>
 	{:else if waiting}
 		<div class="save-row">
-			<button type="button" class="save" onclick={() => drill.save()}>{t.practice_save_rep()}</button>
+			<button type="button" class="save" disabled={editing} onclick={() => drill.save()}>{t.practice_save_rep()}</button>
 		</div>
 	{/if}
 	{#if drill.skipping}<p class="hint-warn">{t.practice_skipping()}</p>{/if}
@@ -500,6 +540,15 @@
 		justify-content: flex-end;
 		gap: 8px;
 		min-height: 36px;
+	}
+	.all-ok {
+		display: inline-grid;
+	}
+	.all-ok > span {
+		grid-area: 1 / 1;
+	}
+	.all-ok > .gone {
+		visibility: hidden;
 	}
 	.undo-last {
 		flex: none;
