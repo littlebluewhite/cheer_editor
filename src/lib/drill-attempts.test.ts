@@ -1,9 +1,8 @@
-// 分段練正在記的一次：從編輯 session 點記號，看流程裡多了哪一次、提示寫什麼。
+// 分段練正在記的一次：從編輯 session 點記號，看流程裡多了哪一次、存好有沒有告訴卡片是哪一次（提示由卡片寫）。
 import { describe, expect, it } from 'vitest';
 import { addAction, addPhase, attemptWhos, type Flow, type Mark } from '#lib/core';
 import { flowOf, libSample, pyramidSample, ratedSample } from '#lib/test-flows.js';
 import { EditorSession } from './editor-session.svelte.js';
-import { m } from '#lib/paraglide/messages.js';
 
 const DATE = '2026-11-01';
 
@@ -12,9 +11,13 @@ function setup(flow: Flow = libSample(), index = 0) {
 	const s = new EditorSession(flow);
 	const who = attemptWhos(flow, flow.actions[index])[0].who;
 	const ask = s.recordAsk();
-	const card = (date = DATE) => s.drill.card(s.flow!.actions[index], who, date, ask);
+	/** 存好告訴卡片的那幾次的 id。 */
+	const saved: string[] = [];
+	const card = (date = DATE) => s.drill.card(s.flow!.actions[index], who, date, ask, (id) => saved.push(id));
 	const records = () => s.flow!.actions[index].successRate!.records.map((r) => [r.whole, r.marks, r.blanks]);
-	return { s, card, records };
+	/** 最後記的那一次的 id。 */
+	const lastId = () => s.flow!.actions[index].successRate!.records.at(-1)!.id;
+	return { s, card, records, saved, lastId };
 }
 
 /** 金字塔的卡，選「只練幾個環節」、勾這幾個環節（p4 第一個上法 0–8、p5 第一個中段 8–24、p6 第二個上法 8–16、p7 第二個中段 16–24、p8 下法 24–32）。 */
@@ -46,17 +49,17 @@ const tap = (card: () => { tap(id: string, mark: Mark): void }, ...taps: [string
 };
 
 describe('分段練正在記的一次', () => {
-	it('只有一個環節：點了就存成整個做，提示「已記下」', () => {
-		const { s, card, records } = setup(ratedSample(), 1);
+	it('只有一個環節：點了就存成整個做，告訴卡片存了哪一次', () => {
+		const { card, records, saved, lastId } = setup(ratedSample(), 1);
 		const [only] = card().planned;
 		card().tap(only.id, '✓');
 		expect(records()).toEqual([[true, { [only.id]: '✓' }, undefined]]);
-		expect(s.notice).toBe(m.practice_saved());
+		expect(saved).toEqual([lastId()]);
 		expect(card().unsaved).toBe(false);
 	});
 
-	it('整個做：點了先不存、卡上標還沒存；按存才存，提示「已記下」', () => {
-		const { s, card, records } = setup();
+	it('整個做：點了先不存、卡上標還沒存；按存才存，告訴卡片存了哪一次', () => {
+		const { s, card, records, saved, lastId } = setup();
 		tap(card, ['p1', '✓'], ['p2', '✓'], ['p3', '△']);
 		expect(records()).toEqual([]);
 		expect(card().unsaved).toBe(true);
@@ -64,7 +67,7 @@ describe('分段練正在記的一次', () => {
 		expect(s.notice).toBe('');
 		card().save();
 		expect(records()).toEqual([[true, { p1: '✓', p2: '✓', p3: '△' }, undefined]]);
-		expect(s.notice).toBe(m.practice_saved());
+		expect(saved).toEqual([lastId()]);
 		expect(card().unsaved).toBe(false);
 	});
 
@@ -106,11 +109,11 @@ describe('分段練正在記的一次', () => {
 	});
 
 	it('全部 ✓ 存：點了的照點的，還能打、沒打的補 ✓，按不了的空著', () => {
-		const { s, card, records } = setup(pyramidSample(), 1);
+		const { card, records, saved, lastId } = setup(pyramidSample(), 1);
 		card().tap('p6', '✗');
 		card().saveAllOk();
 		expect(records()).toEqual([[true, { p4: '✓', p5: '✓', p6: '✗' }, ['p7', 'p8']]]);
-		expect(s.notice).toBe(m.practice_saved());
+		expect(saved).toEqual([lastId()]);
 	});
 
 	it('整個做跳過了前面的環節：存之前就說；存成只練幾個環節', () => {
@@ -129,7 +132,7 @@ describe('分段練正在記的一次', () => {
 	});
 
 	it('只練幾個環節：點到最後一個勾的環節就存', () => {
-		const { s, card, records } = setup();
+		const { card, records, saved, lastId } = setup();
 		card().setWhole(false);
 		card().pick('p1', true);
 		card().pick('p2', true);
@@ -137,7 +140,7 @@ describe('分段練正在記的一次', () => {
 		expect(records()).toEqual([]);
 		card().tap('p2', '△');
 		expect(records()).toEqual([[false, { p1: '✓', p2: '△' }, undefined]]);
-		expect(s.notice).toBe(m.practice_saved());
+		expect(saved).toEqual([lastId()]);
 	});
 
 	it('只練幾個環節：點了 ✗ 就存（環節沒有疊）', () => {
@@ -198,7 +201,7 @@ describe('分段練正在記的一次', () => {
 		const { s, card } = abdc();
 		tap(card, ['p5', '✗'], ['p7', '✗']);
 		const who = attemptWhos(s.flow!, s.flow!.actions[1])[0].who;
-		const again = s.drill.card(s.flow!.actions[1], who, DATE, s.recordAsk());
+		const again = s.drill.card(s.flow!.actions[1], who, DATE, s.recordAsk(), () => {});
 		expect(again.waiting).toEqual(['p6']);
 		expect(again.shown).toEqual({ p5: '✗', p7: '✗' });
 	});
