@@ -415,6 +415,22 @@
 			height: 26px;
 		}
 	}
+	/* 手機橫拿（矮的畫面，U120）：排緊一點、記號小一點（還是 44px 以上），一張卡從名字到存檔鈕放得進一個畫面 */
+	@media (orientation: landscape) and (max-height: 599px) {
+		.card {
+			gap: 6px;
+		}
+		.phases {
+			gap: 4px;
+		}
+	}
+	@media (orientation: landscape) and (max-height: 599px) and (pointer: coarse) {
+		.mark {
+			width: 52px;
+			height: 52px;
+			font-size: 24px;
+		}
+	}
 	footer {
 		display: flex;
 		align-items: center;

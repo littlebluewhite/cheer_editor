@@ -281,6 +281,34 @@
 	.dropped .note {
 		display: block;
 	}
+	/* 手機橫拿（矮的畫面）的記錄頁（U120）：頁、日期、連線狀態、記一次全上、選動作排在左邊一欄，卡片在右邊從最上面開始，
+	   一張卡不用上下捲就看得完；每天的表在下面整排。記錄頁那一塊拆開（display: contents），選動作才排得進左邊。
+	   最後一列 1fr：卡片比左邊高時多出來的高度都給它，左邊的東西不被撐開。1fr 要照卡片的高度算，練習畫面的高度就不能先定好
+	   （不撐滿、最高到整格，超過才捲），不然 1fr 只分到剩下的高度，每天的表疊到卡片上。 */
+	@media (orientation: landscape) and (max-height: 599px) {
+		.practice:has(> :global(.record.narrow)) {
+			grid-template-columns: minmax(0, 220px) minmax(0, 1fr);
+			grid-template-rows: repeat(6, auto) 1fr;
+			align-self: start;
+			max-height: 100%;
+		}
+		.practice:has(> :global(.record.narrow)) > :global(*) {
+			grid-column: 1;
+		}
+		.practice > :global(.record.narrow) {
+			display: contents;
+		}
+		.practice :global(.record.narrow > .pick) {
+			grid-column: 1;
+		}
+		.practice :global(.record.narrow > .cards) {
+			grid-column: 2;
+			grid-row: 1 / -1;
+		}
+		.practice :global(.record.narrow > .rates) {
+			grid-column: 1 / -1;
+		}
+	}
 	@media print {
 		.practice {
 			overflow: visible;

@@ -4528,6 +4528,36 @@ await check('流程設定：任務角色的名字框放得下 8 個字（U91）'
 	return { ok: r.字寬 <= r.框寬, value: r };
 });
 
+// ---------- 練習（#424）：LAYOUT_ONLY='#424' 只跑這幾條 ----------
+
+await check('844×390、667×375（觸控，手機橫拿）練習記錄頁：第一張卡從名字到「全部 ✓ 存」不用上下捲就整個看得到（#424，U120）', async () => {
+	await setTouchViewport(844, 390);
+	try {
+		await openPracticeFlow();
+		// 剛開好時偶爾點不到「練習」：點到卡片出來為止
+		await waitFor(async () => {
+			const go = await rectOf('.topbar .view button:last-child');
+			await tap(go.x, go.y);
+			return js(`return !!document.querySelector('.card .phase .mark')`);
+		}, 30);
+		const measure = () =>
+			js(`const box = (s) => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top), Math.round(b.right), Math.round(b.bottom)]; };
+				const p = document.querySelector('.practice');
+				return { 畫面高: innerHeight, 捲了: p.scrollTop, 上方列: box('.topbar'), 練習頁頭: box('.practice > header'), 全上那一排: box('.run'), 第一張卡: box('.card'),
+					卡名字: box('.card header'), 全部存: box('.card .all-ok'), 卡片區: box('.record .cards'), 下拉: box('.record .pick'), 每天的表: box('.record .rates'),
+					練習畫面: box('.practice'), 捲得動: p.scrollHeight > p.clientHeight };`);
+		// 每天的表在卡片下面，不疊到卡片上；練習畫面不超出畫面，往下捲得到每天的表
+		const fits = (r) =>
+			!!r.第一張卡 && r.卡名字[1] >= r.上方列[3] && r.全部存[3] <= r.畫面高 && r.每天的表[1] >= r.卡片區[3] && r.練習畫面[3] <= r.畫面高 && r.捲得動;
+		const wide = await measure();
+		await setTouchViewport(667, 375);
+		const small = await measure();
+		return { ok: fits(wide) && fits(small), value: { '844×390': wide, '667×375': small } };
+	} finally {
+		await clearTouch();
+	}
+});
+
 if (pageErrors.length) {
 	console.log(`失敗  整個腳本跑完，頁面沒丟過例外`);
 	for (const e of pageErrors) console.log(`      在「${e.check}」時：${e.error.replaceAll('\n', '\n        ')}`);
