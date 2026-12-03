@@ -257,7 +257,7 @@ export class ActionDraft {
 			const n = source.members.length;
 			const text = (n === 1 ? m.action_form_replaced_one : m.action_form_replaced)({ action: whyText(actionWhy(source)), n });
 			this.#session.toast(text, { label: m.action_form_undo(), name: m.action_form_undo_replace() });
-		});
+		}, true);
 	}
 
 	/**
@@ -298,8 +298,11 @@ export class ActionDraft {
 		this.#session.selectAction(null);
 	}
 
-	/** 改選到的動作：馬上送給流程核心；被擋（或問了按取消）就還原，成功就叫 done。新增時什麼都不做（等按「新增動作」）。 */
-	update(done?: () => void) {
+	/**
+	 * 改選到的動作：馬上送給流程核心；被擋（或問了按取消）就還原，成功就叫 done。新增時什麼都不做（等按「新增動作」）。
+	 * hold：要問教練時，草稿先回到動作現在的樣子，答了確定才換（改人：確認前名單不變，U17）；送出的改動在問句裡等著。
+	 */
+	update(done?: () => void, hold = false) {
 		const action = this.#action;
 		const segment = this.#segment;
 		if (!action || !segment) return;
@@ -307,7 +310,8 @@ export class ActionDraft {
 		const input = this.#read(segment);
 		const revert = () => this.#reset();
 		if (input.kind === 'blocked') return void this.ask.block(input, { revert });
-		this.ask.send({ name: 'updateAction', args: [id, input.value] }, { revert, done });
+		const r = this.ask.send({ name: 'updateAction', args: [id, input.value] }, { revert, done });
+		if (hold && (r.kind === 'confirm' || r.kind === 'choose')) this.#reset();
 	}
 
 	/** 新動作的開始欄離開時就檢查（U79）：讀不了就說錯在哪（交給 ask），不用等按「新增動作」。改動作時什麼都不做（update 會讀）。 */

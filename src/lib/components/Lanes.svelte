@@ -550,7 +550,7 @@
 					style:width={`${Math.max((w.arriveSec - w.departSec) * pxPerSec + dr - dl, 2)}px`}
 					style:height={`${WALK_HIT_H}px`}
 					style:bottom={`${-WALK_HIT_DROP}px`}
-					title={msg.timeline_walk_title({ speed: w.speed })}
+					title={(session.editable ? msg.timeline_walk_title : msg.timeline_walk_title_view)({ speed: w.speed })}
 					onpointerdown={(e) => startWalkDrag(e, w.formationId, m.id)}
 					onclick={(e) => tapWalk(e, m.id)}
 				>

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	actionEights,
 	addAction,
+	cueLabels,
 	addMembers,
 	addPhase,
 	addSegment,
@@ -189,5 +190,49 @@ describe('金字塔佔同樣拍的環節：第幾排', () => {
 			['hold', '', 8, 16]
 		]);
 		expect(rows(action).flat()).toEqual(['上法 0', '中段 0', '中段 0']);
+	});
+});
+
+describe('拍點格子上字寫在哪一段、往右可以寫多寬（#427 U84、U85）', () => {
+	/** 每個八拍的每一段：「字 start-end room 寫字」。 */
+	const pieces = (action: Action) =>
+		cueLabels(actionEights(action)).map((e) => e.cues.map((p) => `${p.cue.word} ${p.start}-${p.end} ${p.room} ${p.label ? '寫' : '不寫'}`));
+
+	it('room 是右邊同一條、同一軌空著的半格數：到下一段拍點，或到八拍結尾；別條、別軌不算', () => {
+		// 1-1 到 2-8 的動作：手位 touchdown 1-1、low V 1-4；步驟 下手 1-2（別條）；給上層的手位 T 1-2 疊在第二軌
+		let flow = withAction(0, 32);
+		for (const [kind, at, word, who] of [
+			['motion', 0, 'touchdown', null],
+			['motion', 6, 'low V', null],
+			['step', 2, '下手', null],
+			['motion', 0, 'T', { role: '上層' }]
+		] as const) {
+			flow = flowOf(placeCue(flow, 'x1', { kind, at, len: 2, word, who }));
+		}
+		expect(pieces(flow.actions[0])).toEqual([
+			['touchdown 0-2 4 寫', 'T 0-2 14 寫', '下手 2-4 12 寫', 'low V 6-8 8 寫'],
+			[]
+		]);
+	});
+
+	it('從 & 開始、跨八拍的一拍只寫在一段：自己加右邊空著的比較寬的那段', () => {
+		// 動作拖到 1-1&：down 1-8& 佔 1 拍到 2-1，2-1 後面空著
+		const flow = flowOf(placeCue(withAction(0, 32), 'x1', { kind: 'count', at: 14, len: 2, word: 'down' }));
+		const action = { ...flow.actions[0], start: 1 };
+		expect(pieces(action)).toEqual([['down 15-16 0 不寫'], ['down 0-1 15 寫'], []]);
+	});
+
+	it('跨八拍、有一段至少一拍寬：寫在第一個至少一拍寬的那段，不管右邊空多少', () => {
+		// 1-5 到 3-4 的動作：down 從 1-7 佔 4 拍到 2-2，後面 2-3 起都空著
+		const flow = flowOf(placeCue(withAction(8, 32), 'x1', { kind: 'count', at: 4, len: 8, word: 'down' }));
+		expect(pieces(flow.actions[0])).toEqual([['down 12-16 0 寫'], ['down 0-4 12 不寫'], []]);
+	});
+
+	it('兩段一樣寬（右邊都沒空）：寫在前面那段', () => {
+		// 動作拖到 1-1&：down 1-8& 到 2-1，2-1& 接著 up
+		let flow = flowOf(placeCue(withAction(0, 32), 'x1', { kind: 'count', at: 14, len: 2, word: 'down' }));
+		flow = flowOf(placeCue(flow, 'x1', { kind: 'count', at: 16, len: 2, word: 'up' }));
+		const action = { ...flow.actions[0], start: 1 };
+		expect(pieces(action)).toEqual([['down 15-16 0 寫'], ['down 0-1 0 不寫', 'up 1-3 13 寫'], []]);
 	});
 });

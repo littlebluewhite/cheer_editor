@@ -149,11 +149,13 @@
 		selectedWhenMarked = untrack(() => selected);
 	});
 	/**
-	 * 畫成選到的人：「我」和場上點的人，後選的算（選「我」不清掉選取，動作表單的參加的人跟著選取）；
-	 * 都沒有就是沒標。點、拖照樣只看 selected。手機的檢視畫面點到的人（tapped）也算。
+	 * 畫成選到的人：「我」一直圈著，選「我」之後在場上點的人多圈起來（跟手機點到的人 tapped 一樣，U114）；
+	 * 選「我」之前的選取不算（選「我」不清掉選取，動作表單的參加的人跟著選取）。沒有「我」就是選到的人。
+	 * 點、拖照樣只看 selected。
 	 */
 	const lit = $derived.by(() => {
-		const ids = marked.length && (!selected.length || selected === selectedWhenMarked) ? marked : selected;
+		const picked = marked.length && selected === selectedWhenMarked ? [] : selected;
+		const ids = [...marked, ...picked.filter((id) => !marked.includes(id))];
 		return tapped && !ids.includes(tapped) ? [...ids, tapped] : ids;
 	});
 	/**

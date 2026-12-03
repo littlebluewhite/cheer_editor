@@ -5156,6 +5156,54 @@ await check('隊員名單：滿 40 人時加隊員的名字框和選單是灰底
 	return { ok: gray(r.名字框) && gray(r.選單), value: r };
 });
 
+// ---------- 拍點格子（#427）：LAYOUT_ONLY='#427' 只跑這幾條 ----------
+/** 開 libSample（more 改流程，ok 拿出成功的流程），在泳道點 x1，等拍點格子出來。 */
+async function openCueGrid(more = '') {
+	await setViewport(1440, 900);
+	await openPracticeFlow(`const ok = (r) => { if (r.kind !== 'ok') throw new Error(JSON.stringify(r)); return r.flow; };
+		${more}`);
+	await js(`document.querySelector('[data-lane="m1"] [data-action-id="x1"]').click()`);
+	await waitFor(() => js(`return !!document.querySelector('.cues .cell[aria-label="1-3"]')`));
+	await sleep(200);
+}
+/** 拍點格子裡的拍點（選 selector）：字有沒有整個看得到（沒被「…」截掉、沒被按鈕裁掉）。 */
+const cueTexts = (selector) =>
+	js(`return [...document.querySelectorAll(${JSON.stringify(selector)})].map((b) => {
+		const w = b.querySelector('.w');
+		return { 字: (w ?? b).textContent.trim(), 整個看得到: !w || (w.scrollWidth <= w.clientWidth + 0.5 && b.scrollWidth <= b.clientWidth + 0.5) };
+	});`);
+
+await check('1440×900 拍點格子：數字格那一排剛好在右邊欄底部時點一拍，那一排的拍子、步驟、手位捲進畫面（#427 U86）', async () => {
+	await openCueGrid();
+	// 1-3 的數字格下緣貼在右邊欄底部：下面的拍子、步驟、手位都在看得到的範圍外
+	await js(`const cell = document.querySelector('.cues .cell[aria-label="1-3"]'); const panel = cell.closest('.panel');
+		panel.scrollTop += cell.getBoundingClientRect().bottom - (panel.getBoundingClientRect().bottom - 2);
+		await new Promise((r) => setTimeout(r, 150));`);
+	const c = await rectOf('.cues .cell[aria-label="1-3"]');
+	await click(c.x, c.y);
+	await sleep(400);
+	const r = await js(`const panel = document.querySelector('.cues').closest('.panel').getBoundingClientRect();
+		const cell = document.querySelector('.cues .cell[aria-label="1-3"]').getBoundingClientRect();
+		const motion = document.querySelector('.cues .slot.motion[data-at="4"]').getBoundingClientRect();
+		return { 右邊欄: [Math.round(panel.top), Math.round(panel.bottom)], 數字格: [Math.round(cell.top), Math.round(cell.bottom)], 手位格下緣: Math.round(motion.bottom) };`);
+	return { ok: r.手位格下緣 <= r.右邊欄[1] + 0.5 && r.數字格[0] >= r.右邊欄[0], value: r };
+});
+
+await check('1440×900 拍點格子：一拍寬的格子放 touchdown（給上層），旁邊空著就延伸過去，字整個看得到（#427 U84）', async () => {
+	await openCueGrid(`flow = ok(core.placeCue(flow, 'x1', { kind: 'motion', at: 0, len: 2, word: 'touchdown', who: { role: '上層' } }));`);
+	const texts = await cueTexts('.cues .item.motion');
+	return { ok: texts.length === 1 && texts[0].字.startsWith('touchdown') && texts[0].整個看得到, value: texts };
+});
+
+await check('1440×900 拍點格子：動作從 & 開始，跨八拍的一拍 down 只寫一次 down、整個看得到，另一半不寫半截的字（#427 U85）', async () => {
+	await openCueGrid(`flow = ok(core.updateAction(flow, 'x1', { start: 1 }, { confirmed: true }));
+		flow = ok(core.placeCue(flow, 'x1', { kind: 'count', at: 14, len: 2, word: 'down' }));`);
+	// 兩個半格（.item），字可以寫在半格右邊空著的格子裡（.spill）
+	const texts = await cueTexts('.cues .item.down, .cues .spill.down');
+	const written = texts.filter((t) => t.字);
+	return { ok: written.length === 1 && written[0].字 === 'down' && written[0].整個看得到, value: texts };
+});
+
 // ---------- 列印和總表（#422）：LAYOUT_ONLY='#422' 只跑這幾條 ----------
 
 /**
@@ -5377,6 +5425,56 @@ await check('八拍表的小站位圖：有人站在最後一排、最左一條�
 		await js(`document.querySelector('.print-sheet button.close, .print-sheet [aria-label="關閉"]')?.click()`);
 	}
 	return { ok: Object.values(value).every((v) => Array.isArray(v) && v.length === 0), value };
+});
+
+// ---------- 檢視模式（#431）：LAYOUT_ONLY='#431' 只跑這幾條 ----------
+
+await check('#431 1440×900 檢視模式打開段設定：「載入音樂檔」和數字欄位一看就是灰的、改不了（游標不是手指、不是白底）（U47）', async () => {
+	await openMusicSegment(1440, 900, false);
+	const look = () =>
+		js(`const d = document.querySelector('.seg-dialog');
+			if (!d) return null;
+			const s = (el) => { const c = getComputedStyle(el); return { 游標: c.cursor, 不透明: Number(c.opacity), 底: c.backgroundColor, 字: c.color }; };
+			const file = d.querySelector('label.file');
+			const nums = [...d.querySelectorAll('input[inputmode]')];
+			return { 載入音樂檔: s(file), 數字欄: nums.map(s), 幾個數字欄: nums.length, 停用: nums.every((i) => i.matches(':disabled')) };`);
+	const editing = await look();
+	await js(`document.querySelector('.seg-dialog .close').click();`);
+	await waitFor(() => js(`return !document.querySelector('.seg-dialog')`));
+	await js(`[...document.querySelectorAll('.topbar .mode button')].find((b) => b.textContent.trim() === '檢視').click()`);
+	await sleep(100);
+	await js(`[...document.querySelectorAll('.timeline .seg')].at(-1).click();`);
+	await waitFor(() => js(`const d = document.querySelector('.seg-dialog'); return !!d && !d.textContent.includes('沒有音樂檔')`));
+	await sleep(200);
+	const viewing = await look();
+	await press('Escape');
+	await js(`[...document.querySelectorAll('.topbar .mode button')].find((b) => b.textContent.trim() === '編輯').click()`);
+	const white = 'rgb(255, 255, 255)';
+	const greyed = (s) => s.游標 !== 'pointer' && s.游標 !== 'text' && (s.不透明 < 1 || s.底 !== white);
+	const ok =
+		!!editing && !!viewing && viewing.停用 && viewing.幾個數字欄 >= 3 &&
+		// 編輯時是正常的樣子（這條才量得出差別）
+		editing.載入音樂檔.游標 === 'pointer' && editing.數字欄.every((s) => s.底 === white) &&
+		greyed(viewing.載入音樂檔) && viewing.數字欄.every(greyed);
+	return { ok, value: { 編輯: editing, 檢視: viewing } };
+});
+
+await check('#431 1440×900 檢視模式的選單：灰的「流程設定」下面寫原因，整句在小窗裡（U92）', async () => {
+	await setViewport(1440, 900);
+	await openSample();
+	await js(`[...document.querySelectorAll('.topbar .mode button')].find((b) => b.textContent.trim() === '檢視').click()`);
+	await hitAndClick('.topbar .menu');
+	await waitFor(() => js(`return !!document.querySelector('.menu-pop')`), 100).catch(() => {});
+	const r = await js(`const pop = document.querySelector('.menu-pop');
+		const b = ${menuItem('流程設定')};
+		const why = document.getElementById('menu-settings-why');
+		if (!pop || !b || !why) return { 有小窗: !!pop, 有流程設定: !!b, 有原因: !!why };
+		const p = pop.getBoundingClientRect();
+		const inside = (r) => r.left >= p.left - 0.5 && r.right <= p.right + 0.5 && r.top >= p.top - 0.5 && r.bottom <= p.bottom + 0.5 && r.bottom <= innerHeight;
+		return { 停用: b.disabled, 原因: why.textContent.trim(), 原因在小窗裡: inside(why.getBoundingClientRect()), 字沒溢出: why.scrollWidth <= why.clientWidth + 1 };`);
+	await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+	await js(`[...document.querySelectorAll('.topbar .mode button')].find((b) => b.textContent.trim() === '編輯').click()`);
+	return { ok: r.停用 === true && !!r.原因 && r.原因在小窗裡 && r.字沒溢出, value: r };
 });
 
 // ---------- 動作表單捲進畫面（#426 U01）：LAYOUT_ONLY='#426' 只跑這幾條 ----------
