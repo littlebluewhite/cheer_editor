@@ -744,9 +744,12 @@
 			}
 		}
 		const target = e.target as Element;
+		const onDot = target.closest?.('[data-member-id]')?.getAttribute('data-member-id') ?? null;
+		// 手指一律找離手指最近的人：站得近時圓點疊在一起，上面那個蓋住下面那個的一半，按到的不一定是最近的（U119）
 		const id =
-			target.closest?.('[data-member-id]')?.getAttribute('data-member-id') ??
-			(e.pointerType === 'touch' || target.closest?.('[data-clash]') ? nearestDot(e) : null);
+			e.pointerType === 'touch'
+				? (nearestDot(e) ?? onDot)
+				: (onDot ?? (target.closest?.('[data-clash]') ? nearestDot(e) : null));
 		const client: [number, number] = [e.clientX, e.clientY];
 		if (look) {
 			press = { client, id };
