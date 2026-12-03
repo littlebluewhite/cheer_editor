@@ -482,12 +482,24 @@ async fn my_own_step_from_another_tab_is_marked_mine(db: sqlx::PgPool) {
     let (mut b, _) = join_as(&s, &lin, &id, "tab-b", true).await;
 
     let commands = json!([{ "name": "addSegment", "args": ["chant"] }]);
-    say(&mut a, json!({ "kind": "step", "stepId": "step-a", "seen": 0, "commands": commands })).await;
+    say(
+        &mut a,
+        json!({ "kind": "step", "stepId": "step-a", "seen": 0, "commands": commands }),
+    )
+    .await;
     assert_eq!(reply(&mut a).await["kind"], "accepted");
     let other_tab = reply(&mut a2).await;
-    assert_eq!((&other_tab["kind"], &other_tab["mine"]), (&json!("changed"), &json!(true)), "{other_tab}");
+    assert_eq!(
+        (&other_tab["kind"], &other_tab["mine"]),
+        (&json!("changed"), &json!(true)),
+        "{other_tab}"
+    );
     let someone_else = reply(&mut b).await;
-    assert_eq!((&someone_else["kind"], &someone_else["mine"]), (&json!("changed"), &json!(false)), "{someone_else}");
+    assert_eq!(
+        (&someone_else["kind"], &someone_else["mine"]),
+        (&json!("changed"), &json!(false)),
+        "{someone_else}"
+    );
 
     // 連回來補上的也一樣
     drop(a2);
@@ -726,6 +738,13 @@ async fn a_session_that_runs_out_before_hello_gets_nothing(db: sqlx::PgPool) {
 
 #[sqlx::test]
 async fn a_slow_viewer_that_misses_the_logout_is_still_closed(db: sqlx::PgPool) {
+    // 自己的連線池：sqlx 測試的池跟同時跑的測試共用 20 條連線，卡住的那條加上別的測試佔著，
+    // 登出可能等不到連線、回 500。
+    let db = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(5)
+        .connect_with((*db.connect_options()).clone())
+        .await
+        .unwrap();
     let s = Server::new(db).await;
     let lin = s.user("lin@example.com", "林教練").await;
     let wang = s.user("wang@example.com", "王教練").await;

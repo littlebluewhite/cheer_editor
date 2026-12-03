@@ -975,7 +975,12 @@ async fn catch_up(
         .filter(|(_, tab, _, _, _)| tab != tab_id)
         .map(|(step, _, change, by, who)| {
             let change = RawValue::from_string(change.unwrap_or_default())?;
-            Ok(RoomMessage::Changed { step, by, mine: who == Some(user_id), change })
+            Ok(RoomMessage::Changed {
+                step,
+                by,
+                mine: who == Some(user_id),
+                change,
+            })
         })
         .collect()
 }
@@ -1377,20 +1382,22 @@ async fn logged_steps(
     .await?;
     found
         .into_iter()
-        .map(|(step, id, tab, by, user_id, at, keys, cleared, cured, undid)| {
-            Ok(LoggedStep {
-                step,
-                id,
-                tab,
-                by,
-                user_id,
-                at: at.timestamp_millis(),
-                keys,
-                cleared: RawValue::from_string(cleared.unwrap_or_else(|| "[]".into()))?,
-                cured,
-                undid,
-            })
-        })
+        .map(
+            |(step, id, tab, by, user_id, at, keys, cleared, cured, undid)| {
+                Ok(LoggedStep {
+                    step,
+                    id,
+                    tab,
+                    by,
+                    user_id,
+                    at: at.timestamp_millis(),
+                    keys,
+                    cleared: RawValue::from_string(cleared.unwrap_or_else(|| "[]".into()))?,
+                    cured,
+                    undid,
+                })
+            },
+        )
         .collect()
 }
 
