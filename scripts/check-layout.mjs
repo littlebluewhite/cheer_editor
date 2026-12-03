@@ -6362,7 +6362,7 @@ for (const touch of [false, true]) {
  * elementFromPoint 還是它（或它裡面的）就算它的；::before、::after 撐大的也算（getBoundingClientRect 量不到）。
  * 回寬或高不到 min 的：名字、看起來的大小、點得到的寬×高。
  */
-const smallHits = (sel, min = 44) =>
+const smallHits = (sel, min = 44, minH = min) =>
 	js(`const out = [];
 		for (const el of document.querySelectorAll(${JSON.stringify(sel)})) {
 			if (!el.checkVisibility() || el.disabled) continue;
@@ -6372,17 +6372,34 @@ const smallHits = (sel, min = 44) =>
 			if (!mine(cx, cy)) { out.push((el.getAttribute('aria-label') || el.textContent.trim()).slice(0, 12) + '：中心點不是它'); continue; }
 			const run = (dx, dy) => { let n = 0; while (n < 60 && mine(cx + dx * (n + 1), cy + dy * (n + 1))) n++; return n; };
 			const w = run(-1, 0) + run(1, 0) + 1, h = run(0, -1) + run(0, 1) + 1;
-			if (w < ${min} || h < ${min}) out.push((el.getAttribute('aria-label') || el.textContent.trim()).slice(0, 12) + ' ' + Math.round(r.width) + '×' + Math.round(r.height) + ' 點得到 ' + w + '×' + h);
+			if (w < ${min} || h < ${minH}) out.push((el.getAttribute('aria-label') || el.textContent.trim()).slice(0, 12) + ' ' + Math.round(r.width) + '×' + Math.round(r.height) + ' 點得到 ' + w + '×' + h);
 		}
 		return out;`);
 
 for (const [w, h] of [[1024, 768], [1180, 820], [1194, 834], [1366, 1024]]) {
-	await check(`#433 ${w}×${h}（觸控）編排：上方列、場地左欄、右邊欄、時間軸的段列和縮放鈕，每顆按鈕手指點得到的範圍至少 44×44 px（看起來的大小不變，U24）`, async () => {
+	// 改過一次（復原、重做按得下去）、拉了重複範圍（✕ 按得下去）再量。例外：段尾的「＋」不往下搶重複那一條（約 34 高），
+	// 「符合寬度」不往右搶八拍尺的開頭（約 38 寬）；1024 寬上方列右邊只有圖示的按鈕（復原、重做、✕）收成 34 寬、只隔 2 px，
+	// 流程名字才放得下（#280、N55），點得到的範圍只有約 36 寬。
+	// 色條、走位條、拍點格子、站位小圖、進度條是排在格子裡的，不在這裡量（ADR 0005）
+	await check(`#433 ${w}×${h}（觸控）編排：上方列、場地左欄、右邊欄、時間軸的段列和縮放鈕，每顆按鈕手指點得到的範圍至少 44×44 px（段尾「＋」、「符合寬度」、1024 寬上方列右邊的圖示鈕例外；電腦上看起來不變，U24）`, async () => {
 		await setTouchViewport(w, h);
 		await openSample();
-		const small = await smallHits('.topbar :is(button, .btn, select, label.toggle), .rail :is(button, .btn), .inspector :is(button, .btn), .timeline :is(.add, .add-after, .insert, .zoom-btns button)');
+		await renameFlowTo('改過一次');
+		const strip = await rectOf('.timeline .range-strip');
+		await mouse('mousePressed', strip.left + 20, strip.y);
+		await mouse('mouseMoved', strip.left + 120, strip.y);
+		await mouse('mouseReleased', strip.left + 200, strip.y, 0);
+		await sleep(300);
+		const ready = await js(`return { 復原: !document.querySelector('.topbar button[aria-label^="復原"]')?.disabled, 拿掉範圍: !document.querySelector('.topbar .ab[aria-label="拿掉重複範圍"]')?.disabled }`);
+		const squeezed = w <= 1100 ? '.topbar :is(.actions button.ghost, .ab)' : 'x-none';
+		const small = [
+			...(await smallHits(`.topbar :is(button, .btn, select, label.toggle):not(${squeezed}), .rail :is(button, .btn), .inspector :is(button, .btn), .timeline :is(.add, .insert, .zoom-btns button:not(.fit))`)),
+			...(await smallHits(squeezed, 36, 44)),
+			...(await smallHits('.timeline .add-after', 44, 34)),
+			...(await smallHits('.timeline .zoom-btns .fit', 36, 44))
+		];
 		await clearTouch();
-		return { ok: small.length === 0, value: small };
+		return { ok: ready.復原 && ready.拿掉範圍 && small.length === 0, value: { ...ready, 點得到太小的: small } };
 	});
 }
 

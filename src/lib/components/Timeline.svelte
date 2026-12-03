@@ -894,22 +894,16 @@
 		.add::after {
 			inset: -6px -6px -21px -18px;
 		}
-		/* 段右端的「＋」：左右各蓋到段一點（它在段上面，z 1） */
+		/* 段右端的「＋」：左右各蓋到段一點（它在段上面，z 1）；往下不出段列，不搶重複那一條（手指一滑是拉範圍），
+		   所以只有約 34 高 */
 		.add-after::after {
-			inset: -8px -15px -23px;
+			inset: -8px -15px -13px;
 		}
 		/* 八拍尺的放大縮小：下面是站位列（疊在八拍尺上面），所以往上多撐到重複列的左欄（只有字）。
-		   左右：「−」往左蓋到「八拍」兩個字，「＋」往左蓋到倍數，「符合寬度」往右蓋到八拍尺的開頭 */
+		   左右：「−」往左蓋到「八拍」兩個字，「＋」往左蓋到倍數；「符合寬度」只撐到左欄的右邊，不搶八拍尺的開頭
+		   （點八拍尺是移播放頭），所以只有約 38 寬 */
 		.zoom-btns button::after {
-			inset: -18px -11px -6px;
-		}
-		.zoom-btns button:first-child::after {
-			left: -23px;
-			right: 0;
-		}
-		.zoom-btns button:nth-of-type(2)::after {
-			left: -14px;
-			right: -10px;
+			inset: -18px 0 -6px -23px;
 		}
 		.lab.zoom {
 			gap: 4px;
@@ -921,8 +915,8 @@
 			margin-left: 10px;
 		}
 		.zoom-btns .fit::after {
-			left: 0;
-			right: -24px;
+			left: -10px;
+			right: -6px;
 		}
 	}
 	.trk {
