@@ -109,7 +109,7 @@
 		text = name;
 	}
 
-	/** 不存、不改名：收起欄位，焦點回到打開它的鈕（存成書籤、那顆的 ✎）。 */
+	/** 按 Esc 不存、不改名：收起欄位，焦點回到打開它的鈕（存成書籤、那顆的 ✎）。滑鼠點 ✕ 不搬焦點（焦點在鈕上，空白鍵會再打開欄位、不播放）。 */
 	function cancelNaming() {
 		const n = naming;
 		naming = null;
@@ -276,7 +276,7 @@
 				/>
 				<CharCount field="bookmarkName" input={nameInput} value={text} />
 				<button type="button" class="mini" onclick={commit}>{m.bookmark_bar_save()}</button>
-				<button type="button" class="mini" aria-label={m.bookmark_bar_cancel()} onclick={cancelNaming}>✕</button>
+				<button type="button" class="mini" aria-label={m.bookmark_bar_cancel()} onclick={() => (naming = null)}>✕</button>
 			</span>
 		{:else}
 			<button

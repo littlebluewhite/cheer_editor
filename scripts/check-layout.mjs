@@ -2101,6 +2101,21 @@ for (const [w, h] of [[390, 664], [844, 390]]) {
 	});
 }
 
+// iPad 手指在重複那一條從右往左滑：照樣拉出範圍（ADR 0005），放開後提示寫拉了哪一段、按 ✕ 取消，提示在畫面裡（#429 U122）
+await check('1180×820（觸控）手指在重複那一條上滑：拉出範圍、重複打開，提示說按 ✕ 取消（#429 U122）', async () => {
+	await setTouchViewport(1180, 820);
+	await openPracticeFlow();
+	const strip = await js(`const r = document.querySelector('[data-repeat-strip]').getBoundingClientRect(); const right = Math.min(r.right, innerWidth);
+		return { a: { x: r.left + (right - r.left) * 0.6, y: r.top + r.height / 2 }, b: { x: r.left + (right - r.left) * 0.2, y: r.top + r.height / 2 } };`);
+	await swipe(strip.a, strip.b);
+	const r = await js(`const st = [...document.querySelectorAll('[role=status]')].find((el) => el.textContent.includes('✕'));
+		const b = st?.getBoundingClientRect();
+		return { 範圍: !!document.querySelector('[data-repeat-range]'), 重複: document.querySelector('.toggle.repeat input').checked, 提示: st?.textContent ?? null,
+			提示在畫面裡: !!b && b.width > 0 && b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight };`);
+	await clearTouch();
+	return { ok: r.範圍 && r.重複 && !!r.提示 && r.提示在畫面裡, value: r };
+});
+
 await check('1180×820（觸控，橫拿的 iPad）檢視模式：圓點是 22 px（編輯時 32 px）；沒放大時一根手指拖空白處是框選；點兩下空白處放大兩倍、圓點不跟著變大，放大後一根手指拖是移動畫面；右下角「整個場地」點了回到整個場地', async () => {
 	await setTouchViewport(1180, 820);
 	await openPracticeFlow(NEAR_BASES);
