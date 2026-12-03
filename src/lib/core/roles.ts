@@ -203,12 +203,17 @@ export function pickableRoles(flow: Flow, category: ActionCategory, used: (strin
 		.filter((r) => r.custom || !PYRAMID_ONLY.has(r.name) || category === 'pyramid' || used.includes(r.name));
 }
 
+/** 全局角色當任務角色時的名字：上層、底層。 */
+export function globalRoleName(globalRole: GlobalRole): string {
+	return globalRole === 'top' ? '上層' : '底層';
+}
+
 /** 這個大類裡，全局角色是 globalRole 的人先填哪個任務角色；null 是不填。 */
 export function defaultRole(category: ActionCategory, globalRole: GlobalRole | undefined): string | null {
 	if (category === 'tumbling') return '騰翻';
 	if (category !== 'stunt' && category !== 'pyramid' && category !== 'toss') return null;
 	if (!globalRole) return null;
-	return globalRole === 'top' ? '上層' : '底層';
+	return globalRoleName(globalRole);
 }
 
 /**

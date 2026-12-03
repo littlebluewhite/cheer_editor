@@ -66,11 +66,10 @@
 	}
 	check();
 
-	/** 影片長「m:ss」。 */
-	const duration = $derived.by(() => {
-		const sec = Math.round(videoDurationSec(flow));
-		return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
-	});
+	/** 影片的秒數寫成「m:ss」（捨去不到一秒的）。 */
+	const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec) % 60).padStart(2, '0')}`;
+	/** 影片長「m:ss」（四捨五入到秒）。 */
+	const duration = $derived(clock(Math.round(videoDurationSec(flow))));
 	const overflow = $derived(overflowEights(flow, measure));
 	/** 標記太長、站在邊上會超出影片左右邊的隊員（圓點不移位，跟場上一樣）。 */
 	const cropped = $derived(markerOverflowMembers(flow, measure));
@@ -102,8 +101,6 @@
 		const size = low === high ? t.video_size_one({ n: low }) : t.video_size_range({ low, high });
 		return t.video_kind({ sound, size });
 	});
-	/** 影片的秒數寫成「m:ss」（捨去不到一秒的）。 */
-	const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec) % 60).padStart(2, '0')}`;
 	/** 做了這麼久（毫秒）才估還要多久：剛開始太快、太慢都不準。 */
 	const ETA_AFTER_MS = 1000;
 	/** 還要幾秒寫成「N 秒」「N 分 N 秒」（無條件進位到秒）。 */

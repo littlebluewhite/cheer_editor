@@ -9,7 +9,7 @@ import type { Rect } from './field';
 import { memberName, type Flow } from './flow';
 import { currentFormation, formationWalks, memberWalk, type FormationWalk, type Position, type Walk } from './formation';
 import { phaseColor, phaseWhy } from './phase-types';
-import { defaultRole, roleWhy } from './roles';
+import { defaultRole, globalRoleName, roleWhy } from './roles';
 import { squadNumber } from './success-rate';
 import {
 	EPS,
@@ -378,8 +378,8 @@ export function teamWho(flow: Flow, action: Action): WhyParam {
 	const wholeTeam = flow.members.every((m) => action.members.some((x) => x.memberId === m.id));
 	if (!wholeTeam) return members.length ? listed(members.map(withRole)) : '';
 	const differs = (m: Action['members'][number]) => {
-		const global = flow.members.find((p) => p.id === m.memberId)?.globalRole;
-		return m.role !== null && m.role !== (global === 'top' ? '上層' : '底層') && m.role !== defaultRole(action.category, global);
+		const global = flow.members.find((p) => p.id === m.memberId)!.globalRole;
+		return m.role !== null && m.role !== globalRoleName(global) && m.role !== defaultRole(action.category, global);
 	};
 	const odd = action.members.filter(differs).map((m) => withRole({ name: memberName(flow, m.memberId), role: m.role }));
 	const count = flow.members.length;
