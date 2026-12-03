@@ -196,16 +196,20 @@ describe('段、八拍尺、上方列', () => {
 		check((await menuItem('使用說明'))!);
 	});
 
-	it('流程名字最多 40 個字：新建時打不下第 41 個字（前 40 個留著）；流程設定送進太長的名字切到前 40 個字存進去，不整段退回', async () => {
-		render(Page, editorPage().props);
+	it('流程名字最多 40 個字：新建、流程設定打 41 個字都擋下來說原因，不切字（#403 §3）', async () => {
+		const { session, props } = editorPage();
+		render(Page, props);
 		await fireEvent.input(screen.getByLabelText('流程名字'), { target: { value: '字'.repeat(41) } });
-		expect((screen.getByLabelText('流程名字') as HTMLInputElement).value).toBe('字'.repeat(40));
+		expect((screen.getByLabelText('流程名字') as HTMLInputElement).value).toBe('字'.repeat(41));
+		await fireEvent.click(screen.getByRole('button', { name: '建立' }));
+		expect(session.flow).toBeNull();
+		await fireEvent.input(screen.getByLabelText('流程名字'), { target: { value: '字'.repeat(40) } });
 		await fireEvent.click(screen.getByRole('button', { name: '建立' }));
 		await fromMenu('流程設定');
 		const name = screen.getByLabelText('流程名字') as HTMLInputElement;
 		await fireEvent.change(name, { target: { value: '名'.repeat(41) } });
-		expect(screen.queryByRole('alert')).toBeNull();
-		expect(name.value).toBe('名'.repeat(40));
+		expect(document.body.textContent).toContain('流程名字最多 40 個字');
+		expect(session.flow!.name).toBe('字'.repeat(40));
 	});
 
 	it('段設定：口號段超過 300 秒、八拍數超過 200 擋下，訊息寫範圍，欄位退回，流程不改', async () => {
@@ -1193,15 +1197,15 @@ describe('站位與走位', () => {
 		expect(thumbLeft(2)).toBeCloseTo(76.8);
 	});
 
-	it('縮圖拖過前一張：停在前一張後面那一格（最遠合法的地方），提示「已靠到邊界」；開頭那張拖不動', async () => {
+	it('縮圖拖過前一張：停在前一張後面最近的整拍（最遠合法的地方，不停半拍，B30），提示「已靠到邊界」；開頭那張拖不動', async () => {
 		await setup();
 		await seek(8.25);
 		await dragFirstMember();
 		await dragThumb(2, -200);
-		// 站位 1 在 1-1（0 秒）：最早挪到 1-1&（0.2 秒）
-		expect(thumbLeft(2)).toBeCloseTo(3.2);
+		// 站位 1 在 1-1（0 秒）：最早能放 1-1&（0.2 秒），不停半拍，停在 1-2（0.4 秒）
+		expect(thumbLeft(2)).toBeCloseTo(6.4);
 		const notice = screen.getByRole('status').textContent!;
-		expect(notice).toMatch(/^已改站位 2；改到 1-1&；/);
+		expect(notice).toMatch(/^已改站位 2；改到 1-2；/);
 		expect(notice).toMatch(/；已靠到邊界$/);
 		await dragThumb(1, 50);
 		expect(thumbLeft(1)).toBe(0);

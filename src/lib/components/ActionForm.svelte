@@ -751,7 +751,7 @@
 		</div>
 
 		<label class="note">
-			<span class="cap note-cap">{msg.text_length_note()}<CharCount field="note" input={noteInput} value={draft.note} /></span>
+			<span class="cap note-cap">{msg.text_length_note()}<CharCount field="note" input={noteInput} value={draft.note} clip /></span>
 			<textarea
 				aria-label={msg.text_length_note()}
 				rows="2"

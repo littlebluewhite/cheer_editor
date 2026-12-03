@@ -1,6 +1,7 @@
 <script lang="ts">
-	// 欄位旁邊的字數（n/20），照看得到的字算；打到上限變紅。打（貼）太多時只留放得下的字，像原生的 maxlength，
-	// 但一個家庭 emoji 算一個字。舊檔裡已經超過上限的字照留，只是不能比上次送出的更長（跟流程核心的 tooLong 同一條規則 charLimit，N08）；
+	// 欄位旁邊的字數（n/20），照看得到的字算；打到上限變紅。
+	// 名字類的欄位打太長不切字，交給流程核心擋下、寫原因（#403 §3，第 58 條）；clip 的欄位（備註）打（貼）太多時只留放得下的字，
+	// 像原生的 maxlength，但一個家庭 emoji 算一個字。舊檔裡已經超過上限的字照留，只是不能比上次送出的更長（跟流程核心的 tooLong 同一條規則 charLimit，N08）；
 	// 輸入法選字時先不管，選好再算。
 	import { untrack } from 'svelte';
 	import { MAX_CHARS, charCount, charLimit, charStart, firstChars, type LimitedText } from '#lib/core';
@@ -12,11 +13,11 @@
 		value: string;
 		/** 只在欄位有焦點時顯示（一整排名字時用）。 */
 		quiet?: boolean;
-		/** false：打太長不切字，只把字數標紅，交給流程核心擋下、寫原因（隊員名單的名字，B37）。 */
+		/** true：打太長切到上限（備註）。沒給（名字類）：不切字，只把字數標紅，交給流程核心擋下、寫原因（B37）。 */
 		clip?: boolean;
 	}
 
-	let { field, input, value, quiet = false, clip: clipping = true }: Props = $props();
+	let { field, input, value, quiet = false, clip: clipping = false }: Props = $props();
 
 	const uid = $props.id();
 	let text = $state('');

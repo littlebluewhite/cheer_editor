@@ -275,7 +275,7 @@
 							{@attach nameField(member.id)}
 							{@attach truncate}
 						/>
-						<CharCount field="memberName" input={nameInputs[i]} value={member.name} quiet clip={false} />
+						<CharCount field="memberName" input={nameInputs[i]} value={member.name} quiet />
 					</span>
 					<select
 						aria-label={m.members_panel_gender_of({ n: i + 1 })}

@@ -1,4 +1,4 @@
-// 字數上限（#146）：輸入框旁邊看得到字數（n/20），照看得到的字算；打太多只留得下的部分，不整串丟掉。
+// 字數上限（#146）：輸入框旁邊看得到字數（n/20），照看得到的字算。備註打太多只留得下的部分，不整串丟掉；名字類的欄位擋下來說原因，不切字（#403 §3）。
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 import type { Flow } from '#lib/core';
@@ -48,47 +48,47 @@ describe('字數', () => {
 		expect(counter().classList.contains('full')).toBe(true);
 	});
 
-	it('貼上太長的動作名稱：留前 20 個字，不整串丟掉，存得進去', async () => {
+	it('貼上太長的備註：留前 200 個字，不整串丟掉，存得進去', async () => {
 		const session = await setup();
-		const name = screen.getByLabelText('名稱') as HTMLInputElement;
-		await type(name, '一二三四五六七八九十'.repeat(3));
-		expect(name.value).toBe('一二三四五六七八九十'.repeat(2));
-		expect(count(name)).toBe('20/20');
-		await fireEvent.change(name);
-		expect(session.flow!.actions[0].name).toBe('一二三四五六七八九十'.repeat(2));
+		const note = screen.getByLabelText('備註') as HTMLTextAreaElement;
+		await type(note, '一二三四五六七八九十'.repeat(21));
+		expect(note.value).toBe('一二三四五六七八九十'.repeat(20));
+		expect(count(note)).toBe('200/200');
+		await fireEvent.change(note);
+		expect(session.flow!.actions[0].note).toBe('一二三四五六七八九十'.repeat(20));
 	});
 
-	it('輸入法選字時先不切（不然選字會壞掉），選好才只留前 20 個字', async () => {
+	it('輸入法選字時先不切（不然選字會壞掉），選好才只留前 200 個字', async () => {
 		await setup();
-		const name = screen.getByLabelText('名稱') as HTMLInputElement;
-		name.focus();
-		await fireEvent.compositionStart(name);
-		await fireEvent.input(name, { target: { value: '字'.repeat(21) } });
-		expect(name.value).toBe('字'.repeat(21));
-		expect(count(name)).toBe('21/20');
-		await fireEvent.compositionEnd(name);
-		expect(name.value).toBe('字'.repeat(20));
-		expect(count(name)).toBe('20/20');
+		const note = screen.getByLabelText('備註') as HTMLTextAreaElement;
+		note.focus();
+		await fireEvent.compositionStart(note);
+		await fireEvent.input(note, { target: { value: '字'.repeat(201) } });
+		expect(note.value).toBe('字'.repeat(201));
+		expect(count(note)).toBe('201/200');
+		await fireEvent.compositionEnd(note);
+		expect(note.value).toBe('字'.repeat(200));
+		expect(count(note)).toBe('200/200');
 	});
 
-	it('20 個一樣的字前面再打一個：多的那個切掉，不會卡住', async () => {
+	it('200 個一樣的字前面再打一個：多的那個切掉，不會卡住', async () => {
 		await setup();
-		const name = screen.getByLabelText('名稱') as HTMLInputElement;
-		await type(name, 'a'.repeat(20));
-		name.value = 'a'.repeat(21);
-		name.setSelectionRange(1, 1);
-		await fireEvent.input(name);
-		expect(name.value).toBe('a'.repeat(20));
+		const note = screen.getByLabelText('備註') as HTMLTextAreaElement;
+		await type(note, 'a'.repeat(200));
+		note.value = 'a'.repeat(201);
+		note.setSelectionRange(1, 1);
+		await fireEvent.input(note);
+		expect(note.value).toBe('a'.repeat(200));
 	});
 
-	it('滿 20 個 emoji 時把第一個換成兩個：留得下的那個 emoji 是完整的', async () => {
+	it('滿 200 個 emoji 時把第一個換成兩個：留得下的那個 emoji 是完整的', async () => {
 		await setup();
-		const name = screen.getByLabelText('名稱') as HTMLInputElement;
-		await type(name, '😀'.repeat(20));
-		name.value = '😃😄' + '😀'.repeat(19);
-		name.setSelectionRange(4, 4);
-		await fireEvent.input(name);
-		expect(name.value).toBe('😃' + '😀'.repeat(19));
+		const note = screen.getByLabelText('備註') as HTMLTextAreaElement;
+		await type(note, '😀'.repeat(200));
+		note.value = '😃😄' + '😀'.repeat(199);
+		note.setSelectionRange(4, 4);
+		await fireEvent.input(note);
+		expect(note.value).toBe('😃' + '😀'.repeat(199));
 	});
 
 	it('備註旁邊顯示 n/200', async () => {
@@ -98,16 +98,20 @@ describe('字數', () => {
 		expect(count(note)).toBe('3/200');
 	});
 
-	it('舊檔裡超過上限的名稱照收：字數照實寫，可以刪字，不會被砍掉', async () => {
+	it('舊檔裡超過上限的名稱照收：字數照實寫，可以刪字；再變長擋下來說原因，不切字', async () => {
 		const flow = libSample();
 		const long = '字'.repeat(30);
-		await setup({ ...flow, actions: flow.actions.map((a) => ({ ...a, name: long })) });
+		const session = await setup({ ...flow, actions: flow.actions.map((a) => ({ ...a, name: long })) });
 		const name = screen.getByLabelText('名稱') as HTMLInputElement;
 		expect(count(name)).toBe('30/20');
 		await type(name, long + '多');
-		expect(name.value).toBe(long);
+		expect(name.value).toBe(long + '多');
+		await fireEvent.change(name);
+		expect(session.flow!.actions[0].name).toBe(long);
+		expect(document.body.textContent).toContain('動作名稱最多 20 個字（原本就有 30 個字，不能再變長）');
 		await type(name, '字'.repeat(29));
-		expect(name.value).toBe('字'.repeat(29));
+		await fireEvent.change(name);
+		expect(session.flow!.actions[0].name).toBe('字'.repeat(29));
 	});
 
 	it('流程設定的流程名字旁邊顯示 n/40', async () => {
@@ -123,7 +127,7 @@ describe('字數', () => {
 		render(Page, editorPage().props);
 		const name = screen.getByLabelText('流程名字');
 		expect(count(name)).toBe('0/40');
-		await type(name, '👨‍👩‍👧‍👦'.repeat(41));
+		await type(name, '👨‍👩‍👧‍👦'.repeat(40));
 		expect(count(name)).toBe('40/40');
 	});
 
@@ -176,5 +180,77 @@ describe('字數', () => {
 		expect(note.value).toBe('注'.repeat(200));
 		expect(count(note)).toBe('200/200');
 		expect(session.flow!.actions[0].note).toBe('注'.repeat(200));
+	});
+});
+
+// 名字類的欄位超過上限時擋下來，不切字（#403 §3，第 58 條；隊員名字在 MemberPanel.svelte.test 的 B37）。備註照舊切到上限。
+describe('名字太長：擋下來、說原因，不切字', () => {
+	const said = (re: RegExp) => re.test(document.body.textContent!);
+
+	it('動作名稱打 21 個字：欄位留著 21 個字、字數 21/20；送出擋下，名稱不變', async () => {
+		const session = await setup();
+		const name = screen.getByLabelText('名稱') as HTMLInputElement;
+		await type(name, '字'.repeat(21));
+		expect(name.value).toBe('字'.repeat(21));
+		expect(count(name)).toBe('21/20');
+		await fireEvent.change(name);
+		expect(session.flow!.actions[0].name).toBe('Lib');
+		expect(said(/動作名稱最多 20 個字/)).toBe(true);
+	});
+
+	it('流程設定的流程名字打 41 個字：擋下來說原因，流程名字不變', async () => {
+		const session = await setup();
+		await fromMenu('流程設定');
+		const name = screen.getByLabelText('流程名字') as HTMLInputElement;
+		await type(name, '名'.repeat(41));
+		expect(name.value).toBe('名'.repeat(41));
+		await fireEvent.change(name);
+		expect(session.flow!.name).toBe('測試');
+		expect(said(/流程名字最多 40 個字/)).toBe(true);
+	});
+
+	it('新建流程的名字打 41 個字：欄位留著，按「建立」擋下來說原因', async () => {
+		const { session, props } = editorPage();
+		render(Page, props);
+		const name = screen.getByLabelText('流程名字') as HTMLInputElement;
+		await type(name, '名'.repeat(41));
+		expect(name.value).toBe('名'.repeat(41));
+		expect(count(name)).toBe('41/40');
+		await fireEvent.click(screen.getByRole('button', { name: '建立' }));
+		expect(session.flow).toBeNull();
+		expect(said(/流程名字最多 40 個字/)).toBe(true);
+	});
+
+	it('站位名稱打 21 個字：擋下來說原因，站位名稱不變', async () => {
+		const session = await setup();
+		const name = screen.getByLabelText('站位名稱') as HTMLInputElement;
+		await type(name, '站'.repeat(21));
+		expect(name.value).toBe('站'.repeat(21));
+		await fireEvent.change(name);
+		expect(session.flow!.formations[0].name ?? '').toBe('');
+		expect(said(/站位名稱最多 20 個字/)).toBe(true);
+	});
+
+	it('自訂任務角色名稱打 21 個字：加不進去，說原因', async () => {
+		const session = await setup();
+		await fireEvent.click(screen.getByRole('button', { name: '名詞對照表' }));
+		const name = screen.getByLabelText('任務角色名稱') as HTMLInputElement;
+		await type(name, '角'.repeat(21));
+		expect(name.value).toBe('角'.repeat(21));
+		await fireEvent.submit(name.closest('form')!);
+		expect(session.flow!.customRoles ?? []).toEqual([]);
+		expect(said(/任務角色名稱最多 20 個字/)).toBe(true);
+	});
+
+	it('書籤名字打 21 個字：存不進去、欄位留著，說原因', async () => {
+		const session = await setup();
+		await fireEvent.click(screen.getByRole('button', { name: /存成書籤/ }));
+		const name = screen.getByRole('textbox', { name: '書籤名字' }) as HTMLInputElement;
+		await type(name, '書'.repeat(21));
+		expect(name.value).toBe('書'.repeat(21));
+		await fireEvent.click(screen.getByRole('button', { name: '存' }));
+		expect(session.flow!.bookmarks ?? []).toEqual([]);
+		expect(name.value).toBe('書'.repeat(21));
+		expect(said(/書籤名字最多 20 個字/)).toBe(true);
 	});
 });

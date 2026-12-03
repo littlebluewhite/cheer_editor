@@ -184,13 +184,16 @@ describe('書籤', () => {
 		}
 	});
 
-	it('名字照看得到的字算上限：20 個 emoji 打得進去，第 21 個切掉', async () => {
+	it('名字照看得到的字算上限：20 個 emoji 打得進去；第 21 個不切字，字數 21/20（存的時候流程核心擋下，#403 §3）', async () => {
 		setup(sample());
 		await fireEvent.click(screen.getByRole('button', { name: /存成書籤/ }));
 		const input = screen.getByRole('textbox', { name: '書籤名字' }) as HTMLInputElement;
 		input.focus();
+		await fireEvent.input(input, { target: { value: '🎀'.repeat(20) } });
+		expect(document.getElementById(input.getAttribute('aria-describedby')!)!.textContent).toBe('20/20');
 		await fireEvent.input(input, { target: { value: '🎀'.repeat(21) } });
-		expect(input.value).toBe('🎀'.repeat(20));
+		expect(input.value).toBe('🎀'.repeat(21));
+		expect(document.getElementById(input.getAttribute('aria-describedby')!)!.textContent).toBe('21/20');
 		expect(input.maxLength).toBe(-1);
 	});
 
