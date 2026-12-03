@@ -1107,12 +1107,22 @@ describe('流程檔：「回首頁」（選單、雲端流程的上方列、窄�
 		expect(session.flow).toBeNull();
 	});
 
-	it('沒改過就回首頁：不凍住，當下就回去（#407）', async () => {
+	it('開檔沒改過就回首頁：不凍住，當下就回去（#407）', async () => {
 		const { editor, session } = await connected();
-		editor.file.create(newFlow('全國賽'));
+		await editor.file.open(zip(audioFlow(), { a1: new Uint8Array([7, 7]) }));
 		editor.file.leaveToHome();
 		expect(editor.file.savingHome).toBe(false);
 		expect(session.flow).toBeNull();
+	});
+
+	it('剛新建、沒改過就回首頁、存不進草稿：不關掉流程（名字、場地設定還在），說存不進草稿（codex 審查）', async () => {
+		const { editor, session, drafts } = await connected();
+		drafts.store.save = () => Promise.reject(new Error('QuotaExceededError'));
+		editor.file.create(newFlow('全國賽'));
+		editor.file.leaveToHome();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(session.flow?.name).toBe('全國賽');
+		expect(session.notice).toBe('存不進草稿（這台的空間不夠、或瀏覽器不讓存），還沒回首頁：先存檔，修改才不會不見');
 	});
 
 	it('回首頁寫草稿 10 秒還沒寫完：解開、不關掉流程，說存不進草稿（codex 審查）', async () => {
@@ -1190,8 +1200,8 @@ describe('流程檔：「回首頁」（選單、雲端流程的上方列、窄�
 		vi.setSystemTime(new Date(2026, 10, 5, 14, 9));
 		await editor.file.leaveToHome();
 		expect(editor.file.asking).toBe(false);
-		expect(session.flow).toBeNull();
 		await vi.advanceTimersByTimeAsync(0);
+		expect(session.flow).toBeNull();
 		expect(editor.file.recent).toMatchObject([{ name: '全國賽', savedAt: new Date(2026, 10, 5, 14, 3) }]);
 		await editor.file.openRecent(editor.file.recent[0].id);
 		expect(session.flow!.name).toBe('全國賽');

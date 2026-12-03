@@ -962,9 +962,9 @@ export class FlowFile {
 			if (how === 'home' && this.#source.kind === 'local') session.practiceKeep?.();
 			if (discard && how !== 'home' && session.unsaved && this.ownsDraft) void this.#dropDraft(this.#draftId);
 			// 還在讀草稿（打開時）也照寫改過沒存的：草稿 id 是這支自己的，蓋不到別支；不寫回首頁就丟了（codex 審查）
-			else if (this.#draftChecked || (how === 'home' && session.unsaved)) {
-				// 回首頁不問（U10）：改過沒存的只留在草稿裡，等寫進去才走（codex 審查）
-				if (how === 'home' && session.unsaved && this.#source.kind === 'local') return void this.#homeAfterDraft(then);
+			else if (this.#draftChecked || (how === 'home' && this.ownsDraft)) {
+				// 回首頁不問（U10）：改過沒存的、剛新建不在檔案裡的只留在草稿裡，等寫進去才走（codex 審查）
+				if (how === 'home' && this.ownsDraft) return void this.#homeAfterDraft(then);
 				void this.#saveDraftNow();
 			}
 			then();
