@@ -26,9 +26,11 @@
 		ondate: (date: string) => void;
 		/** 窄螢幕（手機）：記錄頁的動作清單改成下拉選單。 */
 		narrow?: boolean;
+		/** 回編排（沒有要記的動作時，能編的畫面上給一顆按鈕去加環節）。 */
+		onarrange?: () => void;
 	}
 
-	let { date, ondate, narrow = false }: Props = $props();
+	let { date, ondate, narrow = false, onarrange }: Props = $props();
 
 	const session = getEditorSession();
 	/** 開著的雲端流程（本機流程是 null）：連線、還沒傳的。 */
@@ -162,8 +164,16 @@
 		</div>
 	{/if}
 	{#if empty}
-		<!-- 手機不能編排（docs/adr/0005-ipad-touch.md），所以寫清楚要換電腦或橫放的 iPad。 -->
-		<p class="empty">{t.practice_empty()}</p>
+		<!-- 手機不能編排（docs/adr/0005-ipad-touch.md），所以寫清楚要換電腦或橫放的 iPad；
+		     已經在電腦、橫拿的 iPad 上，不叫人「用電腦打開」，給一顆按鈕回編排（U34） -->
+		{#if narrow}
+			<p class="empty">{t.practice_empty()}</p>
+		{:else}
+			<p class="empty">
+				{t.practice_empty_arrange()}
+				{#if onarrange}<button type="button" onclick={onarrange}>{t.practice_go_arrange()}</button>{/if}
+			</p>
+		{/if}
 	{:else if page === 'record'}
 		<RecordPage {date} {narrow} />
 	{:else}

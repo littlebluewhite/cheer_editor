@@ -315,6 +315,17 @@ describe('八拍表列印', () => {
 		expect(screen.getByText(/^用瀏覽器列印（.+），也可以存成 PDF。$/)).toBeTruthy();
 	});
 
+	it('提示：手機、iPad（觸控螢幕）沒有鍵盤，不寫 ⌘P／Ctrl+P，說按「列印」（U34）', () => {
+		vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(pointer: coarse)' }));
+		try {
+			render(PrintSheet, { flow: sample(), onclose: () => {}, print: vi.fn() });
+			expect(screen.getByText('按「列印」，也可以存成 PDF。')).toBeTruthy();
+			expect(screen.queryByText(/⌘P|Ctrl\+P/)).toBeNull();
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
 	it('提示：App 裡（殼會印）說按「列印」、存 PDF 或傳給別人按「分享」，不提快捷鍵', () => {
 		fakeHost({ shell: fakeShell(['print']) });
 		render(PrintSheet, { flow: sample(), onclose: () => {}, print: vi.fn() });

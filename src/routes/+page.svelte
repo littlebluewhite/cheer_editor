@@ -1089,7 +1089,8 @@
 							/>
 							<span>{m.editor_return_on_stop()}</span>
 						</label>
-						<p class="more-hint">{m.editor_return_on_stop_hint()}</p>
+						<!-- 觸控螢幕沒有鍵盤：不寫 Shift＋空白鍵（U34） -->
+						<p class="more-hint">{touchScreen ? m.editor_return_on_stop_hint_touch() : m.editor_return_on_stop_hint()}</p>
 					</div>
 				{/if}
 			</div>
@@ -1643,7 +1644,7 @@
 		{/if}
 		{#if view === 'practice'}
 			<div class="practice-host">
-				<Practice date={practiceDate} ondate={(d) => (practiceDate = d)} {narrow} />
+				<Practice date={practiceDate} ondate={(d) => (practiceDate = d)} {narrow} onarrange={() => setView('edit')} />
 				{@render noticeToast()}
 			</div>
 		{/if}

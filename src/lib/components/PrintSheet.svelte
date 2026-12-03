@@ -19,6 +19,7 @@
 	import { both, KEYS } from '#lib/shortcuts.js';
 	import { printPage, PRINT_FEATURE } from '#lib/print.js';
 	import { host } from '#lib/host.js';
+	import { isTouchScreen } from '#lib/editor-layout.js';
 	import { untrack } from 'svelte';
 	import EightCountCueLine from './EightCountCueLine.svelte';
 	import Field from './Field.svelte';
@@ -37,6 +38,8 @@
 	let { flow, onclose, selected = null, print = printPage }: Props = $props();
 	/** App 裡（殼會印）：提示說按「列印」、存 PDF 走列印畫面的「分享」，沒有快捷鍵可說（#391）。 */
 	const shellPrints = host().shell.can(PRINT_FEATURE);
+	/** 觸控螢幕（手機、iPad）沒有鍵盤：不寫 ⌘P／Ctrl+P（U34）。 */
+	const touch = isTouchScreen();
 
 	/** 有隊員是這個全局角色才給選。 */
 	const roleChoices = $derived(
@@ -113,7 +116,7 @@
 					{/each}
 				</select>
 			</label>
-			<span class="muted">{shellPrints ? t.print_hint_app() : t.print_hint({ keys: both(KEYS.print) })}</span>
+			<span class="muted">{shellPrints ? t.print_hint_app() : touch ? t.print_hint_touch() : t.print_hint({ keys: both(KEYS.print) })}</span>
 			<span class="grow"></span>
 			<button type="button" class="primary" onclick={print}><Icon name="print" />{t.print_print()}</button>
 			<button type="button" onclick={close}>{t.print_close()}</button>
