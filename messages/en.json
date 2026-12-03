@@ -1168,6 +1168,8 @@
 	"editor_return_on_stop": "Return to play start on stop",
 	"editor_return_on_stop_hint": "The play start is where this playback began. Shift+Space does the opposite. Saved on this device.",
 	"editor_skip_timeline": "Skip to timeline",
+	"editor_skip_field": "Skip to performance surface",
+	"editor_skip_sidebar": "Skip to sidebar",
 	"editor_menu": "Menu",
 	"editor_share": "Share",
 	"editor_present": "Who's here",

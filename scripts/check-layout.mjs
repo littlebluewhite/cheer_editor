@@ -2753,7 +2753,7 @@ await check('兩張站位只差 2 拍：沒選到、滑鼠沒移上去時 ✕ �
 	return { ok: seen.放滿.length === 0 && seen['×1'].length === 0 && seen.倍數 === '×1.0', value: seen };
 });
 
-await check('滑鼠點過「時間軸縮小」再按真的空白鍵：播放，不會又縮小一次（放開空白鍵不算按下按鈕）', async () => {
+await check('#432 滑鼠點過「時間軸縮小」再按真的空白鍵：跟一般網頁一樣再按一次（又縮小一次），不播放（U131）', async () => {
 	await setViewport(1440, 900);
 	await openSample();
 	const btn = await js(`const r = document.querySelector('.timeline [aria-label="時間軸縮小"]').getBoundingClientRect();
@@ -2768,7 +2768,7 @@ await check('滑鼠點過「時間軸縮小」再按真的空白鍵：播放，�
 	const playing = await js(`return !!document.querySelector('button[aria-label="暫停"]')`);
 	const after = await zoom();
 	await js(`document.querySelector('button[aria-label="暫停"]')?.click()`);
-	return { ok: focused === '時間軸縮小' && playing && after === before, value: { 焦點: focused, 播放: playing, 倍數: `${before} → ${after}` } };
+	return { ok: focused === '時間軸縮小' && !playing && after !== before, value: { 焦點: focused, 播放: playing, 倍數: `${before} → ${after}` } };
 });
 
 /** 真的滾輪，按著修飾鍵（CDP modifiers：2 Ctrl、4 ⌘、8 Shift）。 */
@@ -5775,6 +5775,130 @@ await check('#434 英文首頁（沒登入、登入）390、768 寬：「Guide (
 	}
 	await setViewport(1440, 1000);
 	return { ok: bad.length === 0, value: bad };
+});
+
+// ---------- 鍵盤和無障礙（#432）：LAYOUT_ONLY='#432' 只跑這幾條 ----------
+/** 真的按一下空白鍵（按下、放開）：瀏覽器的按鈕、勾選框是放開時才算按。 */
+async function pressSpace() {
+	for (const type of ['keyDown', 'keyUp'])
+		await send('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: type === 'keyDown' ? ' ' : undefined });
+	await sleep(300);
+}
+/** 真的按一下 Tab（shift：Shift＋Tab）。 */
+async function pressTab(shift = false) {
+	for (const type of ['keyDown', 'keyUp'])
+		await send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: shift ? 8 : 0 });
+	await sleep(150);
+}
+
+await check('#432 焦點在節拍器、重複上按真的空白鍵：勾、取消勾，不播放（B22、U131）', async () => {
+	await setViewport(1440, 900);
+	await openSample();
+	const value = {};
+	for (const [label, cls] of [['節拍器', 'metronome'], ['重複', 'repeat']]) {
+		const box = `document.querySelector('.transport .toggle.${cls} input')`;
+		const before = await js(`const i = ${box}; i.focus(); return { on: i.checked, disabled: i.disabled, focused: document.activeElement === i };`);
+		if (before.disabled) { value[label] = '灰的（這裡不能重複）'; continue; }
+		await pressSpace();
+		const after = await js(`return { on: ${box}.checked, playing: !!document.querySelector('button[aria-label="暫停"]') };`);
+		await js(`document.querySelector('button[aria-label="暫停"]')?.click()`);
+		value[label] = { 焦點在上面: before.focused, 勾: `${before.on} → ${after.on}`, 播放: after.playing, ok: before.focused && after.on !== before.on && !after.playing };
+	}
+	await js(`const i = document.querySelector('.transport .toggle.metronome input'); if (i.checked) i.click();`);
+	// 節拍器一定要勾得到；重複是灰的就不算
+	return { ok: value.節拍器?.ok === true && (typeof value.重複 === 'string' || value.重複?.ok === true), value };
+});
+
+await check('#432 滑鼠點過色條再按真的空白鍵：播放，不會又按一次色條（時間軸上選東西的按鈕照樣播放，U131）', async () => {
+	await setViewport(1440, 900);
+	await openSample();
+	const bar = await js(`const b = document.querySelector('[data-lane] .bar'); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.left + Math.min(r.width / 2, 20), y: r.top + r.height / 2 };`);
+	if (!bar) return { ok: false, value: '範例流程沒有色條' };
+	await click(bar.x, bar.y);
+	const focused = await js(`return !!document.activeElement?.classList.contains('bar')`);
+	await pressSpace();
+	const playing = await js(`return !!document.querySelector('button[aria-label="暫停"]')`);
+	await js(`document.querySelector('button[aria-label="暫停"]')?.click()`);
+	return { ok: focused && playing, value: { 焦點在色條: focused, 播放: playing } };
+});
+
+await check('#432 用鍵盤打開「選單」：焦點在第一項；一直按 Tab 走出小窗，小窗就關起來（U129）', async () => {
+	await setViewport(1440, 900);
+	await openSample();
+	await js(`document.querySelector('.topbar .menu').focus()`);
+	await press('Enter');
+	const first = await js(`const pop = document.querySelector('.menu-pop'); return { 開著: !!pop, 焦點在小窗裡: !!pop && pop.contains(document.activeElement) };`);
+	const steps = [];
+	for (let i = 0; i < 12; i++) {
+		await pressTab();
+		const s = await js(`const pop = document.querySelector('.menu-pop'); const a = document.activeElement;
+			return { open: !!pop, inside: !!pop && pop.contains(a), at: (a?.getAttribute('aria-label') || a?.textContent || '').trim().slice(0, 8) };`);
+		steps.push(s);
+		if (!s.inside) break;
+	}
+	const last = steps.at(-1);
+	await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+	return { ok: first.開著 && first.焦點在小窗裡 && !!last && !last.inside && !last.open, value: { 打開: first, 走過: steps.map((s) => `${s.at}${s.open ? '（開著）' : '（關了）'}`).join(' → ') } };
+});
+
+await check('#432 「⋯」小窗：用鍵盤打開焦點在第一項，Shift＋Tab 走回「⋯」不關，再走出去就關（U129）', async () => {
+	await setViewport(1440, 900);
+	await openSample();
+	await js(`document.querySelector('.transport .more').focus()`);
+	await press('Enter');
+	const first = await js(`return { 開著: !!document.querySelector('.more-pop'), 焦點: document.activeElement?.getAttribute('aria-label') };`);
+	await pressTab(true);
+	const back = await js(`return { 開著: !!document.querySelector('.more-pop'), 焦點在更多: document.activeElement === document.querySelector('.transport .more') };`);
+	await pressTab(true);
+	const out = await js(`return { 開著: !!document.querySelector('.more-pop') };`);
+	await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+	return { ok: first.開著 && first.焦點 === '延遲校正（毫秒）' && back.開著 && back.焦點在更多 && !out.開著, value: { first, back, out } };
+});
+
+await check('#432 名單只佔一列 Tab 站點：從第一列的圓圈 Tab 到出名單只停第一列的 6 格（「往上」是灰的）（U27）', async () => {
+	await setViewport(1440, 900);
+	await openSample();
+	await js(`document.getElementById('tab-members').click()`);
+	await sleep(300);
+	const n = await js(`return document.querySelectorAll('.members ol > li').length`);
+	const stops = await tabStops('.members ol > li .no', '.members ol');
+	return { ok: n >= 2 && stops.length === 6 && stops.every((s) => s.名.includes('第 1 位')), value: { 隊員: n, 停的格子: stops.map((s) => s.名).join(' → ') } };
+});
+
+await check('#432 打開流程後焦點在最前面的標題；頭三下 Tab 是略過連結「跳到場地」「跳到右邊欄」「跳到時間軸」，出現在左上角、看得到，按 Enter 跳到那一區（U27、U51）', async () => {
+	await setViewport(1440, 900);
+	await openSample();
+	const entered = await js(`return document.activeElement?.tagName === 'H1'`);
+	const seen = [];
+	for (let i = 0; i < 3; i++) {
+		await pressTab();
+		seen.push(await js(`const a = document.activeElement; const r = a.getBoundingClientRect();
+			return { 字: a.textContent.trim(), 看得到: a.classList.contains('skip') && r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.width > 0 };`));
+	}
+	await press('Enter');
+	const landed = await js(`return document.activeElement?.matches('.timeline-host') ?? false`);
+	return {
+		ok: entered && seen.map((s) => s.字).join('|') === '跳到場地|跳到右邊欄|跳到時間軸' && seen.every((s) => s.看得到) && landed,
+		value: { 進來焦點在標題: entered, 走過: seen, 按跳到時間軸到時間軸: landed }
+	};
+});
+
+await check('#432 隊員分頁開著，從上方列的「編輯」一直按 Tab 到時間軸的第一條色條：名單只佔一列，3 位隊員 40 下以內（今天是 38；實測 4 位時 59 下，U27）', async () => {
+	await setViewport(1440, 900);
+	await openSample();
+	await js(`document.getElementById('tab-members').click()`);
+	await sleep(300);
+	// 復原可能是灰的（灰的按鈕停不到焦點）：從它前一顆「編輯」開始，少算一下
+	await js(`[...document.querySelectorAll('.topbar button')].find((b) => b.textContent.trim() === '編輯').focus()`);
+	let n = 0;
+	for (; n < 120; n++) {
+		if (await js(`return !!document.activeElement?.matches('[data-lane] .bar')`)) break;
+		await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+		await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+		await sleep(40);
+	}
+	const people = await js(`return document.querySelectorAll('.members ol > li').length`);
+	return { ok: n <= 40, value: { 隊員: people, 按了幾下Tab: n } };
 });
 
 if (pageErrors.length) {

@@ -446,6 +446,7 @@
 					<button
 						type="button"
 						class="seg {span.segment.kind}"
+						data-plays-on-space
 						class:missing
 						class:short={span.durationSec * px - 2 < SEG_MIN_W}
 						style:left={`${span.startSec * px}px`}

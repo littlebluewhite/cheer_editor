@@ -1534,8 +1534,8 @@ describe('編輯器首頁', () => {
 		expect(screen.getByText('臺灣盃')).toBeTruthy();
 		expect(document.querySelectorAll('[data-strip-number]')).toHaveLength(5);
 		expect(screen.queryByRole('radio')).toBeNull();
-		// 場地上的「整個場地」是縮放鈕，不是換場地
-		expect(screen.queryAllByText(/場地/, { selector: 'button' }).map((b) => b.textContent)).toEqual(['整個場地']);
+		// 場地上的「整個場地」是縮放鈕，不是換場地（「跳到場地」是略過連結）
+		expect(screen.queryAllByText(/場地/, { selector: 'button:not(.skip)' }).map((b) => b.textContent)).toEqual(['整個場地']);
 	});
 
 	it('新建表單名字、條數都錯：兩個欄位都標紅，下面各寫自己的錯；改好名字只收名字的', async () => {

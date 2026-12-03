@@ -1168,6 +1168,8 @@
 	"editor_return_on_stop": "停下來回到起播點",
 	"editor_return_on_stop_hint": "起播點是這次開始播的地方。Shift＋空白鍵做相反的事。存在這台裝置。",
 	"editor_skip_timeline": "跳到時間軸",
+	"editor_skip_field": "跳到場地",
+	"editor_skip_sidebar": "跳到右邊欄",
 	"editor_menu": "選單",
 	"editor_share": "分享",
 	"editor_present": "誰開著",
