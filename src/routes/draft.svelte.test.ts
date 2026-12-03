@@ -491,6 +491,8 @@ describe('「未存」只看流程內容（#406）', () => {
 
 describe('只打開一支流程看看、沒改：「最後改」的時間和順序都不變（B27）', () => {
 	const song = new Uint8Array(4096).fill(7);
+	/** 「同一個檔」：只寫一次。ZIP 裡記寫的時間（2 秒一格），兩次寫剛好跨格位元組就不同，草稿 id 跟著不同 */
+	const file = writeFlowFile(audioFlow(), { a1: song });
 	const OLD = new Date(2026, 10, 5, 14, 3);
 	const OTHER = new Date(2026, 10, 6, 9, 0);
 	type Drafts = ReturnType<typeof fakeDraftStore>;
@@ -535,12 +537,12 @@ describe('只打開一支流程看看、沒改：「最後改」的時間和順�
 				void drafts.all.set('current', { bytes: writeFlowFile(audioFlow(), {}), music: { 'audio/a1.mp3': song }, savedAt: OLD }),
 			fromRecent
 		],
-		['開過的流程檔（沒改過）', (drafts) => leftFile(drafts, writeFlowFile(audioFlow(), { a1: song }), false), fromRecent],
+		['開過的流程檔（沒改過）', (drafts) => leftFile(drafts, file, false), fromRecent],
 		[
 			'開過的流程檔（沒改過），再用「開啟流程檔」選同一個檔',
-			(drafts) => leftFile(drafts, writeFlowFile(audioFlow(), { a1: song }), false),
+			(drafts) => leftFile(drafts, file, false),
 			async () => {
-				await openFile(writeFlowFile(audioFlow(), { a1: song }));
+				await openFile(file);
 				await flush();
 			}
 		],
@@ -558,9 +560,9 @@ describe('只打開一支流程看看、沒改：「最後改」的時間和順�
 		],
 		[
 			'開檔時按「救回修改」',
-			(drafts) => leftFile(drafts, writeFlowFile(audioFlow(), { a1: song }), true),
+			(drafts) => leftFile(drafts, file, true),
 			async () => {
-				await openFile(writeFlowFile(audioFlow(), { a1: song }));
+				await openFile(file);
 				await fireEvent.click(await screen.findByRole('button', { name: '救回修改' }));
 				await flush();
 			}
