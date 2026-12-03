@@ -40,6 +40,7 @@ import { LOCAL, whatCanDo, type Abilities, type FlowSource } from '#lib/flow-sou
 import type { DroppedRecord } from '#lib/practice-rights.js';
 import type { TabChannel } from '#lib/tab-channel.js';
 import { host } from '#lib/host.js';
+import { isNarrowScreen } from '#lib/editor-layout.js';
 import { loadLastFlow, loadSaveTarget, loadTabFlow, saveLastFlow, saveSaveTarget, saveTabFlow } from '#lib/local-settings.js';
 import { SETTINGS_FEATURE } from '#lib/shell-settings.js';
 import { OPEN_FILE_FEATURE, takeOpenedFile } from '#lib/shell-open-file.js';
@@ -338,7 +339,9 @@ export class FlowFile {
 		};
 		if (r.kind === 'error') {
 			if (!fileName || !audioExtension(fileName)) return cannotOpen(reasonText(r));
-			// 拿音樂檔來開：說音樂要去段設定載入（首頁還沒有段，先建流程）
+			// 拿音樂檔來開：說音樂要去段設定載入（首頁還沒有段，先建流程）。
+			// 窄螢幕（手機）不能新建、沒有段列：叫人開教練傳來的流程檔，放音樂用電腦（U117）
+			if (isNarrowScreen()) return cannotOpen(m.file_is_audio_phone());
 			return cannotOpen(session.flow ? m.file_is_audio_editing() : m.file_is_audio_home());
 		}
 		// 首頁丟掉、還能復原的那支先真的刪（打不開的檔不算開了，照樣能復原）：開的可能就是同一個檔（草稿 id 一樣），

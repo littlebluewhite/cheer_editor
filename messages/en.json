@@ -1690,6 +1690,7 @@
 	"file_draft": "Draft",
 	"file_is_audio_editing": "This is a music file, not a routine file. To add music, click a segment in the segment bar and press “Load music file” in the segment settings",
 	"file_is_audio_home": "This is a music file, not a routine file. Create a routine first, then click a segment in the segment bar and press “Load music file” in the segment settings",
+	"file_is_audio_phone": "This is a music file, not a routine file. Open the routine file (.zip) your coach sent; to add music, open the routine on a computer or a landscape iPad",
 	"file_current_untouched": "your current routine wasn't changed",
 	"file_other_tab": "This routine is being edited in another tab",
 	"file_quoted": "“{name}”",

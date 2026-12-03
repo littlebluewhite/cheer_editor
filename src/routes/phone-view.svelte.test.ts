@@ -948,4 +948,27 @@ describe('為什麼不能編：照螢幕寫轉成橫的、太窄或太矮', () =
 		expect(why()).toContain('檢視模式・只能看');
 		expect(why()).not.toContain('像素');
 	});
+
+	it('大 iPad 直拿（1024×1366 觸控）：寬、高都夠，也是檢視畫面，寫請轉成橫的（U123）', async () => {
+		screenOf(1024, 1366, true);
+		await openOnPhone();
+		expect(why()).toContain('請轉成橫的');
+	});
+});
+
+describe('手機開到音樂檔（U117）', () => {
+	const PHONE_AUDIO = '這是音樂檔，不是流程檔。請開教練傳來的流程檔（.zip）；要放音樂，請用電腦或橫拿的 iPad 打開流程';
+
+	it('首頁：不叫人「先建好流程、點段列」（手機不能新建、沒有段列），叫人開教練傳來的流程檔', async () => {
+		render(Page, editorPage(null).props);
+		await flush();
+		await openFile(new TextEncoder().encode('ID3'), '開啟流程檔', '主歌.mp3');
+		expect(screen.getByRole('alert').textContent).toBe(`打不開「主歌.mp3」：${PHONE_AUDIO}`);
+	});
+
+	it('檢視畫面從選單開：一樣的說法，目前的流程沒有動到', async () => {
+		await openOnPhone();
+		await openFile(new TextEncoder().encode('ID3'), '開啟流程檔', '主歌.mp3');
+		expect(screen.getByRole('status').textContent).toBe(`打不開「主歌.mp3」：${PHONE_AUDIO}；目前的流程沒有動到`);
+	});
 });

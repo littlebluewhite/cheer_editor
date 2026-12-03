@@ -38,6 +38,10 @@ export function autoInspectorWidth(windowW: number, fieldHostH: number, aspect: 
  */
 export const NARROW_SCREEN =
 	'screen and (max-width: 1023px), screen and (max-height: 599px), screen and (pointer: coarse) and (orientation: portrait)';
+/** 現在是窄螢幕（NARROW_SCREEN）：不能新建、不能編。沒有 matchMedia（伺服器上）就當不是。 */
+export function isNarrowScreen(): boolean {
+	return typeof matchMedia === 'function' && matchMedia(NARROW_SCREEN).matches;
+}
 /** 觸控螢幕（iPad、手機）：主要的指標是手指。沒有 matchMedia（伺服器上）就當不是。 */
 export function isTouchScreen(): boolean {
 	return typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
