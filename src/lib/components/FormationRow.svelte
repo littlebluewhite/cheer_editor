@@ -18,6 +18,7 @@
 		formationAt,
 		formationTimes,
 		moveFormation,
+		nearestPosition,
 		snapToBeat,
 		timeWhy,
 		toSeconds,
@@ -116,6 +117,15 @@
 	/** 剛拖完：放開後瀏覽器接著送的 click 不算點縮圖。 */
 	let dragged = false;
 
+	/** 拖過頭停在半拍上的邊界：退到朝原位（fromSec）那邊的整拍；那一拍也不能放、或已經在原位就照原樣。 */
+	function wholeBeatToward(to: TimePosition, fromSec: number, legal: (p: TimePosition) => boolean): TimePosition {
+		const at = toSeconds(flow, to);
+		const beat = snapToBeat(flow, at);
+		if (Math.abs(beat - at) < 1e-9 || Math.abs(fromSec - at) < 1e-9) return to;
+		const back = nearestPosition(flow, (beat - at) * (fromSec - at) > 0 ? beat : 2 * at - beat);
+		return legal(back) ? back : to;
+	}
+
 	function startDrag(e: PointerEvent, id: string, sec: number) {
 		// 手指按在沒選中的縮圖上：一滑是捲時間軸，點一下選中才拖得動（docs/adr/0005-ipad-touch.md）。
 		if (e.button !== 0 || touchOnUnpicked(e, id === selectedId)) return;
@@ -126,7 +136,10 @@
 			(m) => {
 				if (drag && (drag.to || Math.abs(m.clientX - x) > DRAG_PX)) {
 					const legal = (p: TimePosition) => moveFormation(flow, id, p).kind === 'ok';
-					Object.assign(drag, farthestLegal(flow, sec, snapToBeat(flow, sec + (m.clientX - x) / pxPerSec, m.altKey), legal));
+					const r = farthestLegal(flow, sec, snapToBeat(flow, sec + (m.clientX - x) / pxPerSec, m.altKey), legal);
+					// 拖過頭停在邊界：邊界在半拍上也退到整拍（B30）；按著 Alt 照停半拍
+					if (r.clamped && !m.altKey) r.to = wholeBeatToward(r.to, sec, legal);
+					Object.assign(drag, r);
 				}
 			},
 			() => {

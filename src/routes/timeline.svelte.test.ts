@@ -204,6 +204,21 @@ describe('站位列雙擊插站位（#171）', () => {
 		expect(session.flow!.formations[1]).toMatchObject({ segmentId: 's1', at: 41 });
 	});
 
+	it('拖站位小圖拖過頭（拖到站位 1 前面）：停在站位 1 後面第一個整拍，不停在半拍；按著 Alt 才停在半拍（B30）', async () => {
+		const { session } = withWalk();
+		const thumb = () => screen.getByRole('button', { name: '站位 2' });
+		const drag = async (dx: number, altKey = false) => {
+			await fireEvent.pointerDown(thumb(), { clientX: 300, button: 0 });
+			await fireEvent.pointerMove(window, { clientX: 300 + dx, altKey });
+			await fireEvent.pointerUp(window, { clientX: 300 + dx, altKey });
+		};
+		// 站位 1 在 1-1：往左拖 20 秒，最遠到 1-2（第 2 個半拍），不是 1-1&
+		await drag(-20 * 16);
+		expect(session.flow!.formations[1]).toMatchObject({ segmentId: 's1', at: 2 });
+		await drag(-20 * 16, true);
+		expect(session.flow!.formations[1]).toMatchObject({ segmentId: 's1', at: 1 });
+	});
+
 	it('雙擊縮圖不會多插一張', async () => {
 		const { session } = withWalk();
 		await fireEvent.dblClick(screen.getByRole('button', { name: '站位 2' }), { clientX: 8 * 16 + 10 });
