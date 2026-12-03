@@ -2,11 +2,11 @@
 // 開檔、存檔、「沒存先問」的規則在編輯器 module 的流程檔測（src/lib/flow-file.test.ts）。
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { zipSync, strToU8 } from 'fflate';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createFlow, insertFormation, readFlowFile, writeFlowFile } from '#lib/core';
 import { flowOf } from '#lib/test-flows.js';
 import { createFakeEngine } from '#lib/audio/fake-engine.js';
-import type { FileSaver } from '#lib/file/save.js';
+import { createBrowserSaver, type FileSaver } from '#lib/file/save.js';
 import { audioFlow, editorPage, fakeSaver, openFile, flush, fromMenu } from '#lib/test-fakes.js';
 import { hasUnsavedChanges } from '#lib/unsaved.js';
 import { localStorageKey } from '#lib/paraglide/runtime.js';
@@ -110,6 +110,34 @@ describe('存檔', () => {
 		await fireEvent.click(screen.getByRole('button', { name: '存檔' }));
 		await flush();
 		expect(leave()).toBe(false);
+	});
+});
+
+describe('觸控螢幕存檔走分享選單（沒有存檔對話框的瀏覽器）', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+		for (const k of ['canShare', 'share'] as const) delete (navigator as unknown as Record<string, unknown>)[k];
+		for (const k of ['createObjectURL', 'revokeObjectURL'] as const) delete (URL as unknown as Record<string, unknown>)[k];
+	});
+
+	it('分享選單打不開（瀏覽器拒絕，不是按取消）：改成下載，提示說已改成下載，不說存檔失敗（B19）', async () => {
+		vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(pointer: coarse)', media: q, addEventListener() {}, removeEventListener() {} }));
+		Object.defineProperty(navigator, 'canShare', { value: () => true, configurable: true });
+		Object.defineProperty(navigator, 'share', { value: () => Promise.reject(new DOMException('Permission denied', 'NotAllowedError')), configurable: true });
+		// jsdom 沒有 createObjectURL
+		Object.defineProperty(URL, 'createObjectURL', { value: () => 'blob:x', configurable: true });
+		Object.defineProperty(URL, 'revokeObjectURL', { value: () => {}, configurable: true });
+		const downloads: string[] = [];
+		vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+			downloads.push(this.download);
+		});
+		render(Page, editorPage(null, { createSaver: () => createBrowserSaver() }).props);
+		await newFlow();
+		await ctrlS();
+		await flush();
+		expect(downloads).toEqual(['全國賽.zip']);
+		expect(screen.getByRole('status').textContent).toBe('分享選單打不開，已改成下載「全國賽.zip」');
 	});
 });
 
