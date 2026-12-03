@@ -1614,12 +1614,15 @@ const phoneView = () =>
 			return !!t && el.contains(t) && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth; };
 		const field = box(view.querySelector('.phone-field svg.field'));
 		const play = view.querySelector('.transport .play');
-		const row = box(view.querySelector('.now-eight'));
-		const v = { 場地: field, 播放鈕點得到: hit(play), 我點得到: hit(view.querySelector('#me-pick')), 前後八拍: row,
+		// 前後八拍那一格自己捲（.phone-eights）：那一格整個在畫面裡、這個八拍整列在那一格裡；下一個八拍在小手機上捲一下才看全
+		const row = box(view.querySelector('.phone-eights'));
+		const now = box(view.querySelector('.now-eight .slot.now'));
+		const v = { 場地: field, 播放鈕點得到: hit(play), 我點得到: hit(view.querySelector('#me-pick')), 前後八拍: row, 這個八拍: now,
 			有編輯開關: !!document.querySelector('.topbar .mode'), 畫面高: innerHeight };
 		// 直拿：場地在播放鈕上面；橫拿：場地在左邊
 		const f = view.querySelector('.phone-field svg.field').getBoundingClientRect(), p = play.getBoundingClientRect();
-		const inOrder = field.h >= 120 && (f.bottom <= p.top + 1 || f.right <= p.left + 1) && row.h > 0 && row.bottom <= innerHeight + 1;
+		const nowFits = !now || (now.top >= row.top - 1 && now.bottom <= row.bottom + 1);
+		const inOrder = field.h >= 120 && (f.bottom <= p.top + 1 || f.right <= p.left + 1) && row.h > 0 && row.bottom <= innerHeight + 1 && nowFits;
 		return { ok: inOrder && v.播放鈕點得到 && v.我點得到 && !v.有編輯開關, value: v };`);
 
 /** 手機的檢視畫面最下面那行「為什麼不能編」的字（#164）；看不到是 null。 */
