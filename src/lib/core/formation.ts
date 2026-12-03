@@ -123,7 +123,8 @@ export function placeGroup(
 	if (r.kind !== 'ok' || answered(o)) return r;
 	// 只看位置真的有改的人：插站位會把別人本來就太快的那段切成兩段，他沒動不能怪他
 	const before = groupPositions(flow, sec, Object.keys(moves));
-	const moved = new Set(Object.keys(moves).filter((id) => !samePos(before[id], moves[id])));
+	// 原本沒有位置（匯入的流程前面幾張可能沒寫這個人）算有改
+	const moved = new Set(Object.keys(moves).filter((id) => !before[id] || !samePos(before[id], moves[id])));
 	const was = new Set(fastWalks(flow).map(([f, w]) => `${f} ${w.memberId}`));
 	const fast = fastWalks(r.flow)
 		.filter(([f, w]) => moved.has(w.memberId) && !was.has(`${f} ${w.memberId}`))

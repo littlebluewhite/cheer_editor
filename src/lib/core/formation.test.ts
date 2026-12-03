@@ -891,6 +891,18 @@ describe('一組人移到新位置，會讓人走太快時先問（跟第 N 張�
 		expect(placeGroup(flow, 20, moves)).toEqual(moveGroup(flow, 20, moves));
 	});
 
+	it('匯入的流程站位 1 沒有小B 的位置、站位 2 才有：在兩張中間放小B 不會出錯，照樣放', () => {
+		const base = walking();
+		const flow: Flow = {
+			...base,
+			formations: base.formations.map((f) => (f.id === 'f1' ? { ...f, pos: { [A]: f.pos[A] } } : f))
+		};
+		const moves = { [B]: [-1, 0] as [number, number] };
+		const placed = moveGroup(flow, 18, moves);
+		expect(placed.kind).toBe('ok');
+		expect(placeGroup(flow, 18, moves)).toEqual(placed);
+	});
+
 	it('插在別人本來就走太快的那段中間、只放小B：不怪小A（小A 的位置沒改）', () => {
 		// 小A 19.6 秒出發、20 秒到站位 2，本來就太快；在 19.8 秒（走到一半）插一張，只挪小B 一點點
 		const flow = okFlow(
