@@ -73,7 +73,7 @@ describe('斷網照記，連上自動傳', () => {
 		await recordOne();
 		expect(bars()).toEqual(['沒有網路：還有 1 筆沒傳，連上網路會自動傳。']);
 		expect(dayRow('第 1 組 小美')).toEqual(['✓··沒傳']);
-		expect(s.offline.of('c1')!.records.map((r) => r.record.attempt.marks)).toEqual([{ p1: '✓' }]);
+		expect(s.offline.of('c1', 1)!.records.map((r) => r.record.attempt.marks)).toEqual([{ p1: '✓' }]);
 		expect(stored(s)).toEqual([]);
 
 		s.network('online');
@@ -81,7 +81,7 @@ describe('斷網照記，連上自動傳', () => {
 		expect(stored(s).map((r) => [r.attempt.marks, r.by])).toEqual([[{ p1: '✓' }, lin.email]]);
 		expect(bars()).toEqual(['都傳上去了。']);
 		expect(dayRow('第 1 組 小美')).toEqual(['✓··']);
-		expect(s.offline.of('c1')).toBeNull();
+		expect(s.offline.of('c1', 1)).toBeNull();
 	});
 
 	it('斷網時練習頁只有一條提示，跟上方列講法一樣（沒有網路），不說「連上才能改」（#436 U148）', async () => {
@@ -136,7 +136,7 @@ describe('斷網照記，連上自動傳', () => {
 		await settle();
 		expect(stored(again).map((r) => r.attempt.marks)).toEqual([{ p1: '✓' }]);
 		expect(dayRow('第 1 組 小美')).toEqual(['✓··']);
-		expect(offline.of('c1')).toBeNull();
+		expect(offline.of('c1', 1)).toBeNull();
 	});
 
 	it('斷網時按「＋ 記一次全上」：不問，直接開只有自己的一次', async () => {
@@ -172,7 +172,7 @@ describe('斷網時改、刪自己記的', () => {
 		await settle();
 		expect(stored(s).map((r) => r.attempt.marks)).toEqual([{ p1: '✓' }]);
 		expect(dayRow('第 1 組 小美')).toEqual(['✓··']);
-		expect(s.offline.of('c1')).toBeNull();
+		expect(s.offline.of('c1', 1)).toBeNull();
 	});
 
 	it('還沒傳的：直接改、刪這台的，不用送', async () => {
@@ -185,13 +185,13 @@ describe('斷網時改、刪自己記的', () => {
 		await fireEvent.click(screen.getByRole('button', { name: '存修改' }));
 		await settle();
 		expect(bars()).toEqual(['沒有網路：還有 1 筆沒傳，連上網路會自動傳。']);
-		expect(s.offline.of('c1')!.records.map((r) => r.record.attempt.marks)).toEqual([{ p1: '✓' }]);
-		expect(s.offline.of('c1')!.amends).toEqual([]);
+		expect(s.offline.of('c1', 1)!.records.map((r) => r.record.attempt.marks)).toEqual([{ p1: '✓' }]);
+		expect(s.offline.of('c1', 1)!.amends).toEqual([]);
 
 		await fireEvent.click(card('第 1 組 小美').getByRole('button', { name: '刪掉我的上一次' }));
 		await settle();
 		expect(bars()).toEqual(['沒有網路：記的會先存在這台，連上網路自動傳。']);
-		expect(s.offline.of('c1')).toBeNull();
+		expect(s.offline.of('c1', 1)).toBeNull();
 
 		// 刪了又救回：還是一筆沒傳的
 		await fireEvent.click(screen.getByRole('button', { name: '救回' }));
@@ -232,7 +232,7 @@ describe('傳不上去、登入過期', () => {
 		await recordOne();
 		expect(bars()).toEqual(['登入超過 30 天了：還有 1 筆沒傳，再登入一次就會傳。 再登入']);
 		expect(screen.getByRole('link', { name: '再登入' }).getAttribute('href')).toBe('/login');
-		expect(s.offline.of('c1')!.records.length).toBe(1);
+		expect(s.offline.of('c1', 1)!.records.length).toBe(1);
 		expect(dayRow('第 1 組 小美')).toEqual(['✓··沒傳']);
 	});
 });
@@ -252,7 +252,7 @@ describe('流程被刪了時還有沒傳的', () => {
 		await fireEvent.click(within(box).getByRole('button', { name: '知道了' }));
 		await settle();
 		expect(screen.getByRole('alert').textContent).toContain('「測試」被擁有者刪掉了。');
-		expect(s.offline.of('c1')).toBeNull();
+		expect(s.offline.of('c1', 1)).toBeNull();
 	});
 
 	it('斷線時流程被刪了、沒有沒傳的：連上就回首頁，黃條說被刪掉了', async () => {
@@ -282,13 +282,13 @@ describe('被收回時還有沒傳的', () => {
 		expect(box.textContent).toContain('這幾筆只在這台裝置上，按「知道了」就刪掉。要的話，先抄下來再補記。');
 		const row = within(box).getAllByRole('row')[1];
 		expect(within(row).getAllByRole('cell').map((c) => c.textContent)).toEqual([localDate(), '技巧·Lib', '第 1 組 小美', '✓··']);
-		expect(s.offline.of('c1')).not.toBeNull();
+		expect(s.offline.of('c1', 1)).not.toBeNull();
 
 		await fireEvent.click(within(box).getByRole('button', { name: '知道了' }));
 		await settle();
 		expect(screen.queryByRole('dialog')).toBeNull();
 		expect(screen.getByRole('alert').textContent).toContain('你已經不能打開「測試」。');
-		expect(s.offline.of('c1')).toBeNull();
+		expect(s.offline.of('c1', 1)).toBeNull();
 		expect(stored(s)).toEqual([]);
 	});
 });
@@ -302,6 +302,23 @@ function unsentOf(flowId: string, flowName: string, n: number): UnsentRecords {
 	});
 	return { flowId, flowName, records, amends: [], dropped: [] };
 }
+
+describe('換別人登入（#442）', () => {
+	it('王教練記的還沒傳、林教練在同一台登入：首頁不傳、不寫「N 筆沒傳」，打開流程也看不到，留在這台等王教練', async () => {
+		const wangs: UnsentRecords = { ...unsentOf('c1', '測試', 2), owner: 2 };
+		const offline = fakeOfflineStore({ unsent: [wangs] });
+		const s = await open(wangsFlow(), offline);
+		await settle();
+		expect(stored(s)).toEqual([]);
+		expect(dayRow('第 1 組 小美')).toEqual([]);
+		expect(bars()).toEqual([]);
+		expect(offline.of('c1', 2)).toEqual(wangs);
+		// 林教練自己記一次：照傳，記在林教練身上；王教練的還在
+		await recordOne();
+		expect(stored(s).map((r) => r.by)).toEqual([lin.email]);
+		expect(offline.of('c1', 2)).toEqual(wangs);
+	});
+});
 
 describe('首頁、登出', () => {
 	it('首頁雲端流程那一列右邊「N 筆沒傳」', async () => {
@@ -320,7 +337,7 @@ describe('首頁、登出', () => {
 		render(Page, editorPage(null, { server: fake.server, offline: offline.store }).props);
 		await settle();
 		expect(stored(fake).length).toBe(2);
-		expect(offline.of('c1')).toBeNull();
+		expect(offline.of('c1', 1)).toBeNull();
 		expect(screen.getByRole('button', { name: /^測試/ }).textContent).not.toContain('筆沒傳');
 	});
 
@@ -337,7 +354,7 @@ describe('首頁、登出', () => {
 		await fireEvent.click(screen.getByRole('button', { name: '練習' }));
 		await settle();
 		expect(stored(fake).length).toBe(1);
-		expect(offline.of('c1')).toBeNull();
+		expect(offline.of('c1', 1)).toBeNull();
 		expect(document.body.textContent).not.toContain('沒存進去');
 		expect(document.body.textContent).not.toContain('沒傳');
 	});
@@ -357,7 +374,7 @@ describe('首頁、登出', () => {
 		fake.network('online');
 		await settle();
 		expect(stored(fake).length).toBe(1);
-		expect(offline.of('c1')).toBeNull();
+		expect(offline.of('c1', 1)).toBeNull();
 	});
 
 	it('斷網時登出、這台還有沒傳的：小框叫人先連上網路', async () => {

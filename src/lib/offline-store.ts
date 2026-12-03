@@ -1,5 +1,6 @@
 // 離線存放的 adapter（#260，ADR 0011）：雲端流程還沒傳的成功率紀錄、沒存進去的清單存在這台，撐得過重新整理和關掉網頁。
-// 一支雲端流程一份（key 是流程的 id），帶著流程的名字（首頁、登出的框、登入頁列幾筆用）。
+// 一支雲端流程、一個記的使用者一份（unsentKey），帶著流程的名字（首頁、登出的框、登入頁列幾筆用）。
+// 還沒傳的紀錄跟著記的人走（#442，ADR 0026）：只有他登入時才傳、才看得到、才丟得掉（myUnsent）；登入頁算整台的。
 // 真的是 createIndexedDbOfflineStore（IndexedDB，跟草稿分開一個資料庫）；假的是 #lib/test-fakes.js 的 fakeOfflineStore。
 // 存的樣子帶版號（v）：之後的新版用 readUnsent 讀得懂舊版存的（讀不懂的不算）。
 // 這一層的 IndexedDB 不寫自動測試（jsdom 沒有 IndexedDB），改用手動檢查；存的樣子怎麼讀在 offline-store.test.ts。
@@ -17,6 +18,8 @@ export type AmendRequest = Extract<RoomRequest, { kind: 'changeRecords' | 'delet
 /** 一支雲端流程在這台還沒傳的。 */
 export interface UnsentRecords {
 	flowId: string;
+	/** 記的使用者的 id（#442）；修好之前存的沒有，下一個登入的人讀到時歸給他（myUnsent）。 */
+	owner?: number;
 	/** 流程的名字（存的時候的）。 */
 	flowName: string;
 	/** 記了、還沒傳上去的那幾次，和沒存進去時表上那一列（記的當下的動作、組的名字）。 */
@@ -54,11 +57,11 @@ export interface SignedInHere {
 export interface OfflineStore {
 	/** 每支流程這台還沒傳的（和沒存進去的清單），不照順序。讀不到是空的。 */
 	unsent(): Promise<UnsentRecords[]>;
-	/** 存一支流程的，蓋掉舊的；都空了就刪掉那一份。 */
+	/** 存一支流程、一個使用者的（unsentKey），蓋掉舊的；都空了就刪掉那一份。 */
 	saveUnsent(unsent: UnsentRecords): Promise<void>;
-	/** 一支流程的讀了改、存回去，中間別的分頁存不進來；沒存著的不叫 change。存不了吞掉。 */
-	updateUnsent(flowId: string, change: (now: UnsentRecords) => UnsentRecords): Promise<void>;
-	/** 全部丟掉（登出時選「丟掉，登出」）。 */
+	/** 一支流程、一個使用者的讀了改、存回去，中間別的分頁存不進來；沒存著的不叫 change。存不了吞掉。 */
+	updateUnsent(flowId: string, owner: number | undefined, change: (now: UnsentRecords) => UnsentRecords): Promise<void>;
+	/** 整台都丟掉，別人記的也是（App 的情境檔凍著這一句；登出選「丟掉，登出」只丟自己的，用 discardUnsent）。 */
 	clearUnsent(): Promise<void>;
 	/** 這台存的會被瀏覽器清掉（iPhone、iPad 的 Safari，不是從主畫面打開的），而且提醒還沒按過「知道了」。 */
 	needsHomeScreen(): boolean;
@@ -124,9 +127,38 @@ export function unsentCount(u: UnsentRecords): number {
 	return new Set([...u.records.map((r) => r.record.attempt.id), ...u.amends.flatMap((a) => a.ids)]).size;
 }
 
-/** 這台還有沒傳的紀錄的那幾支流程（登出前看；讀不到當作沒有）。 */
-export async function unsentFlows(store: OfflineStore): Promise<UnsentRecords[]> {
-	return (await store.unsent().catch(() => [])).filter((u) => unsentCount(u) > 0);
+/** 存在哪裡：流程 id，後面接記的人的 id（修好之前存的只有流程 id）。 */
+export function unsentKey(flowId: string, owner: number | undefined): string {
+	return owner === undefined ? flowId : `${flowId}_u${owner}`;
+}
+
+/**
+ * 這台這個使用者（owner）的還沒傳的（#442，ADR 0026）：別人記的不給。修好之前存的（沒記是誰）先歸給他：
+ * 存成他的（他那支流程已經有的合起來），再刪掉舊的那份。不知道是誰（null）什麼都不給、不歸。讀不到當作沒有。
+ */
+export async function myUnsent(store: OfflineStore, owner: number | null): Promise<UnsentRecords[]> {
+	if (owner === null) return [];
+	const all = await store.unsent().catch(() => []);
+	const mine = all.filter((u) => u.owner === owner);
+	for (const old of all.filter((u) => u.owner === undefined)) {
+		const i = mine.findIndex((u) => u.flowId === old.flowId);
+		const claimed = i < 0 ? { ...old, owner } : mergeUnsent(mine[i], old);
+		await store.saveUnsent(claimed);
+		await store.saveUnsent({ ...old, records: [], amends: [], dropped: [] });
+		if (i < 0) mine.push(claimed);
+		else mine[i] = claimed;
+	}
+	return mine;
+}
+
+/** 這台這個使用者還有沒傳的紀錄的那幾支流程（登出前看；讀不到當作沒有）。 */
+export async function unsentFlows(store: OfflineStore, owner: number | null): Promise<UnsentRecords[]> {
+	return (await myUnsent(store, owner)).filter((u) => unsentCount(u) > 0);
+}
+
+/** 丟掉這個使用者在這台的（登出時選「丟掉，登出」）：別人記的不動。 */
+export async function discardUnsent(store: OfflineStore, owner: number | null): Promise<void> {
+	for (const u of await myUnsent(store, owner)) await store.saveUnsent({ ...u, records: [], amends: [], dropped: [] });
 }
 
 /** 什麼都沒有了（那一份可以刪掉）。 */
@@ -172,6 +204,7 @@ export function readUnsent(value: unknown): UnsentRecords | null {
 	const list = <T>(x: T[] | undefined) => (Array.isArray(x) ? x : []);
 	return {
 		flowId: v.flowId,
+		...(typeof v.owner === 'number' && { owner: v.owner }),
 		flowName: typeof v.flowName === 'string' ? v.flowName : '',
 		records: list(v.records),
 		amends: list(v.amends),
@@ -221,21 +254,23 @@ export function createIndexedDbOfflineStore(): OfflineStore {
 		},
 		async saveUnsent(u) {
 			try {
-				await run(UNSENT, 'readwrite', (s) => (isEmptyUnsent(u) ? s.delete(u.flowId) : s.put(storedUnsent(u), u.flowId)));
+				const key = unsentKey(u.flowId, u.owner);
+				await run(UNSENT, 'readwrite', (s) => (isEmptyUnsent(u) ? s.delete(key) : s.put(storedUnsent(u), key)));
 			} catch {
 				// 存不了：只留在這個分頁
 			}
 		},
-		async updateUnsent(flowId, change) {
+		async updateUnsent(flowId, owner, change) {
+			const key = unsentKey(flowId, owner);
 			try {
 				await run(UNSENT, 'readwrite', (s) => {
-					const req = s.get(flowId);
+					const req = s.get(key);
 					req.onsuccess = () => {
 						const now = readUnsent(req.result);
 						if (!now) return;
 						const u = change(now);
-						if (isEmptyUnsent(u)) s.delete(flowId);
-						else s.put(storedUnsent(u), flowId);
+						if (isEmptyUnsent(u)) s.delete(key);
+						else s.put(storedUnsent(u), key);
 					};
 					return req;
 				});

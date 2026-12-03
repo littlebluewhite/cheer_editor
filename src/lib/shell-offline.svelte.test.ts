@@ -7,6 +7,7 @@ import { createIndexedDbOfflineStore, type OfflineCopy, type UnsentRecords } fro
 import { scenarioShell } from '#lib/scenario-shell.js';
 import { shellOfflineStore } from '#lib/shell-offline.js';
 import type { DroppedRecord } from '#lib/practice-rights.js';
+import type { Me } from '#lib/server-api.js';
 
 afterEach(() => {
 	delete window.__cheerShell;
@@ -65,7 +66,8 @@ describe('App 裡的離線存放', () => {
 
 	it('登出：離線副本和這台登入的是誰清掉，沒傳的紀錄留著（跟網頁版一樣）', async () => {
 		const { fake, store: s } = store('登出：離線副本和這台登入的是誰清掉，沒傳的紀錄留著');
-		const here = { me: { email: 'lin@example.com', name: '林教練', isAdmin: false }, cloudIds: ['c1'] };
+		// 修好 #442 之前存的樣子（沒有 id；App 的情境檔凍著）
+		const here = { me: { email: 'lin@example.com', name: '林教練', isAdmin: false } as Me, cloudIds: ['c1'] };
 		expect(await s.signedInHere()).toBeNull();
 		await s.saveSignedInHere(here);
 		expect(await s.signedInHere()).toEqual(here);

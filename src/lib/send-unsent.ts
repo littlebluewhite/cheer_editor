@@ -8,11 +8,11 @@ import { CORE_FINGERPRINT } from '#lib/core-fingerprint.js';
 import { unsentFlows, type OfflineStore, type UnsentRecords } from '#lib/offline-store.js';
 import type { CloudRecord, FlowRoom, ServerAdapter } from '#lib/server-api.js';
 
-/** 這台每支流程還沒傳的都試著傳一次；傳不上去的留在這台。 */
-export async function sendUnsent(server: Pick<ServerAdapter, 'openRoom'>, store: OfflineStore): Promise<void> {
-	for (const u of await unsentFlows(store)) {
+/** 這台這個使用者（owner）每支流程還沒傳的都試著傳一次；傳不上去的留在這台。別人記的不傳（#442）。 */
+export async function sendUnsent(server: Pick<ServerAdapter, 'openRoom'>, store: OfflineStore, owner: number | null): Promise<void> {
+	for (const u of await unsentFlows(store, owner)) {
 		const answered = await sendFlow(server.openRoom(u.flowId), u);
-		await store.updateUnsent(u.flowId, (now) => withoutSent(now, u, answered));
+		await store.updateUnsent(u.flowId, u.owner, (now) => withoutSent(now, u, answered));
 	}
 }
 

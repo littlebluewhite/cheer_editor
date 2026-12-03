@@ -20,7 +20,7 @@
 	import { host } from '#lib/host.js';
 	import { appDevice } from '#lib/app-shell.js';
 	import { browserNetwork, type NetworkAdapter } from '#lib/network.js';
-	import { unsentFlows, type OfflineStore, type UnsentRecords } from '#lib/offline-store.js';
+	import { discardUnsent, unsentFlows, type OfflineStore, type UnsentRecords } from '#lib/offline-store.js';
 	import { sendUnsent } from '#lib/send-unsent.js';
 	import {
 		cloudFailText,
@@ -136,8 +136,8 @@
 	/** 按登出：有網路先傳一次（跟首頁一樣，#436）；這台還有沒傳的紀錄就先問（小框），沒有就登出。 */
 	async function logout() {
 		unsentOnline = network.online();
-		if (unsentOnline) await sendUnsent(server, offline);
-		const left = await unsentFlows(offline);
+		if (unsentOnline) await sendUnsent(server, offline, me?.id ?? null);
+		const left = await unsentFlows(offline, me?.id ?? null);
 		if (left.length) unsentAtLogout = left;
 		else await signOut();
 	}
@@ -146,7 +146,7 @@
 		unsentAtLogout = null;
 		try {
 			await server.logout();
-			if (discard) await offline.clearUnsent();
+			if (discard) await discardUnsent(offline, me?.id ?? null);
 			// 離線副本跟著帳號：登出就清掉（#261）
 			await offline.clearCopies();
 			go(resolve('/'));
@@ -178,12 +178,12 @@
 		const asked = deleting;
 		busy = true;
 		try {
-			await sendUnsent(server, offline);
+			await sendUnsent(server, offline, me?.id ?? null);
 		} finally {
 			busy = false;
 		}
 		if (!asked || deleting !== asked) return;
-		const left = await unsentFlows(offline);
+		const left = await unsentFlows(offline, me?.id ?? null);
 		// 最後再看一次的時候按了取消：也不送
 		if (deleting !== asked) return;
 		if (!left.length) return requestDelete();
@@ -200,7 +200,7 @@
 				deleteError = m.users_mail_quota();
 				return;
 			}
-			if (discard) await offline.clearUnsent();
+			if (discard) await discardUnsent(offline, me?.id ?? null);
 			await offline.clearCopies();
 			requested = me?.email ?? '';
 			me = null;

@@ -57,6 +57,7 @@ import {
 	readUnsent,
 	storedCopy,
 	storedUnsent,
+	unsentKey,
 	type OfflineStore,
 	type SignedInHere,
 	type UnsentRecords
@@ -159,7 +160,7 @@ export function fakeShell(features: string[] = []): Shell {
  * 離線副本（#261）：copies（流程 id → 存進去的樣子，帶版號）、audio（流程 id → 音樂）、這台登入的是誰（here）。
  */
 export function fakeOfflineStore(init: { unsent?: UnsentRecords[]; volatile?: boolean } = {}) {
-	const all = new Map<string, unknown>((init.unsent ?? []).map((u) => [u.flowId, storedUnsent(u)]));
+	const all = new Map<string, unknown>((init.unsent ?? []).map((u) => [unsentKey(u.flowId, u.owner), storedUnsent(u)]));
 	const copies = new Map<string, unknown>();
 	const audio = new Map<string, Record<string, Uint8Array>>();
 	let here: SignedInHere | null = null;
@@ -169,11 +170,13 @@ export function fakeOfflineStore(init: { unsent?: UnsentRecords[]; volatile?: bo
 			return [...all.values()].flatMap((v) => readUnsent(structuredClone(v)) ?? []);
 		},
 		async saveUnsent(u) {
-			if (isEmptyUnsent(u)) all.delete(u.flowId);
-			else all.set(u.flowId, storedUnsent(u));
+			const key = unsentKey(u.flowId, u.owner);
+			if (isEmptyUnsent(u)) all.delete(key);
+			else all.set(key, storedUnsent(u));
 		},
-		async updateUnsent(flowId, change) {
-			const now = all.has(flowId) ? readUnsent(structuredClone(all.get(flowId))) : null;
+		async updateUnsent(flowId, owner, change) {
+			const key = unsentKey(flowId, owner);
+			const now = all.has(key) ? readUnsent(structuredClone(all.get(key))) : null;
 			if (now) await store.saveUnsent(change(now));
 		},
 		async clearUnsent() {
@@ -209,8 +212,8 @@ export function fakeOfflineStore(init: { unsent?: UnsentRecords[]; volatile?: bo
 			here = structuredClone(h);
 		}
 	};
-	/** 這支流程現在存著的（沒有是 null）。 */
-	const of = (flowId: string) => readUnsent(all.get(flowId));
+	/** 這支流程現在存著的（owner：記的使用者的 id，沒給是修好之前存的那種；沒有是 null）。 */
+	const of = (flowId: string, owner?: number) => readUnsent(all.get(unsentKey(flowId, owner)));
 	/** 這支流程的離線副本（沒有是 null）。 */
 	const copy = (flowId: string) => readCopy(copies.get(flowId));
 	/** 離線副本的流程 id，最早打開的在前。 */
@@ -269,7 +272,7 @@ export function fakePendingInput(): PendingInput & { pending: boolean; unsentFor
 }
 
 /** 假的伺服器上的一個使用者：設好密碼的才有 password；被停用的 disabled；自己要求刪除帳號的（#370）帶要求的時間（ISO）。 */
-export interface FakeUser extends Me {
+export interface FakeUser extends Omit<Me, 'id'> {
 	password?: string;
 	disabled?: boolean;
 	deleteRequested?: string;
@@ -787,7 +790,7 @@ export function fakeServer(
 		async me() {
 			if (state.unreachable) return undefined;
 			const u = signedInUser();
-			return u && !u.disabled ? { email: u.email, name: u.name, isAdmin: u.isAdmin } : null;
+			return u && !u.disabled ? { id: state.users.indexOf(u) + 1, email: u.email, name: u.name, isAdmin: u.isAdmin } : null;
 		},
 		async loginExpired() {
 			return !state.unreachable && !state.signedIn && state.expired;
@@ -1116,7 +1119,7 @@ export function fakeServer(
 			const u = state.signedIn ? find(state.signedIn) : undefined;
 			if (!u) return null;
 			u.name = name.trim();
-			return { email: u.email, name: u.name, isAdmin: u.isAdmin };
+			return { id: state.users.indexOf(u) + 1, email: u.email, name: u.name, isAdmin: u.isAdmin };
 		},
 		async changePassword(current, password) {
 			reachable();

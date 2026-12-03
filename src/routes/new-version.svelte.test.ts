@@ -140,7 +140,7 @@ describe('被新版擋住時能看最新的', () => {
 		const card = within(screen.getByRole('region', { name: '第 1 組 小美' }));
 		await fireEvent.click(card.getByRole('button', { name: '存這一次' }));
 		await settle();
-		expect(offline.of('c1')!.records.map((r) => r.record.attempt.marks)).toEqual([{ p1: '✓' }]);
+		expect(offline.of('c1', 1)!.records.map((r) => r.record.attempt.marks)).toEqual([{ p1: '✓' }]);
 		expect(stored(s)).toEqual([]);
 	});
 
@@ -227,7 +227,7 @@ describe('換成最新的時', () => {
 		release();
 		await settle();
 		await recordOne();
-		expect(offline.of('c1')!.records).toHaveLength(2);
+		expect(offline.of('c1', 1)!.records).toHaveLength(2);
 	});
 
 	it('換的時候在讀音樂、這個分頁沒有沒傳的，別的分頁記了一次：換上後這邊再記一次，別的分頁記的那次還在這台', async () => {
@@ -251,8 +251,8 @@ describe('換成最新的時', () => {
 		release();
 		await settle();
 		await recordOne();
-		expect(offline.of('c1')!.records.map((r) => r.record.attempt.id)).toContain('tothertab0001');
-		expect(offline.of('c1')!.records).toHaveLength(2);
+		expect(offline.of('c1', 1)!.records.map((r) => r.record.attempt.id)).toContain('tothertab0001');
+		expect(offline.of('c1', 1)!.records).toHaveLength(2);
 	});
 
 	it('換的時候在讀音樂、這個分頁記了一次，別的分頁也記了一次：兩邊的合起來，換上後再記一次，三次都在這台', async () => {
@@ -277,8 +277,8 @@ describe('換成最新的時', () => {
 		release();
 		await settle();
 		await recordOne();
-		expect(offline.of('c1')!.records.map((r) => r.record.attempt.id)).toContain('tothertab0001');
-		expect(offline.of('c1')!.records).toHaveLength(3);
+		expect(offline.of('c1', 1)!.records.map((r) => r.record.attempt.id)).toContain('tothertab0001');
+		expect(offline.of('c1', 1)!.records).toHaveLength(3);
 	});
 
 
@@ -332,14 +332,14 @@ describe('被新版擋住時能記，更新後自動傳', () => {
 
 		await recordOne();
 		expect(bars()).toEqual(['有新版：還有 1 筆沒傳，更新後自動傳。']);
-		expect(offline.of('c1')!.records).toHaveLength(1);
+		expect(offline.of('c1', 1)!.records).toHaveLength(1);
 		expect(stored(s)).toEqual([]);
 
 		close(s);
 		fake.state.fingerprint = CORE_FINGERPRINT;
 		const again = await open(offline, fake);
 		expect(stored(again).map((r) => r.attempt.marks)).toEqual([{ p1: '✓' }]);
-		expect(offline.of('c1')).toBeNull();
+		expect(offline.of('c1', 1)).toBeNull();
 		// 再打開一次也不會再傳一次
 		close(again);
 		await open(offline, fake);

@@ -238,14 +238,14 @@ describe('斷網打開離線副本', () => {
 		await fireEvent.click(screen.getByRole('button', { name: '第 1 組 小美 上法 成功' }));
 		await fireEvent.click(card.getByRole('button', { name: '存這一次' }));
 		await settle();
-		expect(o.offline.of('c2')!.records).toHaveLength(1);
+		expect(o.offline.of('c2', 1)!.records).toHaveLength(1);
 
 		o.state.flows[1].flow.name = '王教練改過的名字';
 		await network(o, 'online');
 		expect(greyBar()).toBeNull();
 		expect(o.page.session.flow?.name).toBe('王教練改過的名字');
 		expect((o.state.flows[1].records ?? []).map((r) => r.attempt.marks)).toEqual([{ p1: '✓' }]);
-		expect(o.offline.of('c2')).toBeNull();
+		expect(o.offline.of('c2', 1)).toBeNull();
 		// 還在練習頁
 		expect(screen.getByRole('button', { name: '練習' }).getAttribute('aria-pressed')).toBe('true');
 	});
@@ -308,7 +308,7 @@ describe('登出、被收回、被刪掉', () => {
 		await fireEvent.click(within(box).getByRole('button', { name: '知道了' }));
 		await settle();
 		expect(s.offline.copyIds()).toEqual(['c1']);
-		expect(s.offline.of('c2')).toBeNull();
+		expect(s.offline.of('c2', 1)).toBeNull();
 		expect(screen.getByRole('alert').textContent).toContain('你已經不能打開「王教練的流程」。');
 	});
 

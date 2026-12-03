@@ -46,6 +46,9 @@ const COOKIE_MAX_AGE: Duration = Duration::days(400);
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Me {
+    /// 使用者的 id：這台還沒傳的紀錄記下是誰記的（#442，ADR 0026）。
+    #[ts(type = "number")]
+    pub id: i64,
     pub email: String,
     pub name: String,
     pub is_admin: bool,
@@ -135,6 +138,7 @@ pub async fn me_of(db: &sqlx::PgPool, user_id: i64) -> sqlx::Result<Me> {
             .fetch_one(db)
             .await?;
     Ok(Me {
+        id: user_id,
         email,
         name,
         is_admin,
@@ -516,6 +520,7 @@ pub async fn session(state: &AppState, token_hash: Vec<u8>) -> anyhow::Result<Op
         found.map(|(user_id, email, name, is_admin, expires_at)| SignedIn {
             user_id,
             me: Me {
+                id: user_id,
                 email,
                 name,
                 is_admin,

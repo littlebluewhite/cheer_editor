@@ -9,7 +9,7 @@
 // 我的帳號頁（它自己連伺服器）。
 
 import type { Editor } from '#lib/editor.svelte.js';
-import { unsentCount, unsentFlows, type OfflineCopy, type UnsentRecords } from '#lib/offline-store.js';
+import { discardUnsent, myUnsent, unsentCount, unsentFlows, type OfflineCopy, type UnsentRecords } from '#lib/offline-store.js';
 import { cloudFailText, signedOutError, type Me, type MyFlows } from '#lib/server-api.js';
 import { sendUnsent } from '#lib/send-unsent.js';
 import { m } from '#lib/paraglide/messages.js';
@@ -29,6 +29,8 @@ export class Home {
 	#rowNote = $state.raw<{ text: string; failed: boolean } | null>(null);
 	/** 正在把這台沒傳的紀錄傳上去（同時只傳一次）。 */
 	#sending: Promise<void> | null = null;
+	/** 正在問登入的是誰（load）。 */
+	#loading: Promise<void> | null = null;
 
 	constructor(editor: Editor) {
 		this.#editor = editor;
@@ -79,7 +81,22 @@ export class Home {
 	 * 問伺服器登入的是誰。伺服器說沒登入就是沒登入；問不到、問之前或問完時斷網：
 	 * 用這台記著的，首頁照樣列離線副本。
 	 */
-	async load() {
+	load(): Promise<void> {
+		return (this.#loading = this.#load());
+	}
+
+	/** 登入的人的 id（還在問就等問完）：還沒傳的紀錄只拿他的（#442）。沒登入、不知道是 null。 */
+	async myId(): Promise<number | null> {
+		await this.#loading;
+		return this.#id();
+	}
+
+	/** 登入的人的 id（這台記著的是修好之前存的沒有 id：不知道）。 */
+	#id(): number | null {
+		return this.#account?.id ?? null;
+	}
+
+	async #load() {
 		const { server, offline } = this.#editor.adapters;
 		const askedOnline = this.#editor.online;
 		const me = await server.me();
@@ -100,7 +117,7 @@ export class Home {
 		const { offline, server } = this.#editor.adapters;
 		let stale = false;
 		const readLocal = async () => {
-			const [list, kept] = await Promise.all([offline.unsent(), offline.copies()]);
+			const [list, kept] = await Promise.all([myUnsent(offline, me.id ?? null), offline.copies()]);
 			if (stale) return;
 			this.#unsentByFlow = Object.fromEntries(list.map((u) => [u.flowId, unsentCount(u)]));
 			this.#copies = kept;
@@ -137,7 +154,7 @@ export class Home {
 
 	/** 把這台沒傳的紀錄傳上去（#lib/send-unsent.js，傳不上去的留著）；已經在傳就等那一次。 */
 	#send(): Promise<void> {
-		this.#sending ??= sendUnsent(this.#editor.adapters.server, this.#editor.adapters.offline).finally(() => (this.#sending = null));
+		this.#sending ??= sendUnsent(this.#editor.adapters.server, this.#editor.adapters.offline, this.#id()).finally(() => (this.#sending = null));
 		return this.#sending;
 	}
 
@@ -157,7 +174,7 @@ export class Home {
 			return;
 		}
 		await offline.dropCopy(id);
-		await offline.updateUnsent(id, (now) => ({ ...now, records: [], amends: [], dropped: [] }));
+		await offline.updateUnsent(id, this.#id() ?? undefined, (now) => ({ ...now, records: [], amends: [], dropped: [] }));
 		const list = this.#myFlows;
 		if (list) this.#myFlows = { ...list, mine: list.mine.filter((c) => c.id !== id) };
 		this.#copies = this.#copies.filter((c) => c.flowId !== id);
@@ -177,7 +194,7 @@ export class Home {
 	/** 按登出：有網路先傳一次；這台還有沒傳的紀錄就先問（unsentAtLogout），沒有就登出。 */
 	async logout() {
 		if (this.#editor.online) await this.#send();
-		const left = await unsentFlows(this.#editor.adapters.offline);
+		const left = await unsentFlows(this.#editor.adapters.offline, this.#id());
 		if (left.length) this.#unsentAtLogout = left;
 		else await this.signOut();
 	}
@@ -212,7 +229,7 @@ export class Home {
 		const { server, offline } = this.#editor.adapters;
 		try {
 			await server.logout();
-			if (discard) await offline.clearUnsent();
+			if (discard) await discardUnsent(offline, this.#id());
 			// 離線副本跟著帳號：登出就清掉（#261）；草稿不屬於哪個帳號，留著
 			await offline.clearCopies();
 			this.#account = null;

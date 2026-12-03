@@ -34,7 +34,7 @@ import { musicKey, withMusic, type Draft, type DraftInfo, type DraftMusic } from
 import { flowFileName, type FileSaver, type PickedFile, type SaveOutcome } from '#lib/file/save.js';
 import type { Editor } from '#lib/editor.svelte.js';
 import { MAX_CLOUD_AUDIO_BYTES, type MusicLibrary } from '#lib/music-library.svelte.js';
-import { copiesToDrop, isEmptyUnsent, mergeUnsent, unsentCount, type OfflineCopy } from '#lib/offline-store.js';
+import { copiesToDrop, isEmptyUnsent, mergeUnsent, myUnsent, unsentCount, type OfflineCopy } from '#lib/offline-store.js';
 import { cloudFailText, signedOutError, type CloudFlow } from '#lib/server-api.js';
 import { LOCAL, whatCanDo, type Abilities, type FlowSource } from '#lib/flow-source.js';
 import type { DroppedRecord } from '#lib/practice-rights.js';
@@ -518,7 +518,9 @@ export class FlowFile {
 		// App 打開時先開離線副本（first）：不等音樂解碼好，先畫場地（#379）
 		const music = first ? this.#editor.musicLater(audio).music : await this.#editor.readMusic(audio);
 		// 讀完音樂才讀這台存著的：等的時候別的分頁記的也拿到
-		const stored = (await store.unsent()).find((u) => u.flowId === id);
+		// 只拿打開的人記的（#442）：別人記的不混進來、不替他傳
+		const owner = await this.#editor.home.myId();
+		const stored = (await myUnsent(store, owner)).find((u) => u.flowId === id);
 		if (!still()) return;
 		// 換成最新的（同一支）：沒傳的照開著的那支現在的，等音樂時記的、改的不會丟；這台存著的（別的分頁記的）也合進來
 		const old = this.#source;
@@ -533,7 +535,7 @@ export class FlowFile {
 			});
 		this.#start(flow, 'cloud', newDraftId(), music, null, !refresh);
 		const room = server.openRoom(id);
-		const cloud = new CloudSteps(room, found.step, this.#editor.session, found.role, { flowId: id, store, saved }, !!first);
+		const cloud = new CloudSteps(room, found.step, this.#editor.session, found.role, { flowId: id, owner: owner ?? undefined, store, saved }, !!first);
 		if (newVersion) cloud.knownNewVersion();
 		this.#source = copy ? { kind: 'offline', id, steps: cloud, savedAt: copy.savedAt } : { kind: 'cloud', id, steps: cloud };
 		this.#rememberLast();
@@ -713,7 +715,7 @@ export class FlowFile {
 		const open = new Set(cloudIds);
 		const gone = (await store.copies()).filter((c) => !open.has(c.flowId));
 		if (!gone.length) return;
-		const unsent = await store.unsent();
+		const unsent = await myUnsent(store, await this.#editor.home.myId());
 		const names: string[] = [];
 		const queue: { rows: DroppedRecord[]; then: () => void }[] = [];
 		const next = () => {

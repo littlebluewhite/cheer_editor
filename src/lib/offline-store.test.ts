@@ -2,8 +2,10 @@
 import { describe, expect, it } from 'vitest';
 import {
 	copiesToDrop,
+	discardUnsent,
 	isVolatileSafari,
 	mergeUnsent,
+	myUnsent,
 	readCopy,
 	readUnsent,
 	storedCopy,
@@ -12,6 +14,7 @@ import {
 	type OfflineCopy,
 	type UnsentRecords
 } from '#lib/offline-store.js';
+import { fakeOfflineStore } from '#lib/test-fakes.js';
 
 const row = { id: 'tabc123def456', date: '2026-11-07', action: '技巧·Lib', who: '第 1 組 小美', marks: '✓··', runThrough: false };
 const record = { actionId: 'x1', attempt: { id: 'tabc123def456', date: '2026-11-07', who: 'g1', practice: 'drill' as const, whole: true, marks: { p1: '✓' as const } } };
@@ -38,6 +41,7 @@ describe('離線存放存的樣子', () => {
 	it('存了再讀回來一樣；缺的欄位當空的；讀不懂的（沒有版號、不認得的版號）不算', () => {
 		const u: UnsentRecords = { flowId: 'c1', flowName: '測試', records: [{ record, row }], amends: [], dropped: [] };
 		expect(readUnsent(storedUnsent(u))).toEqual(u);
+		expect(readUnsent(storedUnsent({ ...u, owner: 3 }))).toEqual({ ...u, owner: 3 });
 		expect(readUnsent({ v: 1, flowId: 'c2' })).toEqual({ flowId: 'c2', flowName: '', records: [], amends: [], dropped: [] });
 		expect(readUnsent({ flowId: 'c1' })).toBeNull();
 		expect(readUnsent({ v: 99, flowId: 'c1' })).toBeNull();
@@ -142,5 +146,43 @@ describe('存的會被清掉（提醒加到主畫面）', () => {
 		expect(isVolatileSafari(IPAD, 0, false)).toBe(false);
 		expect(isVolatileSafari(IOS_CHROME, 5, false)).toBe(false);
 		expect(isVolatileSafari(ANDROID, 5, false)).toBe(false);
+	});
+});
+
+describe('還沒傳的紀錄跟著記的人走（#442）', () => {
+	const pack = (flowId: string, id: string, owner?: number): UnsentRecords => ({
+		flowId,
+		...(owner !== undefined && { owner }),
+		flowName: '區賽',
+		records: [{ record: { ...record, attempt: { ...record.attempt, id } }, row: { ...row, id } }],
+		amends: [],
+		dropped: []
+	});
+	const ids = (list: UnsentRecords[]) => list.map((u) => [u.flowId, u.owner, u.records.map((r) => r.record.attempt.id)]);
+
+	it('只拿自己的；修好之前存的歸給他（跟他同一支流程的合起來），舊的那份刪掉，別人的不動', async () => {
+		const offline = fakeOfflineStore({ unsent: [pack('c1', 'told000000001'), pack('c2', 'told000000002'), pack('c1', 'tmine00000001', 1), pack('c1', 'twang00000001', 2)] });
+		const mine = await myUnsent(offline.store, 1);
+		expect(ids(mine).sort()).toEqual([
+			['c1', 1, ['tmine00000001', 'told000000001']],
+			['c2', 1, ['told000000002']]
+		]);
+		expect(offline.of('c1')).toBeNull();
+		expect(offline.of('c2')).toBeNull();
+		expect(ids(await offline.store.unsent()).sort()).toEqual([...ids(mine), ['c1', 2, ['twang00000001']]].sort());
+		// 王教練之後登入：只拿到自己的
+		expect(ids(await myUnsent(offline.store, 2))).toEqual([['c1', 2, ['twang00000001']]]);
+	});
+
+	it('不知道是誰：什麼都不給，修好之前存的也不歸給誰', async () => {
+		const offline = fakeOfflineStore({ unsent: [pack('c1', 'told000000001'), pack('c1', 'twang00000001', 2)] });
+		expect(await myUnsent(offline.store, null)).toEqual([]);
+		expect(offline.of('c1')).toEqual(pack('c1', 'told000000001'));
+	});
+
+	it('登出選「丟掉」只丟自己的（修好之前存的歸給他，一起丟）', async () => {
+		const offline = fakeOfflineStore({ unsent: [pack('c1', 'told000000001'), pack('c1', 'tmine00000001', 1), pack('c1', 'twang00000001', 2)] });
+		await discardUnsent(offline.store, 1);
+		expect(ids(await offline.store.unsent())).toEqual([['c1', 2, ['twang00000001']]]);
 	});
 });

@@ -90,6 +90,8 @@ export type RoomLink = 'online' | RoomDown;
 /** 這台存著還沒傳的放在哪（#260）：這支流程的 id、離線存放，和打開時這台已經存著的。 */
 export interface KeepUnsent {
 	flowId: string;
+	/** 打開的使用者的 id（#442）：存的時候記下是他記的。不知道是誰是 undefined。 */
+	owner?: number;
 	store: OfflineStore;
 	saved?: UnsentRecords;
 }
@@ -422,6 +424,7 @@ export class CloudSteps {
 		if (!keep) return null;
 		return {
 			flowId: keep.flowId,
+			...(keep.owner !== undefined && { owner: keep.owner }),
 			flowName: this.#session.flow?.name ?? keep.saved?.flowName ?? '',
 			records: [...this.#unsent.values()],
 			amends: this.#pendingAmends(),

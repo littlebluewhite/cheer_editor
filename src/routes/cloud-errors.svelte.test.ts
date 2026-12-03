@@ -129,7 +129,7 @@ describe('雲端流程：伺服器回錯不寫「連不上伺服器」', () => {
 });
 
 describe('401：帳號被停用、在別的地方登出', () => {
-	const me: Me = { email: wang.email, name: wang.name, isAdmin: false };
+	const me: Me = { id: 2, email: wang.email, name: wang.name, isAdmin: false };
 	const signedOut = '你已經登出了（帳號可能被停用，或在別的地方登出了）。請再登入；一直登不進去請找管理員。';
 
 	/** 首頁，用真的 httpServer：/api/me 說是王教練，其他照 flows 回。 */

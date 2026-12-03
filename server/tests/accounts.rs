@@ -195,7 +195,7 @@ async fn create_admin_mails_a_link_then_set_password_login_me_logout(db: sqlx::P
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         me,
-        json!({ "email": "lin@example.com", "name": "林教練", "isAdmin": true })
+        json!({ "id": me["id"].as_i64().expect("有 id"), "email": "lin@example.com", "name": "林教練", "isAdmin": true })
     );
     let invited = cookie_pair(&cookie.expect("邀請設好密碼要登入"));
     assert_eq!(s.me(&invited).await.0, StatusCode::OK);
@@ -216,7 +216,7 @@ async fn create_admin_mails_a_link_then_set_password_login_me_logout(db: sqlx::P
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         me,
-        json!({ "email": "lin@example.com", "name": "林教練", "isAdmin": true })
+        json!({ "id": me["id"].as_i64().expect("有 id"), "email": "lin@example.com", "name": "林教練", "isAdmin": true })
     );
 
     let (status, _, _) = s.post("/api/logout", json!({}), Some(&cookie)).await;
@@ -421,6 +421,8 @@ async fn create_admin_for_someone_else_moves_admin_and_mails_a_new_password_link
 
     assert_eq!(s.me(&lin).await.1["isAdmin"], json!(false));
     assert_eq!(s.me(&wang).await.1["isAdmin"], json!(true));
+    // 每個人的 id 不一樣（這台還沒傳的紀錄照它分開存，#442）
+    assert_ne!(s.me(&lin).await.1["id"], s.me(&wang).await.1["id"]);
 
     // 管理員有密碼還進不去：再跑一次，寄設新密碼的信
     create_admin(&s.state, "wang@example.com", None)

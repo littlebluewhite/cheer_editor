@@ -217,7 +217,7 @@ describe('首頁和帳號（Node）', () => {
 		s.home.stay();
 		expect(s.home.unsentAtLogout).toBeNull();
 		expect(s.state.signedIn).toBe(lin.email);
-		expect(s.offline.of('c9')).not.toBeNull();
+		expect(s.offline.of('c9', 1)).not.toBeNull();
 		expect(s.offline.copyIds()).toEqual(['c1']);
 	});
 
@@ -231,7 +231,7 @@ describe('首頁和帳號（Node）', () => {
 		expect(s.home.unsentAtLogout).toBeNull();
 		expect(s.home.account).toBeNull();
 		expect(s.state.signedIn).toBeNull();
-		expect(s.offline.of('c1')).toBeNull();
+		expect(s.offline.of('c1', 1)).toBeNull();
 		expect(s.offline.copyIds()).toEqual([]);
 	});
 

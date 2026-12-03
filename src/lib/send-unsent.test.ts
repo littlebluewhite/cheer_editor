@@ -1,4 +1,5 @@
 // 要求刪除帳號前把這台沒傳的紀錄傳上去（#370）：伺服器、離線存放換成測試共用的假的。
+// 林教練是使用者 1、王教練是 2（假的伺服器照 users 的順序給 id）；修好之前存的（沒記是誰）傳的時候歸給林教練（#442）。
 // 帳號頁怎麼用它在 routes/account/account.svelte.test.ts。
 import { describe, expect, it } from 'vitest';
 import type { UnsentRecords } from '#lib/offline-store.js';
@@ -16,6 +17,34 @@ const recorded = (id: string): UnsentRecords['records'][number] => ({
 });
 
 describe('傳這台沒傳的紀錄', () => {
+	it('別人記的（#442）：王教練登入過期、林教練登入，王教練記的不傳、留在這台；林教練自己記的照傳', async () => {
+		const fake = fakeServer({
+			users: [lin, wang],
+			signedIn: lin.email,
+			flows: [{ id: 'c1', owner: wang.email, flow: libSample(), updatedAt: '2026-11-07T00:00:00Z', people: { [lin.email]: 'recorder' } }]
+		});
+		const wangs: UnsentRecords = { flowId: 'c1', owner: 2, flowName: '區賽', records: [recorded('twang00000001')], amends: [], dropped: [] };
+		const lins: UnsentRecords = { flowId: 'c1', owner: 1, flowName: '區賽', records: [recorded('tlin000000001')], amends: [], dropped: [] };
+		const offline = fakeOfflineStore({ unsent: [wangs, lins] });
+		await sendUnsent(fake.server, offline.store, 1);
+		expect(fake.state.flows[0].records?.map((r) => [r.attempt.id, r.by])).toEqual([['tlin000000001', lin.email]]);
+		expect(offline.of('c1', 2)).toEqual(wangs);
+		expect(offline.of('c1', 1)).toBeNull();
+	});
+
+	it('不知道登入的是誰（#442）：什麼都不傳', async () => {
+		const fake = fakeServer({
+			users: [lin],
+			signedIn: lin.email,
+			flows: [{ id: 'c1', owner: lin.email, flow: libSample(), updatedAt: '2026-11-07T00:00:00Z' }]
+		});
+		const old: UnsentRecords = { flowId: 'c1', flowName: '區賽', records: [recorded('tfirst0000001')], amends: [], dropped: [] };
+		const offline = fakeOfflineStore({ unsent: [old] });
+		await sendUnsent(fake.server, offline.store, null);
+		expect(fake.state.flows[0].records ?? []).toEqual([]);
+		expect(offline.of('c1')).toEqual(old);
+	});
+
 	it('等伺服器回答時別的分頁又記了一次：伺服器收了的拿掉，後記的那次留在這台', async () => {
 		const fake = fakeServer({
 			users: [lin],
@@ -24,7 +53,7 @@ describe('傳這台沒傳的紀錄', () => {
 		});
 		const offline = fakeOfflineStore({ unsent: [{ flowId: 'c1', flowName: '區賽', records: [recorded('tfirst0000001')], amends: [], dropped: [] }] });
 		fake.state.holdRoom = true;
-		const done = sendUnsent(fake.server, offline.store);
+		const done = sendUnsent(fake.server, offline.store, 1);
 		await flush();
 		// 打招呼回答了，記的那一批送出去、留著還沒回
 		fake.releaseRoom(true);
@@ -34,7 +63,7 @@ describe('傳這台沒傳的紀錄', () => {
 		fake.releaseRoom();
 		await done;
 		expect(fake.state.flows[0].records?.map((r) => r.attempt.id)).toEqual(['tfirst0000001']);
-		expect(offline.of('c1')!.records.map((r) => r.record.attempt.id)).toEqual(['tsecond000002']);
+		expect(offline.of('c1', 1)!.records.map((r) => r.record.attempt.id)).toEqual(['tsecond000002']);
 	});
 
 	it('伺服器沒照做的刪（記錄者刪別人記的，伺服器回答時那一次還在）：不算傳了，留在這台', async () => {
@@ -55,9 +84,9 @@ describe('傳這台沒傳的紀錄', () => {
 		});
 		const amend = { ids: ['twang00000001'], request: { kind: 'deleteRecords' as const, ids: ['twang00000001'] } };
 		const offline = fakeOfflineStore({ unsent: [{ flowId: 'c1', flowName: '區賽', records: [], amends: [amend], dropped: [] }] });
-		await sendUnsent(fake.server, offline.store);
+		await sendUnsent(fake.server, offline.store, 1);
 		expect(fake.state.flows[0].records?.filter((r) => !r.gone).map((r) => r.attempt.id)).toEqual(['twang00000001']);
-		expect(offline.of('c1')!.amends).toEqual([amend]);
+		expect(offline.of('c1', 1)!.amends).toEqual([amend]);
 	});
 	it('等伺服器回答時別的分頁改了那一次的記號（同一個 id）：伺服器收的是改之前的，改過的留在這台（下次送「改」）', async () => {
 		const fake = fakeServer({
@@ -67,7 +96,7 @@ describe('傳這台沒傳的紀錄', () => {
 		});
 		const offline = fakeOfflineStore({ unsent: [{ flowId: 'c1', flowName: '區賽', records: [recorded('tfirst0000001')], amends: [], dropped: [] }] });
 		fake.state.holdRoom = true;
-		const done = sendUnsent(fake.server, offline.store);
+		const done = sendUnsent(fake.server, offline.store, 1);
 		await flush();
 		fake.releaseRoom(true);
 		await flush();
@@ -78,8 +107,8 @@ describe('傳這台沒傳的紀錄', () => {
 		fake.releaseRoom();
 		await done;
 		// 伺服器上那一次已經有了（再記一次不會換）：改過的記號變成「改」留在這台，下次送
-		expect(offline.of('c1')!.records).toEqual([]);
-		expect(offline.of('c1')!.amends).toEqual([{ ids: ['tfirst0000001'], request: { kind: 'changeRecords', attempts: [changed.record] } }]);
+		expect(offline.of('c1', 1)!.records).toEqual([]);
+		expect(offline.of('c1', 1)!.amends).toEqual([{ ids: ['tfirst0000001'], request: { kind: 'changeRecords', attempts: [changed.record] } }]);
 	});
 
 	it('等刪的回答時別的分頁救回又刪了同一次：伺服器照做的那個刪拿掉，後來的救回、刪照先後留在這台', async () => {
@@ -93,7 +122,7 @@ describe('傳這台沒傳的紀錄', () => {
 		const restore = { ids: ['tmine00000001'], request: { kind: 'restoreRecords' as const, ids: ['tmine00000001'] } };
 		const offline = fakeOfflineStore({ unsent: [{ flowId: 'c1', flowName: '區賽', records: [], amends: [del], dropped: [] }] });
 		fake.state.holdRoom = true;
-		const done = sendUnsent(fake.server, offline.store);
+		const done = sendUnsent(fake.server, offline.store, 1);
 		await flush();
 		fake.releaseRoom(true);
 		await flush();
@@ -101,7 +130,7 @@ describe('傳這台沒傳的紀錄', () => {
 		await offline.store.saveUnsent({ ...u, amends: [del, restore, del] });
 		fake.releaseRoom();
 		await done;
-		expect(offline.of('c1')!.amends).toEqual([restore, del]);
+		expect(offline.of('c1', 1)!.amends).toEqual([restore, del]);
 	});
 	it('傳完要從這台存著的拿掉傳了的時候，別的分頁剛好又記了一次：後記的那次留在這台', async () => {
 		const fake = fakeServer({
@@ -117,13 +146,13 @@ describe('傳這台沒傳的紀錄', () => {
 		};
 		// 一次讀改存（別的分頁存的只能在前、在後）：別的分頁在它之前存
 		const update = offline.store.updateUnsent.bind(offline.store);
-		offline.store.updateUnsent = async (flowId, change) => {
+		offline.store.updateUnsent = async (flowId, owner, change) => {
 			await otherTab();
-			return update(flowId, change);
+			return update(flowId, owner, change);
 		};
-		await sendUnsent(fake.server, offline.store);
+		await sendUnsent(fake.server, offline.store, 1);
 		expect(fake.state.flows[0].records?.map((r) => r.attempt.id)).toEqual(['tfirst0000001']);
-		expect(offline.of('c1')!.records.map((r) => r.record.attempt.id)).toEqual(['tsecond000002']);
+		expect(offline.of('c1', 1)!.records.map((r) => r.record.attempt.id)).toEqual(['tsecond000002']);
 	});
 	it('一批刪伺服器只照做了一部分（記錄者連別人記的一起刪）：刪掉的拿掉，只留沒刪掉的那幾次（下次不再刪別人救回的）', async () => {
 		const wangs = recorded('twang00000001').record;
@@ -149,8 +178,8 @@ describe('傳這台沒傳的紀錄', () => {
 		const offline = fakeOfflineStore({
 			unsent: [{ flowId: 'c1', flowName: '區賽', records: [], amends: [{ ids, request: { kind: 'deleteRecords', ids } }], dropped: [] }]
 		});
-		await sendUnsent(fake.server, offline.store);
+		await sendUnsent(fake.server, offline.store, 1);
 		expect(fake.state.flows[0].records?.filter((r) => !r.gone).map((r) => r.attempt.id)).toEqual(['twang00000001']);
-		expect(offline.of('c1')!.amends).toEqual([{ ids: ['twang00000001'], request: { kind: 'deleteRecords', ids: ['twang00000001'] } }]);
+		expect(offline.of('c1', 1)!.amends).toEqual([{ ids: ['twang00000001'], request: { kind: 'deleteRecords', ids: ['twang00000001'] } }]);
 	});
 });

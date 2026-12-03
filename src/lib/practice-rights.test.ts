@@ -158,6 +158,8 @@ describe('練習的權限', () => {
 		const dropped = { id: 'tgone00000001', date: localDate(), action: '技巧·Lib', who: '第 1 組 小美', marks: '✓··', runThrough: false };
 		const saved: UnsentRecords = { flowId: 'c1', flowName: '測試', records: [], amends: [], dropped: [dropped] };
 		await offline.store.saveUnsent(saved);
+		// 首頁問過登入的是誰（林教練）：修好之前存的（沒記是誰）歸給他（#442）
+		await s.editor.home.load();
 		s.network('offline');
 		await s.editor.file.openCloud('c1');
 		await flush();

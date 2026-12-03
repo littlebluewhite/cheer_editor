@@ -5,7 +5,7 @@
 // 網頁版照舊用 #lib/offline-store.js 的 IndexedDB。
 
 import type { Shell } from '#lib/host.js';
-import { isEmptyUnsent, readCopy, readUnsent, storedCopy, storedUnsent, type OfflineStore, type SignedInHere } from '#lib/offline-store.js';
+import { isEmptyUnsent, readCopy, readUnsent, storedCopy, storedUnsent, unsentKey, type OfflineStore, type SignedInHere } from '#lib/offline-store.js';
 
 /** 「問殼」can() 的名字：殼會存離線存放。 */
 export const OFFLINE_FEATURE = 'offline';
@@ -32,12 +32,14 @@ export function shellOfflineStore(shell: Shell): OfflineStore {
 		async unsent() {
 			return (await read<unknown[]>('unsentList', undefined, [])).flatMap((v) => readUnsent(v) ?? []);
 		},
+		// 殼照給的 flowId 當檔名：給的是 unsentKey（流程 id 接記的人的 id，#442）
 		saveUnsent(u) {
-			return isEmptyUnsent(u) ? write(['unsentDrop', { flowId: u.flowId }]) : write(['unsentSave', { flowId: u.flowId, value: storedUnsent(u) }]);
+			const key = unsentKey(u.flowId, u.owner);
+			return isEmptyUnsent(u) ? write(['unsentDrop', { flowId: key }]) : write(['unsentSave', { flowId: key, value: storedUnsent(u) }]);
 		},
 		// App 只有一個網頁在寫（沒有別的分頁）：讀了再存就好
-		async updateUnsent(flowId, change) {
-			const now = (await this.unsent()).find((u) => u.flowId === flowId);
+		async updateUnsent(flowId, owner, change) {
+			const now = (await this.unsent()).find((u) => u.flowId === flowId && u.owner === owner);
 			if (now) await this.saveUnsent(change(now));
 		},
 		clearUnsent: () => write(['unsentClear']),
