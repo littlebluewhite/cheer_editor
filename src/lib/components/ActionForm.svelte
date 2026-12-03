@@ -207,8 +207,8 @@
 				const header = el.querySelector('header');
 				const panel = el.closest('.panel');
 				if (walkOnly && header && panel && header.getBoundingClientRect().top < panel.getBoundingClientRect().top) return;
-				el.querySelector('.grid')?.scrollIntoView({ block: 'nearest' });
-				header?.scrollIntoView({ block: 'nearest' });
+				el.querySelector('.grid')?.scrollIntoView?.({ block: 'nearest' });
+				header?.scrollIntoView?.({ block: 'nearest' });
 			});
 			return () => cancelAnimationFrame(frame);
 		};
