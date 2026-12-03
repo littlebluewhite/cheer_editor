@@ -1074,6 +1074,7 @@
 	"timeline_put_music_hint": "選一個音樂檔，就加好音樂段，長度照音樂算好。",
 	"timeline_loop": "重複",
 	"timeline_loop_hint": "拖出一段重複範圍（吸到整拍），重複自己打開；拖 A、B 改兩頭",
+	"timeline_loop_touch_made": "拉出了重複範圍 {a} 到 {b}，重複打開了；不要的話按播放列上的 ✕ 取消",
 	"timeline_play_start": "起播點：停下來回到這裡",
 	"timeline_eights": "八拍",
 	"timeline_zoom_hint": "{others}／{mac}＋滾輪、觸控板或 iPad 兩指捏合，也可以放大縮小",

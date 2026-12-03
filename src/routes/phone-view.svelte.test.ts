@@ -853,6 +853,31 @@ describe('手機的進度條', () => {
 		expect(where()).toBe('口號 1 0.0 秒');
 	});
 
+	it('在「⋯」裡按 A、B 設了重複範圍，關掉小窗：進度條上畫出 A 到 B 那一段；關掉重複變淡，✕ 拿掉就沒了（U118）', async () => {
+		await openOnPhone();
+		const band = () => bar().querySelector<HTMLElement>('[data-scrub-range]');
+		expect(band()).toBeNull();
+		await fireEvent.click(screen.getByRole('button', { name: '下一個八拍' }));
+		await fireEvent.click(screen.getByRole('button', { name: '更多播放選項' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'A：重複從播放頭開始' }));
+		await fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+		await fireEvent.click(screen.getByRole('button', { name: '下一個八拍' }));
+		await fireEvent.click(screen.getByRole('button', { name: '下一個八拍' }));
+		await fireEvent.click(screen.getByRole('button', { name: '更多播放選項' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'B：重複到播放頭' }));
+		await fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+		expect(screen.queryByRole('group', { name: '更多播放選項' })).toBeNull();
+		// 範例 4 個八拍 16 秒：2-1（4 秒）到 4-1（12 秒）
+		expect(parseFloat(band()!.style.left)).toBeCloseTo(25, 6);
+		expect(parseFloat(band()!.style.width)).toBeCloseTo(50, 6);
+		expect(band()!.classList.contains('off')).toBe(false);
+		await fireEvent.click(screen.getByRole('button', { name: '更多播放選項' }));
+		await fireEvent.click(screen.getByRole('checkbox', { name: /重複/ }));
+		expect(band()!.classList.contains('off')).toBe(true);
+		await fireEvent.click(screen.getByRole('button', { name: '拿掉重複範圍' }));
+		expect(band()).toBeNull();
+	});
+
 	it('橫拿的 iPad（一般版面）：檢視模式也有進度條，拖了一樣對齊八拍開頭；編輯時沒有', async () => {
 		vi.stubGlobal('matchMedia', () => ({ matches: false }));
 		const { session } = await openOnPhone();

@@ -1074,6 +1074,7 @@
 	"timeline_put_music_hint": "音楽ファイルを選ぶと音楽パートを追加し、長さを音楽に合わせます。",
 	"timeline_loop": "ループ",
 	"timeline_loop_hint": "ドラッグでループ範囲を作ると（拍単位にスナップ）、ループが自動でオンになります。A、B をドラッグすると両端を変更できます",
+	"timeline_loop_touch_made": "ループ範囲 {a}〜{b} を作り、ループをオンにしました。不要なら再生バーの ✕ で取り消せます",
 	"timeline_play_start": "再生開始位置：停止するとここに戻ります",
 	"timeline_eights": "エイトカウント",
 	"timeline_zoom_hint": "{others}／{mac}＋スクロールホイール、トラックパッド、iPad の 2 本指ピンチでも拡大縮小できます",

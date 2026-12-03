@@ -1760,6 +1760,41 @@ describe('播放', () => {
 		expect(parseFloat(band().style.width)).toBeCloseTo(102.4, 6);
 	});
 
+	it('手指在重複那一條上滑：照樣拉出範圍、重複打開，提示說拉出了範圍、按 ✕ 取消；滑鼠拖、拖把手、只點一下不提示（U122）', async () => {
+		await sample();
+		const strip = document.querySelector('[data-repeat-strip]')!;
+		const notice = () => screen.queryByRole('status')?.textContent ?? '';
+		// 滑鼠拖：不提示
+		await fireEvent.pointerDown(strip, { clientX: 3.3 * 16, button: 0, pointerId: 1, pointerType: 'mouse' });
+		await fireEvent.pointerMove(window, { clientX: 6.3 * 16, pointerId: 1, pointerType: 'mouse' });
+		await fireEvent.pointerUp(window, { clientX: 6.3 * 16, pointerId: 1, pointerType: 'mouse' });
+		expect(notice()).not.toContain('✕');
+		await fireEvent.click(screen.getByRole('button', { name: '拿掉重複範圍' }));
+		// 手指只點一下（沒拉出範圍）：不提示
+		await fireEvent.pointerDown(strip, { clientX: 3.3 * 16, button: 0, pointerId: 2, pointerType: 'touch' });
+		await fireEvent.pointerUp(window, { clientX: 3.3 * 16, pointerId: 2, pointerType: 'touch' });
+		expect(document.querySelector('[data-repeat-range]')).toBeNull();
+		expect(notice()).not.toContain('✕');
+		// 手指從右往左滑：拉出 2-1 到 3-1，提示
+		await fireEvent.pointerDown(strip, { clientX: 6.3 * 16, button: 0, pointerId: 3, pointerType: 'touch' });
+		await fireEvent.pointerMove(window, { clientX: 3.3 * 16, pointerId: 3, pointerType: 'touch' });
+		await fireEvent.pointerUp(window, { clientX: 3.3 * 16, pointerId: 3, pointerType: 'touch' });
+		expect(document.querySelector<HTMLElement>('[data-repeat-range]')!.style.left).toBe('51.2px');
+		expect((screen.getByLabelText('重複') as HTMLInputElement).checked).toBe(true);
+		expect(notice()).toContain('拉出了重複範圍 音樂 1 2-1 到 音樂 1 3-1');
+		expect(notice()).toContain('✕ 取消');
+		// 手指拖 B 的把手：改長度，不再提示
+		await fireEvent.click(screen.getByRole('button', { name: '拿掉重複範圍' }));
+		await fireEvent.pointerDown(strip, { clientX: 3.3 * 16, button: 0, pointerId: 4, pointerType: 'mouse' });
+		await fireEvent.pointerMove(window, { clientX: 6.3 * 16, pointerId: 4, pointerType: 'mouse' });
+		await fireEvent.pointerUp(window, { clientX: 6.3 * 16, pointerId: 4, pointerType: 'mouse' });
+		const before = notice();
+		await fireEvent.pointerDown(document.querySelector('[data-repeat-end="b"]')!, { clientX: 6.4 * 16, button: 0, pointerId: 5, pointerType: 'touch' });
+		await fireEvent.pointerMove(window, { clientX: 9.7 * 16, pointerId: 5, pointerType: 'touch' });
+		await fireEvent.pointerUp(window, { clientX: 9.7 * 16, pointerId: 5, pointerType: 'touch' });
+		expect(notice()).toBe(before);
+	});
+
 	it('拖 B 的把手：按在把手中間、只上下移，B 不會跑掉（照手指移了多少算，不照手指在哪）', async () => {
 		await sample();
 		const strip = document.querySelector('[data-repeat-strip]')!;

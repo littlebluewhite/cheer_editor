@@ -902,6 +902,8 @@
 				playing={playback.playing}
 				onplay={() => playback.play()}
 				onpause={() => playback.pause()}
+				range={playback.range?.b != null ? { a: playback.range.a, b: playback.range.b } : null}
+				repeat={playback.repeat}
 				fractionAt={scrubAt}
 			/>
 		{/snippet}

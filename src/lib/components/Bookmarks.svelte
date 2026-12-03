@@ -8,10 +8,11 @@
 	這裡只管版面和按鍵：怎麼用書籤、哪個正在播、要存的 A、B 問播放 module；同一個地方要閃哪個照流程核心回的 id。
 -->
 <script lang="ts">
-	import { MAX_CHARS, actionNameWhy, bookmarkAction, firstChars, bookmarkSeconds, positionWhy, type Bookmark, type TimePosition } from '#lib/core';
+	import { tick } from 'svelte';
+	import { MAX_CHARS, actionNameWhy, addBookmark, bookmarkAction, firstChars, bookmarkSeconds, positionWhy, type Bookmark, type TimePosition } from '#lib/core';
 	import { getEditor } from '#lib/editor.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { whyText } from '#lib/reason-text.js';
+	import { reasonText, whyText } from '#lib/reason-text.js';
 	import { composing } from '#lib/ime.js';
 	import { KEYS } from '#lib/shortcuts.js';
 	import { isTouchScreen } from '#lib/editor-layout.js';
@@ -40,7 +41,10 @@
 	let open = $state(false);
 	let openBtn = $state<HTMLButtonElement>();
 	function closeFold(by: 'outside' | 'escape') {
+		// 打名字時按 Esc 只收起欄位（小窗的 Esc 在捕獲階段先攔下，欄位自己收不到），再按一次才關小窗（U75）
+		if (by === 'escape' && naming) return cancelNaming();
 		open = false;
+		naming = null;
 		if (by === 'escape') openBtn?.focus();
 	}
 
@@ -93,8 +97,24 @@
 		const { a, b } = spot;
 		// A 剛好在一個動作開始的地方：名字先填那個動作的名字
 		const act = bookmarkAction(flow, a);
+		const name = act ? firstChars(whyText(actionNameWhy({ ...act, name: act.name.trim() })), MAX_CHARS.bookmarkName) : '';
+		// 這個地方已經有書籤：先講、閃那顆，不讓教練白打名字（U75）。流程核心先查位置、才查名字，只試不存
+		const r = addBookmark(flow, name, a, b);
+		if (r.kind === 'blocked' && r.bookmarkId) {
+			session.notice = reasonText(r);
+			flash(r.bookmarkId);
+			return;
+		}
 		naming = { kind: 'add', a, b };
-		text = act ? firstChars(whyText(actionNameWhy({ ...act, name: act.name.trim() })), MAX_CHARS.bookmarkName) : '';
+		text = name;
+	}
+
+	/** 按 Esc 不存、不改名：收起欄位，焦點回到打開它的鈕（存成書籤、那顆的 ✎）。滑鼠點 ✕ 不搬焦點（焦點在鈕上，空白鍵會再打開欄位、不播放）。 */
+	function cancelNaming() {
+		const n = naming;
+		naming = null;
+		// 等欄位換回鈕再給焦點
+		tick().then(() => document.getElementById(n?.kind === 'rename' ? `${chipId(n.id)}-rename` : `bookmark-${place}-add`)?.focus());
 	}
 
 	function commit() {
@@ -131,7 +151,7 @@
 		e.stopPropagation();
 		if (composing(e)) return;
 		if (e.key === 'Enter') commit();
-		else if (e.key === 'Escape') naming = null;
+		else if (e.key === 'Escape') cancelNaming();
 	}
 
 	const chipId = (id: string) => `bookmark-${place}-${id}`;
@@ -221,7 +241,13 @@
 					><span class="kind" aria-hidden="true">{s.b === null ? '↦' : '⟳'}</span><span class="nm">{bm.name}</span></button
 				>
 				{#if editable && managing}
-					<button type="button" class="mini" aria-label={m.bookmark_bar_rename({ name: bm.name })} onclick={() => ((naming = { kind: 'rename', id: bm.id }), (text = bm.name))}>✎</button>
+					<button
+						type="button"
+						class="mini"
+						id="{chipId(bm.id)}-rename"
+						aria-label={m.bookmark_bar_rename({ name: bm.name })}
+						onclick={() => ((naming = { kind: 'rename', id: bm.id }), (text = bm.name))}><Icon name="pencil" size={14} /></button
+					>
 					<button
 						type="button"
 						class="mini"
@@ -256,6 +282,7 @@
 			<button
 				type="button"
 				class="chip add"
+				id="bookmark-{place}-add"
 				aria-label={m.bookmark_bar_add()}
 				title={editable ? m.bookmark_bar_add_title() : m.bookmark_bar_add_view_only()}
 				disabled={!editable || !flow.segments.length}
@@ -505,8 +532,13 @@
 		color: #fff;
 		font: inherit;
 	}
+	/* 焦點框畫在整顆的圓框上（往裡加粗），不畫在欄位外面：欄位外面的框會蓋住右邊的字數、被小窗或那排切掉（U36） */
 	.naming input:focus {
 		outline: none;
+		box-shadow: none;
+	}
+	.naming:focus-within {
+		box-shadow: inset 0 0 0 1px var(--sel);
 	}
 	/* 手指：至少 32px */
 	@media (pointer: coarse) {

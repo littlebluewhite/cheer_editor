@@ -66,14 +66,25 @@ describe('書籤', () => {
 		});
 	});
 
-	it('名字空的、又存在已經有書籤的地方：提示講位置重複，欄位收起來，那顆書籤閃一下', async () => {
+	it('存在已經有書籤的地方：一按存成書籤就提示位置重複、那顆書籤閃一下，不開打名字的欄位（U75）', async () => {
 		const { session, playback } = setup(sample());
 		playback.setRange(2, 4);
 		await fireEvent.click(screen.getByRole('button', { name: /存成書籤/ }));
-		await fireEvent.keyDown(screen.getByRole('textbox', { name: '書籤名字' }), { key: 'Enter' });
 		expect(session.notice).toBe('這裡已經有書籤「翻騰」了');
 		expect(screen.queryByRole('textbox', { name: '書籤名字' })).toBeNull();
 		await vi.waitFor(() => expect(chip('翻騰').parentElement!.classList.contains('flash')).toBe(true));
+	});
+
+	it('打名字時別人（雲端、復原）在同一個地方存了書籤：按 Enter 照樣提示位置重複，欄位收起來，那顆書籤閃一下', async () => {
+		const { session, playback } = setup(sample());
+		playback.setRange(5, 6);
+		await fireEvent.click(screen.getByRole('button', { name: /存成書籤/ }));
+		session.ask.send({ name: 'addBookmark', args: ['別人存的', { segmentId: 's1', at: 20 }, { segmentId: 's1', at: 24 }] });
+		await fireEvent.input(screen.getByRole('textbox', { name: '書籤名字' }), { target: { value: '中段' } });
+		await fireEvent.keyDown(screen.getByRole('textbox', { name: '書籤名字' }), { key: 'Enter' });
+		expect(session.notice).toBe('這裡已經有書籤「別人存的」了');
+		expect(screen.queryByRole('textbox', { name: '書籤名字' })).toBeNull();
+		await vi.waitFor(() => expect(chip('別人存的').parentElement!.classList.contains('flash')).toBe(true));
 	});
 
 	it('英文畫面：A 是名字跟大類一樣（「舞蹈」）的動作，名字先填英文的大類', async () => {
@@ -129,6 +140,45 @@ describe('書籤', () => {
 			await fireEvent.click(chip('翻騰'));
 			expect(playback.range).toEqual({ a: 2, b: 4 });
 			expect(screen.queryByRole('button', { name: /翻騰/ })).toBeNull();
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it('上方列窄、在小窗裡改名時按 Esc：只取消改名，小窗還開著、焦點回到 ✎；再按一次 Esc 才關小窗（U75）', async () => {
+		vi.stubGlobal('matchMedia', (q: string) => ({ matches: false, media: q }));
+		try {
+			const { session } = setup(sample());
+			await fireEvent.click(screen.getByRole('button', { name: '書籤' }));
+			await fireEvent.click(screen.getByRole('button', { name: '管理' }));
+			await fireEvent.click(screen.getByRole('button', { name: '改書籤「翻騰」的名字' }));
+			const input = screen.getByRole('textbox', { name: '書籤名字' });
+			input.focus();
+			await fireEvent.input(input, { target: { value: '改一半' } });
+			await fireEvent.keyDown(input, { key: 'Escape' });
+			expect(screen.queryByRole('textbox', { name: '書籤名字' })).toBeNull();
+			expect(screen.getByRole('group', { name: '書籤' })).toBeTruthy();
+			await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: '改書籤「翻騰」的名字' })));
+			expect(session.flow!.bookmarks!.map((b) => b.name)).toEqual(['後面', '翻騰']);
+			await fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+			expect(screen.queryByRole('group', { name: '書籤' })).toBeNull();
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it('上方列窄、在小窗裡打新書籤的名字時按 Esc：只收起欄位，小窗還開著、焦點回到存成書籤', async () => {
+		vi.stubGlobal('matchMedia', (q: string) => ({ matches: false, media: q }));
+		try {
+			const { playback } = setup(sample());
+			playback.setRange(5, 6);
+			await fireEvent.click(screen.getByRole('button', { name: '書籤' }));
+			await fireEvent.click(screen.getByRole('button', { name: /存成書籤/ }));
+			const input = screen.getByRole('textbox', { name: '書籤名字' });
+			input.focus();
+			await fireEvent.keyDown(input, { key: 'Escape' });
+			expect(screen.queryByRole('textbox', { name: '書籤名字' })).toBeNull();
+			await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: /存成書籤/ })));
 		} finally {
 			vi.unstubAllGlobals();
 		}
