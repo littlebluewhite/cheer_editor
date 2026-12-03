@@ -143,14 +143,17 @@ describe('字數', () => {
 		expect(count(name)).toBe('3/20');
 	});
 
-	it('自訂任務角色：名稱旁邊顯示 n/8', async () => {
+	it('自訂任務角色：名稱旁邊顯示 n/20，英文名字打得完（U26）', async () => {
 		await setup();
 		await fireEvent.click(screen.getByRole('button', { name: '名詞對照表' }));
-		const name = screen.getByLabelText('任務角色名稱');
+		const name = screen.getByLabelText('任務角色名稱') as HTMLInputElement;
 		await type(name, '丟人的');
-		expect(count(name)).toBe('3/8');
+		expect(count(name)).toBe('3/20');
 		await fireEvent.submit(name.closest('form')!);
-		expect(count(screen.getByLabelText('「丟人的」的名稱'))).toBe('3/8');
+		expect(count(screen.getByLabelText('「丟人的」的名稱'))).toBe('3/20');
+		await type(name, 'Second flyer');
+		expect(name.value).toBe('Second flyer');
+		expect(count(name)).toBe('12/20');
 	});
 
 	it('流程名字被退回（清成空白）：字數寫欄位裡真的留下來的字（B28）', async () => {

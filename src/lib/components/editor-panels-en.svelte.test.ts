@@ -126,9 +126,14 @@ describe('英文畫面：段設定、流程設定、時間軸看不到中文', (
 		expect(document.querySelector('[data-walk]')!.getAttribute('aria-label')).toBe(
 			'Amy walks to formation 2: departs Music 1 2-1, arrives Music 1 3-1'
 		);
+		// 播放頭在 0：Cal 沒在動作裡，標籤跟別的標籤一樣大寫開頭（U127）
+		expect(document.querySelector('.idle-tag')!.textContent).toBe('Idle');
 		expectEnglish();
-		await fireEvent.click(screen.getByRole('button', { name: 'Insert 8-counts' }));
-		expect(screen.getByText('Insert at Music 1 1-1')).toBeTruthy();
+		// 按鈕寫「Insert counts」、小窗標題寫插的是八拍，不像插入段（U125）
+		const insert = screen.getByRole('button', { name: 'Insert 8-counts' });
+		expect(insert.textContent).toBe('Insert counts');
+		await fireEvent.click(insert);
+		expect(screen.getByText('Insert 8-counts at Music 1 1-1')).toBeTruthy();
 		expectEnglish();
 		await fireEvent.click(screen.getByRole('button', { name: 'Add a segment at the end' }));
 		expect(screen.getByRole('menuitem', { name: '+ Cheer segment' })).toBeTruthy();

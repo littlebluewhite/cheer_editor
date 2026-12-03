@@ -47,7 +47,7 @@ describe('tooLong：舊的字可以超過，改了不能更長', () => {
 		['memberName', 20, '隊員名字最多 20 個字'],
 		['actionName', 20, '動作名稱最多 20 個字'],
 		['formationName', 20, '站位名稱最多 20 個字'],
-		['roleName', 8, '任務角色名稱最多 8 個字'],
+		['roleName', 20, '任務角色名稱最多 20 個字'],
 		['note', 200, '備註最多 200 個字']
 	])('%s 太長：中文照舊', (field, max, text) => {
 		const why = tooLong(field, chars(max + 1));
@@ -78,9 +78,9 @@ describe('舊檔超過上限的名字，改短一點（還是超過）照收（N
 		expect(renameFormation(flow, id, chars(26)).kind).toBe('blocked');
 	});
 
-	it('任務角色名稱 10 字刪 1 個字', () => {
-		const flow = { ...base, customRoles: [{ id: 'r1', name: chars(10), meaning: '' }] };
-		expect(updateCustomRole(flow, 'r1', { name: chars(9), meaning: '' }).kind).toBe('ok');
-		expect(updateCustomRole(flow, 'r1', { name: chars(11), meaning: '' }).kind).toBe('blocked');
+	it('任務角色名稱 25 字刪 1 個字', () => {
+		const flow = { ...base, customRoles: [{ id: 'r1', name: chars(25), meaning: '' }] };
+		expect(updateCustomRole(flow, 'r1', { name: chars(24), meaning: '' }).kind).toBe('ok');
+		expect(updateCustomRole(flow, 'r1', { name: chars(26), meaning: '' }).kind).toBe('blocked');
 	});
 });

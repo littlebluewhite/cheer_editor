@@ -1202,7 +1202,11 @@
 				<!-- 用分享連結看的沒有練習頁（看不到成功率） -->
 				{#if can.practice.ok}
 					<div class="view" role="group" aria-label={m.editor_view_group()}>
-						<button type="button" aria-pressed={view === 'edit'} onclick={() => setView('edit')}>{m.editor_arrange()}</button>
+						<!-- 窄的上方列（1024 寬、觸控 1180 寬）畫短的字（data-short，CSS 換）：英文「Choreography」太長，流程名字被擠到只剩「E.」（B21）。
+						     念的照舊是整個字（aria-label） -->
+						<button type="button" aria-pressed={view === 'edit'} aria-label={m.editor_arrange()} data-short={m.editor_arrange_short()} onclick={() => setView('edit')}
+							><span class="long">{m.editor_arrange()}</span></button
+						>
 						<button type="button" aria-pressed={view === 'practice'} onclick={() => setView('practice')}>{m.editor_practice()}</button>
 					</div>
 				{/if}
@@ -3403,6 +3407,17 @@
 			white-space: nowrap;
 		}
 	}
+	/* 英文「8-count sheet」比「八拍表」長一倍：觸控 1180 寬（橫拿的 iPad）也只畫圖示，流程名字才看得到（B21） */
+	@media (max-width: 1180px) and (pointer: coarse) {
+		:global(html:lang(en)) :where(.editor:not(.narrow)) .tightest-hide {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+			white-space: nowrap;
+		}
+	}
 	/* 一行放得下：間距、時間那一格、重複旁邊的 A、B、✕ 收小一點（流程名字才至少露出 3 個字） */
 	@media (max-width: 1760px) {
 		:where(.editor:not(.narrow)) .topbar {
@@ -3448,6 +3463,12 @@
 	@media (max-width: 1100px), (max-width: 1180px) and (pointer: coarse) {
 		:where(.editor:not(.narrow)) .view button {
 			padding-inline: 8px;
+		}
+		:where(.editor:not(.narrow)) .view .long {
+			display: none;
+		}
+		:where(.editor:not(.narrow)) .view [data-short]::after {
+			content: attr(data-short);
 		}
 		:where(.editor:not(.narrow)) .speed {
 			padding-inline: 3px;
@@ -3808,6 +3829,15 @@
 	}
 	.home-bar > a {
 		text-decoration: none;
+	}
+	/* 英文的網站名字和「Guide (Chinese only)」長（U25）：手機上網站名字自己一行，語言、使用說明、帳號排下一行，帳號名字不被擠到只剩「▾」 */
+	@media (max-width: 600px) {
+		:global(html:lang(en)) .home-bar {
+			flex-wrap: wrap;
+		}
+		:global(html:lang(en)) .home-bar > .brand {
+			flex-basis: 100%;
+		}
 	}
 	.brand {
 		flex: 1;

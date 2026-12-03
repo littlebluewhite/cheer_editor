@@ -158,6 +158,28 @@ describe('只寫繁中的兩頁（ADR 0017 的例外）', () => {
 		expect(document.title).toBe('支援 — 流程編輯器');
 	});
 
+	it('英文畫面：三頁的內容標成中文（螢幕報讀器用中文唸，U124）；打開之前，連結就寫只有中文（U25）', async () => {
+		const before = getLocale();
+		onTestFinished(() => setLocale(before, { reload: false }));
+		setLocale('en', { reload: false });
+		const zh = (el: Element | null) => el?.closest('[lang]')?.getAttribute('lang');
+		render(Privacy);
+		expect(zh(screen.getByRole('heading', { level: 1, name: '隱私權政策' }))).toBe('zh-Hant-TW');
+		document.body.innerHTML = '';
+		render(Support);
+		expect(zh(screen.getByRole('heading', { level: 1, name: '支援' }))).toBe('zh-Hant-TW');
+		document.body.innerHTML = '';
+		render(Guide);
+		expect(zh(screen.getByRole('heading', { level: 1, name: '使用說明' }))).toBe('zh-Hant-TW');
+		expect(zh(screen.getByRole('navigation', { name: '目錄' }))).toBe('zh-Hant-TW');
+		document.body.innerHTML = '';
+		render(Page, editorPage().props);
+		await flush();
+		expect(screen.getByRole('link', { name: 'Guide (Chinese only)' })).toBeTruthy();
+		expect(screen.getByRole('link', { name: 'Privacy Policy (Chinese only)' }).getAttribute('href')).toBe('/privacy');
+		expect(screen.getByRole('link', { name: 'Support (Chinese only)' }).getAttribute('href')).toBe('/support');
+	});
+
 	it('支援信箱跟伺服器寄信的回覆地址（server/src/mail.rs）是同一個', () => {
 		expect(readFileSync('server/src/mail.rs', 'utf8')).toContain(`pub const SUPPORT_EMAIL: &str = "${SUPPORT_EMAIL}";`);
 	});

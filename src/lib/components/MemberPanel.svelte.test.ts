@@ -382,4 +382,11 @@ describe('英文畫面', () => {
 		expect(screen.getByText('Already 40 athletes (a routine holds at most 40); delete an athlete to add more')).toBeTruthy();
 		expect(document.body.innerHTML).not.toMatch(/\p{Script=Han}/u);
 	});
+
+	it('全局角色的叫法跟加隊員表單、圖例一樣是 Top person，不另外寫 Top（U127）', () => {
+		localStorage.setItem(localStorageKey, 'en');
+		setup(okFlow(addMembers(okFlow(createFlow({ name: 'Test', field: { strips: 9, layout: 'vertical' } })), [{ name: 'Amy', gender: 'F', globalRole: 'top' }])));
+		const row = screen.getByLabelText("Athlete 1's main role") as HTMLSelectElement;
+		expect([...row.options].map((o) => o.text)).toEqual(['Base', 'Top person']);
+	});
 });

@@ -1,7 +1,8 @@
 // 首頁和換流程（#218）：手機首頁只放開啟、看得出只能看；最近的流程同名的分得出來、「另一個分頁正在編」即時更新、丟掉有回饋；
 // 新建和開檔以後一律回到「編排・編輯」。
-import { fireEvent, render, screen, within } from '@testing-library/svelte';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { overwriteSetLocale, setLocale } from '#lib/paraglide/runtime.js';
 import { createFlow, renameFlow, writeFlowFile } from '#lib/core';
 import type { DraftStore } from '#lib/file/draft.js';
 import { NARROW_SCREEN } from '#lib/editor-layout.js';
@@ -28,6 +29,37 @@ describe('換語言', () => {
 		home(fakeDraftStore().store);
 		await flush();
 		expect(screen.getByRole('combobox', { name: '語言' })).toBeTruthy();
+	});
+
+	it('打好的流程名字、選好的場地，換語言（整頁重新載入）後還在（U64）', async () => {
+		// 真的 setLocale 會整頁重新載入（jsdom 做不到）：換成記下來，再自己送 pagehide、重畫一次首頁
+		const original = setLocale;
+		const switched: string[] = [];
+		overwriteSetLocale((locale) => void switched.push(locale));
+		onTestFinished(() => overwriteSetLocale(original));
+		home(fakeDraftStore().store);
+		await flush();
+		await fireEvent.input(screen.getByLabelText('流程名字'), { target: { value: 'Lang test' } });
+		await fireEvent.click(screen.getByRole('radio', { name: /自訂/ }));
+		await fireEvent.input(screen.getByLabelText('條數'), { target: { value: '7' } });
+		await fireEvent.click(screen.getByRole('radio', { name: '橫放' }));
+		await fireEvent.change(screen.getByRole('combobox', { name: '語言' }), { target: { value: 'en' } });
+		expect(switched.at(-1)).toBe('en');
+		window.dispatchEvent(new Event('pagehide'));
+		cleanup();
+
+		home(fakeDraftStore().store);
+		await flush();
+		expect((screen.getByLabelText('流程名字') as HTMLInputElement).value).toBe('Lang test');
+		expect((screen.getByRole('radio', { name: /自訂/ }) as HTMLInputElement).checked).toBe(true);
+		expect((screen.getByLabelText('條數') as HTMLInputElement).value).toBe('7');
+		expect((screen.getByRole('radio', { name: '橫放' }) as HTMLInputElement).checked).toBe(true);
+
+		// 只接回一次：再重畫一次（之後沒有換語言、沒有離開）是空的
+		cleanup();
+		home(fakeDraftStore().store);
+		await flush();
+		expect((screen.getByLabelText('流程名字') as HTMLInputElement).value).toBe('');
 	});
 });
 

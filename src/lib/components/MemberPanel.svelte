@@ -66,7 +66,7 @@
 	const addError = $derived(ask.error && !flow.members.some((m) => m.id === askingId) ? ask.error : '');
 	/** 滿了：加隊員表單停用，寫為什麼（開檔進來超過的也算滿）。 */
 	const full = $derived(flow.members.length >= MAX_MEMBERS);
-	/** 名單每一列的性別、全局角色選單很窄：英文用短的字（F、M、Top、Base），中文照舊。 */
+	/** 名單每一列的性別選單很窄：英文用短的字（F、M），中文照舊。全局角色跟別的地方同一個叫法（Top person，U127）。 */
 	const SHORT: Record<string, () => string> = {
 		F: m.members_panel_gender_short_f,
 		M: m.members_panel_gender_short_m,
@@ -387,6 +387,10 @@
 		gap: 4px;
 		align-items: center;
 	}
+	/* 英文全局角色寫整個「Top person」（U127）：那一欄照選單最長的字寬，不切字 */
+	:global(html:lang(en)) ol {
+		grid-template-columns: minmax(22px, auto) minmax(0, 1fr) 54px auto 22px 22px 26px;
+	}
 	/* 手指：↑ ↓ 刪除是 40px 的按鈕，一行放不下：名字自己一行，性別、全局角色和按鈕排第二行。 */
 	@media (pointer: coarse) {
 		ol {
@@ -401,6 +405,9 @@
 		}
 		li > select:first-of-type {
 			grid-column: 2;
+		}
+		:global(html:lang(en)) ol {
+			grid-template-columns: minmax(22px, auto) minmax(0, 2fr) minmax(auto, 3fr) 40px 40px 40px;
 		}
 	}
 	li.dragging {

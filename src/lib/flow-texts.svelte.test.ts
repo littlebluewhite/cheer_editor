@@ -105,7 +105,7 @@ describe('流程核心給畫面的字：英文', () => {
 		expect(whyText(first.actions[0].who)).toBe('Amy (Top person), Bob (Primary base)');
 		expect(whyText(second.actions[0].who)).toBe('Whole team (3)');
 		expect(second.walks.map(whyText)).toEqual(['Some athletes head to formation 2']);
-		expect(whyText(third.formations[0].caption)).toBe('Formation 2 Pyramid · 3-1 (depart 2-1)');
+		expect(whyText(third.formations[0].caption)).toBe('Formation 2 Pyramid · 3-1 (departs at 2-1)');
 		expect(third.continuing.map(whyText)).toEqual(['Tumbling']);
 		const cue = first.cues[0].cues.find((c) => c.kind === 'step')!;
 		expect(whyText(cueWhy(cue.kind, cue.word, cue.span, cue.who ?? ''))).toBe('Step land 1-5 to 1-6 · 2 beats · for Top person');
@@ -114,7 +114,7 @@ describe('流程核心給畫面的字：英文', () => {
 		expect(whyText(chant.actions[0].at)).toBe('0.0 to 2.0 s into the segment · 2.0 s');
 		expect(whyText(chant.actions[0].who)).toBe('Whole team (3)');
 		expect(whyText(eightCountRows(flow, 'm2')[0].actions[0].who)).toBe('Primary base · Stunt group 1 · Same stunt group: Amy (Top person)');
-		expect(whyText(eightCountRows(flow, 'm1')[1].walks[0])).toBe('Depart 2-1 → formation 2 (arrive 3-1)');
+		expect(whyText(eightCountRows(flow, 'm1')[1].walks[0])).toBe('Depart at 2-1 → formation 2 (arrive at 3-1)');
 	});
 
 	it('影片每一格寫的字和列的名字都是英文', () => {
