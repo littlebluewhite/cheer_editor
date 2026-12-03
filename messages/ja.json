@@ -1166,6 +1166,8 @@
 	"editor_return_on_stop": "停止したら再生開始位置に戻る",
 	"editor_return_on_stop_hint": "再生開始位置は今回再生を始めた場所です。Shift＋スペースキーで逆の動作になります。この端末に保存されます。",
 	"editor_skip_timeline": "タイムラインへ移動",
+	"editor_skip_field": "演技フロアへ移動",
+	"editor_skip_sidebar": "サイドバーへ移動",
 	"editor_menu": "メニュー",
 	"editor_share": "共有",
 	"editor_present": "開いている人",

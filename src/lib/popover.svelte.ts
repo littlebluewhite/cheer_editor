@@ -4,6 +4,7 @@
 // 算位置是純函式（placeBelow；拍點小窗用 cue-pop），量畫面的事在 attachment 裡（jsdom 量不到版面，ADR 0002）。
 import type { Attachment } from 'svelte/attachments';
 import { layer } from '#lib/overlay.svelte.js';
+import { isTextEntry } from '#lib/key-owner.js';
 
 export interface PopoverOptions {
 	/** 小窗放哪裡（畫面座標）。打開、捲動、視窗變大變小、裡面讀的狀態變了，都再放一次。 */
@@ -12,6 +13,11 @@ export interface PopoverOptions {
 	close: (by: 'outside' | 'escape') => void;
 	/** 點這些裡面不算點外面（例：打開小窗的鈕）；小窗自己本來就不算。 */
 	inside?: (Element | undefined)[];
+	/**
+	 * 焦點離開小窗和 inside（Tab 出去）就關（U129）。焦點沒去別的地方（點了小窗裡不能聚焦的地方、切到別的視窗）不算：
+	 * 點外面由 pointerdown 關。
+	 */
+	closeOnFocusOut?: boolean;
 }
 
 /**
@@ -35,6 +41,12 @@ export function popover(o: PopoverOptions): Attachment<HTMLElement> {
 			const t = e.target as Node;
 			if (![el, ...(o.inside ?? [])].some((x) => x?.contains(t))) o.close('outside');
 		};
+		const focusOut = (e: FocusEvent) => {
+			const to = e.relatedTarget;
+			if (to instanceof Node && ![el, ...(o.inside ?? [])].some((x) => x?.contains(to))) o.close('outside');
+		};
+		const watched = o.closeOnFocusOut ? [el, ...(o.inside ?? [])] : [];
+		for (const x of watched) x?.addEventListener('focusout', focusOut as EventListener);
 		const unlayer = layer({ kind: 'pop', close: o.close })(el);
 		addEventListener('scroll', place, true);
 		addEventListener('resize', place);
@@ -44,24 +56,37 @@ export function popover(o: PopoverOptions): Attachment<HTMLElement> {
 			removeEventListener('scroll', place, true);
 			removeEventListener('resize', place);
 			removeEventListener('pointerdown', outside);
+			for (const x of watched) x?.removeEventListener('focusout', focusOut as EventListener);
 			if (el.popover) el.hidePopover();
 		};
 	};
 }
 
 /** attachment：選單（role="menu"）打開時焦點進第一項；上下鍵在幾項之間輪流換。 */
-export function menuKeys(el: HTMLElement) {
-	const items = () => [...el.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-	items()[0]?.focus();
-	const keys = (e: KeyboardEvent) => {
-		if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-		e.preventDefault();
-		const all = items();
-		const i = all.indexOf(document.activeElement as HTMLElement);
-		all[(i + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length].focus();
+export const menuKeys = popKeys('[role="menuitem"]', true);
+
+/** 「選單」「⋯」小窗裡按得下去、填得了的東西（popKeys 的 items）。 */
+export const POP_ITEMS = 'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled)';
+
+/**
+ * attachment：小窗打開時（first，例：用鍵盤打開的）焦點進第一項；上下鍵在 items 之間輪流換。
+ * 焦點在打字的地方、下拉選單時（例：延遲校正的數字欄）上下鍵照它自己的。
+ */
+export function popKeys(items: string, first: boolean): Attachment<HTMLElement> {
+	return (el) => {
+		const all = () => [...el.querySelectorAll<HTMLElement>(items)];
+		if (first) all()[0]?.focus();
+		const keys = (e: KeyboardEvent) => {
+			if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+			if (isTextEntry(e.target) || e.target instanceof HTMLSelectElement) return;
+			e.preventDefault();
+			const list = all();
+			const i = list.indexOf(document.activeElement as HTMLElement);
+			list[(i + (e.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length]?.focus();
+		};
+		el.addEventListener('keydown', keys);
+		return () => el.removeEventListener('keydown', keys);
 	};
-	el.addEventListener('keydown', keys);
-	return () => el.removeEventListener('keydown', keys);
 }
 
 export interface BelowInput {

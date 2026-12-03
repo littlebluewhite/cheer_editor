@@ -133,11 +133,11 @@ describe('landmark 和跳到時間軸', () => {
 		expect(screen.getByRole('region', { name: '時間軸' })).toBeTruthy();
 	});
 
-	it('編輯畫面第一個 Tab 停的是「跳到時間軸」；按了焦點到時間軸，再 Tab 是段列最左邊的「插入八拍」、接著「在最後加一段」', async () => {
+	it('編輯畫面頭三個 Tab 停的是略過連結（場地、右邊欄、時間軸，U27）；按「跳到時間軸」焦點到時間軸，再 Tab 是段列最左邊的「插入八拍」、接著「在最後加一段」', async () => {
 		setup();
-		const first = document.querySelector<HTMLElement>('.editor :is(a[href], button, input, select, textarea, [tabindex="0"])')!;
-		expect(first.textContent).toBe('跳到時間軸');
-		await press(first);
+		const first = [...document.querySelectorAll<HTMLElement>('.editor :is(a[href], button, input, select, textarea, [tabindex="0"])')].slice(0, 3);
+		expect(first.map((el) => el.textContent)).toEqual(['跳到場地', '跳到右邊欄', '跳到時間軸']);
+		await press(first[2]);
 		const timeline = screen.getByRole('region', { name: '時間軸' });
 		expect(document.activeElement).toBe(timeline);
 		const [insert, plus] = [...timeline.querySelectorAll<HTMLButtonElement>('button')].filter((b) => !b.disabled);

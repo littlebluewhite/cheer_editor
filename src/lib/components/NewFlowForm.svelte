@@ -24,6 +24,7 @@
 
 	let name = $state('');
 	let nameInput = $state<HTMLInputElement>();
+	let stripsInput = $state<HTMLInputElement>();
 	/** 選到的範本編號，或 'custom'。 */
 	let choice = $state<number | 'custom'>(0);
 	let customStrips = $state<number | null>(9);
@@ -48,7 +49,9 @@
 		// 兩格各自查：都錯時兩個錯一起出現，不用按兩次才知道
 		const problem = flowNameProblem(name);
 		nameError = problem ? reasonText(said(problem)) : '';
-		if (nameError || customError) return;
+		// 被擋下：焦點跳到第一個錯的欄位，直接改（U51）
+		if (nameError) return nameInput?.focus();
+		if (customError) return stripsInput?.focus();
 		ask.send({ name: 'createFlow', args: [{ name, field }] });
 	}
 
@@ -131,6 +134,7 @@
 						aria-invalid={customError ? 'true' : undefined}
 						aria-errormessage={customError ? `${uid}-strips-error` : undefined}
 						bind:value={customStrips}
+						bind:this={stripsInput}
 					/>
 				</label>
 				<span class="layout">
