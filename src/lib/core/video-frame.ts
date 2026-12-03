@@ -41,9 +41,11 @@ export interface VideoRow {
 	actions: { title: WhyParam; who: WhyParam; note: string }[];
 	/** 前面開始、還在做的動作。 */
 	continuing: { name: WhyParam; who: WhyParam }[];
+	/** 有人在走位（跟全隊八拍表一樣）：「有人走位到站位 2」「全隊出發 → 站位 2」。 */
+	walks: WhyParam[];
 	/** 拍點和環節。 */
 	cues: EightCountCueLine[];
-	/** 四樣都沒有：畫「這一列沒有新的動作、站位」。 */
+	/** 五樣都沒有：畫「這一列沒有新的動作、站位」。 */
 	empty: boolean;
 }
 
@@ -71,7 +73,7 @@ export interface VideoFrameData {
 	row: VideoRow;
 }
 
-const EMPTY_ROW: VideoRow = { formations: [], actions: [], continuing: [], cues: [], empty: true };
+const EMPTY_ROW: VideoRow = { formations: [], actions: [], continuing: [], walks: [], cues: [], empty: true };
 
 function videoRow(flow: Flow, spans: SegmentSpan[], row: EightCountRow): VideoRow {
 	const span = spans.find((s) => s.label === row.segmentLabel)!;
@@ -87,8 +89,9 @@ function videoRow(flow: Flow, spans: SegmentSpan[], row: EightCountRow): VideoRo
 		formations,
 		actions,
 		continuing,
+		walks: row.walks,
 		cues: row.cues,
-		empty: !formations.length && !actions.length && !continuing.length && !row.cues.length
+		empty: !formations.length && !actions.length && !continuing.length && !row.walks.length && !row.cues.length
 	};
 }
 

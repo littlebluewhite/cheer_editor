@@ -42,7 +42,7 @@ const LINES = 20;
 const lines = (k: number) => '字'.repeat((k - 1) * PER_LINE + 10);
 
 function row(r: Partial<VideoRow>): VideoRow {
-	return { formations: [], actions: [], continuing: [], cues: [], empty: false, ...r };
+	return { formations: [], actions: [], continuing: [], walks: [], cues: [], empty: false, ...r };
 }
 
 function frame(r: VideoRow, more: Partial<VideoFrameData> = {}): VideoFrameData {
@@ -315,6 +315,11 @@ describe('下面那一列：排得下', () => {
 		);
 		expect(strings(l)).toEqual(['站位 2 金字塔・1-1', '1-1　技巧·Lib', '小A（上層）', '備註：慢一點', '↳ 舞蹈 繼續：全隊']);
 		expect(l.overflow).toBe(false);
+	});
+
+	it('只有人在走位的列：寫走位那一行（灰字），不寫「沒有新的動作、站位」（#421 B05）', () => {
+		const l = layout(row({ walks: ['有人走位到站位 2'] }));
+		expect(strings(l)).toEqual(['有人走位到站位 2']);
 	});
 
 	it('什麼都沒有的列寫一句', () => {

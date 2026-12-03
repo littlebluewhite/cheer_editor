@@ -6,10 +6,12 @@ import {
 	addMembers,
 	addSegment,
 	createFlow,
+	insertFormation,
 	loadSegmentAudio,
 	moveMember,
 	positionsAt,
 	layersAt,
+	setPositions,
 	teamWho as teamWhy,
 	totalSeconds,
 	updateSegment,
@@ -252,7 +254,17 @@ describe('row', () => {
 
 	it('什麼都沒有的列 empty', () => {
 		const f = videoFrame(sample(), VIDEO_INTRO_SEC + 3.3);
-		expect(f.row).toEqual({ formations: [], actions: [], continuing: [], cues: [], empty: true });
+		expect(f.row).toEqual({ formations: [], actions: [], continuing: [], walks: [], cues: [], empty: true });
+	});
+
+	it('只有人在走位的八拍：跟八拍表一樣寫「有人走位到站位 N」，不算空的（#421 B05）', () => {
+		// 第 3 個八拍開頭（6.4 秒）插站位 2，小A 換位置：預設第 2 個八拍出發
+		let flow = flowOf(insertFormation(sample(), 6.4));
+		flow = flowOf(setPositions(flow, flow.formations[1].id, { m1: [1, 2] }));
+		const f = videoFrame(flow, VIDEO_INTRO_SEC + 3.3);
+		expect(f.where).toBe('音樂 1・第 2 個八拍');
+		expect(f.row.walks).toEqual(['有人走位到站位 2']);
+		expect(f.row.empty).toBe(false);
 	});
 });
 

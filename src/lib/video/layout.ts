@@ -347,11 +347,12 @@ function* squeezes(row: VideoRow): Generator<Squeeze> {
 	}
 }
 
-/** 下面那一列的字，換好行：站位、動作（標題、誰、備註）、還在做的動作、拿掉幾個動作。 */
+/** 下面那一列的字，換好行：站位、走位、動作（標題、誰、備註）、還在做的動作、拿掉幾個動作。 */
 function textLines(row: VideoRow, s: Squeeze, px: number, measure: Measure): Para[] {
 	const paras: Para[] = [];
 	if (row.empty) paras.push({ text: m.video_row_empty(), weight: 400, color: 'muted' });
 	for (const f of row.formations) paras.push({ text: whyText(f), weight: 600, color: 'muted' });
+	for (const w of row.walks) paras.push({ text: whyText(w), weight: 400, color: 'muted' });
 	// 備註從最下面那個拿起
 	const noted = row.actions.flatMap((a, i) => (a.note ? [i] : []));
 	const droppedNotes = new Set(noted.slice(noted.length - s.notesDropped));

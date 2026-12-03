@@ -83,7 +83,7 @@ describe('英文畫面：流程影片', () => {
 
 	it('空的列、還在做的動作、拿掉的動作、放不下的拍點：照英文寫', () => {
 		const frame = (row: VideoRow) => ({ ...videoFrames(sample())(1), row });
-		const row = (r: Partial<VideoRow>): VideoRow => ({ formations: [], actions: [], continuing: [], cues: [], empty: false, ...r });
+		const row = (r: Partial<VideoRow>): VideoRow => ({ formations: [], actions: [], continuing: [], walks: [], cues: [], empty: false, ...r });
 		const strings = (r: VideoRow) => layoutFrame({ strips: 9, layout: 'vertical' }, frame(r), measure).texts.map((t) => t.text);
 		expect(strings(row({ empty: true }))).toContain('No new skills or formations in this row');
 		expect(strings(row({ continuing: [{ name: 'Lib', who: 'Amy' }, { name: 'Toss', who: '' }] }))).toEqual(
