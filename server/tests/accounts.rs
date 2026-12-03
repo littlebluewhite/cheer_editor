@@ -225,6 +225,31 @@ async fn create_admin_mails_a_link_then_set_password_login_me_logout(db: sqlx::P
 }
 
 #[sqlx::test]
+async fn invite_set_password_on_a_signed_in_browser_drops_the_old_session(db: sqlx::PgPool) {
+    let s = Server::new(db);
+    admin_with_password(&s).await;
+    let lin = cookie_pair(&s.login("lin@example.com", GOOD).await.1.unwrap());
+
+    // 同一台瀏覽器還登著林教練，打開王教練的邀請連結設密碼
+    create_admin(&s.state, "wang@example.com", Some("王教練"))
+        .await
+        .unwrap();
+    let token = s.last_link_token();
+    let (status, _, cookie) = s
+        .post(
+            "/api/set-password",
+            json!({ "token": token, "password": GOOD }),
+            Some(&lin),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let wang = cookie_pair(&cookie.unwrap());
+
+    assert_eq!(s.me(&lin).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(s.me(&wang).await.0, StatusCode::OK);
+}
+
+#[sqlx::test]
 async fn wrong_password_or_unknown_email_cannot_log_in(db: sqlx::PgPool) {
     let s = Server::new(db);
     admin_with_password(&s).await;

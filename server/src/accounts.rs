@@ -281,6 +281,7 @@ pub async fn password_link(
 /// 邀請（第一次設密碼）設好直接登入這台（U160）：回 200、我是誰和登入 cookie。重設密碼不自動登入，回 204。
 pub async fn set_password(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(req): Json<SetPasswordRequest>,
 ) -> Result<Response, AppError> {
     let Some(link) = live_link(&state, &req.token).await? else {
@@ -320,7 +321,16 @@ pub async fn set_password(
         .execute(&mut *tx)
         .await?;
     let cookie = match link.purpose {
-        LinkPurpose::Invite => Some(new_session(&mut tx, link.user_id, state.clock.now()).await?),
+        LinkPurpose::Invite => {
+            // 跟登入一樣：這台原本登著的（可能是別人）作廢，不然開著的分頁還是舊帳號
+            if let Some(old) = session_token(&headers) {
+                sqlx::query("DELETE FROM sessions WHERE token_hash = $1")
+                    .bind(sha256(&old))
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            Some(new_session(&mut tx, link.user_id, state.clock.now()).await?)
+        }
         LinkPurpose::Reset => None,
     };
     tx.commit().await?;
