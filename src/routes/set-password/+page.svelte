@@ -41,10 +41,12 @@
 	const uid = $props.id();
 	const errorId = `${uid}-password-error`;
 
-	/** 讀網址 # 後面的連結，問伺服器是誰。同一個分頁換了連結（hashchange，#436）再讀一次：上一條的結果、錯誤不留著。 */
+	/** 讀網址 # 後面的連結，問伺服器是誰。同一個分頁換了連結（hashchange，#436）再讀一次：上一條的結果、錯誤、打的密碼不留著。 */
 	function read() {
 		const asked = (token = location.hash.slice(1));
 		link = undefined;
+		password = '';
+		show = false;
 		problem = null;
 		failure = '';
 		server.passwordLink(asked).then(

@@ -132,6 +132,19 @@ describe('設密碼頁', () => {
 		expect(went).toEqual(['/']);
 	});
 
+	it('換成另一條連結：上一個帳號打的密碼、「顯示」都不留著', async () => {
+		const { state } = await openLink();
+		state.links.tok2 = { email: mei.email, purpose: 'reset' };
+		await type('上一個帳號打的密碼 abc 12');
+		await fireEvent.click(screen.getByRole('button', { name: '顯示' }));
+		location.hash = '#tok2';
+		await flush();
+		await flush();
+		expect(screen.getByRole('heading', { name: '設新密碼' })).toBeTruthy();
+		expect(password().value).toBe('');
+		expect(password().type).toBe('password');
+	});
+
 	it('送出時連結剛好不能用了：換成「這個連結不能用了」', async () => {
 		const { state } = await openLink();
 		delete state.links.tok1;
