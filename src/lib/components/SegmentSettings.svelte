@@ -247,9 +247,14 @@
 	const openedAudioId = untrack(() => music?.audioId);
 	/** 打開時還沒有音樂、這次才第一次載入，BPM 還是預設的：八拍數是照預設的 BPM 算的，帶去敲擊測速（U06）。 */
 	const defaultBpmLoaded = $derived(openedAudioId === null && !!music?.audioId && !!audio && music.bpm === DEFAULT_BPM);
+	/** 換音樂比的是哪一首：打開時的那首；打開時還沒有音樂，就是這次第一次載入的那首。 */
+	let baseAudioId = $state(openedAudioId);
+	$effect(() => {
+		if (!baseAudioId && music?.audioId) baseAudioId = music.audioId;
+	});
 	/** 本來就有音樂、這次換了一首（載入或選用已載入的），還沒照新的音樂算過：問要不要重算 BPM 和長度（U06）。 */
 	const audioChanged = $derived(
-		!!openedAudioId && !!music?.audioId && music.audioId !== openedAudioId && !!audio && music.fitBpm === undefined
+		!!baseAudioId && !!music?.audioId && music.audioId !== baseAudioId && !!audio && music.fitBpm === undefined
 	);
 	/** BPM 改過（八拍數還是照舊的 BPM 算的）或換了音樂：「照音樂長度算」變顯眼（U04）。 */
 	const fitStale = $derived(!!audio && ((music?.fitBpm !== undefined && music.fitBpm !== music.bpm) || audioChanged));

@@ -401,6 +401,19 @@ describe('段設定的拿掉音樂、重算八拍數、測速範圍（#230、#41
 		expect(dialog.queryByText(/換了音樂/)).toBeNull();
 	});
 
+	it('沒有音樂的段載入一首、改了 BPM，設定沒關又換一首：一樣問要不要重算（U06）', async () => {
+		await open(oneMusic(), 30);
+		const dialog = await settings('音樂 1');
+		const first = new File([new Uint8Array([1])], '主歌.mp3', { type: 'audio/mpeg' });
+		await fireEvent.change(dialog.getByLabelText('載入音樂檔'), { target: { files: [first] } });
+		await vi.waitFor(() => expect(field(dialog, '八拍數').value).toBe('10'));
+		await fireEvent.change(field(dialog, 'BPM'), { target: { value: '120' } });
+		const second = new File([new Uint8Array([1])], '新歌.m4a', { type: 'audio/mp4' });
+		await fireEvent.change(dialog.getByLabelText('載入音樂檔'), { target: { files: [second] } });
+		await vi.waitFor(() => expect(dialog.getByText(/新歌\.m4a/)).toBeTruthy());
+		expect(dialog.getByText(/換了音樂/).textContent).toContain('要重算 BPM 和長度嗎？');
+	});
+
 	it('段設定開著時從時間軸點另一段：提醒照新的那段判斷，那段本來就有音樂就不說「BPM 還是預設的」「換了音樂」', async () => {
 		let flow = flowOf(addSegment(oneMusic(), 'music'));
 		flow = flowOf(loadSegmentAudio(flow, 's2', '歌.mp3'));
