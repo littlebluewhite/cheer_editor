@@ -145,6 +145,15 @@ describe('對齊', () => {
 		for (const y of ys) expect(Math.abs(y)).toBeLessThanOrEqual(3.5 * C + 1 + 1e-9);
 		for (let i = 1; i < ys.length; i++) expect(ys[i] - ys[i - 1]).toBeGreaterThan(0.1 * C);
 	});
+
+	it('人多到吸附點都不夠（一橫排 34 人排成一直排，前後只有 33 個吸附點）：平均分開排進去，不疊在同一點', () => {
+		const pos: Pos = Object.fromEntries(Array.from({ length: 34 }, (_, i) => [`m${String(i).padStart(2, '0')}`, [(i - 16.5) * 0.25 * C, 0]]));
+		const ys = Object.values(alignColumn(vertical9, pos, 1))
+			.map((p) => p[1])
+			.sort((a, b) => a - b);
+		for (const y of ys) expect(Math.abs(y)).toBeLessThanOrEqual(3.5 * C + 1 + 1e-9);
+		for (let i = 1; i < ys.length; i++) expect(ys[i] - ys[i - 1]).toBeGreaterThan(0.1);
+	});
 });
 
 describe('平均分開', () => {

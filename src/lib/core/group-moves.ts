@@ -78,9 +78,11 @@ function apart(field: FieldConfig, pos: Record<string, Position>, zoom: number, 
 	if (!c.some((v, i) => i > 0 && v - c[i - 1] < CLOSE_M)) return out(c);
 	const snap = (v: number) => snapPosition(field, [v, v], zoom)[free];
 	const [lo, hi] = [snap(-Infinity), snap(Infinity)];
-	// 人多到隔半格排不下（場地外 1 m 內）：縮成排得下的最大吸附間隔倍數
+	// 人多到隔半格排不下（場地外 1 m 內）：縮成排得下的最大吸附間隔倍數；吸附點都不夠，就不吸附、平均排滿（不疊在同一點）
 	const step = CELL_M / (zoom >= FINE_ZOOM ? 8 : 4);
-	const gap = Math.min(APART_CELLS * CELL_M, Math.floor((hi - lo) / (c.length - 1) / step + POS_EPS) * step);
+	const fit = (hi - lo) / (c.length - 1);
+	const snapped = Math.floor(fit / step + POS_EPS) * step;
+	const gap = Math.min(APART_CELLS * CELL_M, snapped > 0 ? snapped : fit);
 	// 相鄰至少隔 gap、移得最少：c[i] - i·gap 要不遞減，違反的相鄰幾個併成一組取平均（pool adjacent violators）
 	const groups: { sum: number; n: number }[] = [];
 	for (const [i, v] of c.entries()) {
@@ -93,7 +95,7 @@ function apart(field: FieldConfig, pos: Record<string, Position>, zoom: number, 
 	}
 	const q: number[] = [];
 	for (const g of groups) {
-		// 一組裡間隔都是 gap：吸附第一個，其他照 gap 排（gap 是吸附間隔的倍數，還在吸附點上）；沒動到的人不吸附
+		// 一組裡間隔都是 gap：吸附第一個，其他照 gap 排（gap 通常是吸附間隔的倍數，還在吸附點上）；沒動到的人不吸附
 		const first = g.n === 1 ? c[q.length] : snap(g.sum / g.n + q.length * gap);
 		for (let k = 0; k < g.n; k++) q.push(Math.max(first + k * gap, q.length ? q.at(-1)! + gap : -Infinity));
 	}
