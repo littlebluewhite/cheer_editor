@@ -4952,10 +4952,10 @@ for (const [w, h] of [[390, 844], [844, 390]]) {
 	});
 }
 
-// 「傳不上去」的字比較長，手機上會換成兩行（橫條長高、還是會推），只在一行放得下的 iPad 量
+// 「傳不上去」的字比較長，手機上換成兩行：橫條那一格放得下兩行，照樣不推
 for (const [w, h] of [[390, 844], [375, 667], [768, 1024]]) {
 	const long = w >= 768;
-	await check(`${w}×${h}（觸控）雲端流程練習記錄頁：斷網冒出黃色橫條、連回來斷線的橫條收掉${long ? '、傳不上去冒出紅色橫條' : ''}，記號、「記哪個動作」都不動（#417，U144）`, async () => {
+	await check(`${w}×${h}（觸控）雲端流程練習記錄頁：斷網冒出黃色橫條、連回來斷線的橫條收掉、傳不上去冒出紅色橫條，記號、「記哪個動作」都不動（#417，U144）`, async () => {
 		await setTouchViewport(w, h);
 		const done = await openCloudFlow('recorder');
 		const net = (offline) => send('Network.emulateNetworkConditions', { offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
@@ -4974,7 +4974,7 @@ for (const [w, h] of [[390, 844], [375, 667], [768, 1024]]) {
 				await net(true);
 				await js(cut);
 				await waitFor(() => js(`return !!document.querySelector('.practice .bar.warn')`), 30);
-			}, `document.querySelector('.practice .bar.warn')?.textContent.includes('斷線了')`);
+			}, `document.querySelector('.practice .bar.warn')?.textContent.includes('沒有網路')`);
 			// 連回來：斷線的橫條收掉（前面的檢查在這支留了沒傳的紀錄時，換成「傳中…」那一條）
 			const back = await staysPut(targets, async () => {
 				await js(`window.WebSocket = window.__good`);
@@ -4982,7 +4982,6 @@ for (const [w, h] of [[390, 844], [375, 667], [768, 1024]]) {
 				await waitFor(() => js(`return !document.querySelector('.practice .bar.warn')`), 30);
 			}, `!document.querySelector('.practice :is(.bar.warn, .bar.bad)')`);
 			// 伺服器沒回應（/api/me 回得來，房間連不上）：紅條，右邊「現在再試」
-			if (!long) return { ok: offline.ok && back.ok, value: { 斷網: offline.value, 連回來: back.value } };
 			const unreachable = await staysPut(targets, async () => {
 				await js(cut);
 				await waitFor(() => js(`return !!document.querySelector('.practice .bar.bad')`), 30);
