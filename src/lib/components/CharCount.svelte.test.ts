@@ -1,4 +1,5 @@
-// 欄位旁邊的字數（CharCount）和流程核心的 tooLong 只有一條規則（N08）：同樣的資料，欄位留下打的字 ⇔ 核心照收。
+// 欄位旁邊的字數（CharCount）和流程核心的 tooLong 只有一條規則（N08）：同樣的資料，會切字的欄位（clip）留下打的字 ⇔ 核心照收。
+// 名字類的欄位不切字（#403 §3），打什麼留什麼，由核心擋；這裡量的是 clip 的切法，上限借隊員名字的 20。
 // 規則本身（舊的字可以超過上限，改了不能更長）的例子在 src/lib/core/text-length.test.ts。
 import { fireEvent, render } from '@testing-library/svelte';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -24,7 +25,7 @@ describe('CharCount 跟 tooLong 一樣', () => {
 		const input = document.createElement('input');
 		input.value = before;
 		document.body.append(input);
-		render(CharCount, { props: { field: 'memberName', input, value: before } });
+		render(CharCount, { props: { field: 'memberName', input, value: before, clip: true } });
 		input.focus();
 		for (const step of steps) await fireEvent.input(input, { target: { value: step } });
 		const typed = steps.at(-1)!;
@@ -39,7 +40,7 @@ describe('CharCount：送出後按取消、欄位退回原本的字', () => {
 		const input = document.createElement('input');
 		input.value = before;
 		document.body.append(input);
-		render(CharCount, { props: { field: 'memberName', input, value: before } });
+		render(CharCount, { props: { field: 'memberName', input, value: before, clip: true } });
 		input.focus();
 		await fireEvent.input(input, { target: { value: chars(24) } });
 		await fireEvent.change(input);
@@ -59,7 +60,7 @@ describe('CharCount：送出後按取消、欄位退回原本的字', () => {
 		const input = document.createElement('input');
 		input.value = before;
 		document.body.append(input);
-		render(CharCount, { props: { field: 'memberName', input, value: before } });
+		render(CharCount, { props: { field: 'memberName', input, value: before, clip: true } });
 		input.focus();
 		await fireEvent.input(input, { target: { value: chars(24) } });
 		await fireEvent.change(input);
