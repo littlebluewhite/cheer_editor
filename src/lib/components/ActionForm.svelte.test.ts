@@ -164,11 +164,29 @@ describe('動作表單：新增', () => {
 		expect(session.flow!.actions).toHaveLength(1);
 	});
 
-	it('新動作表單一打開，就把開始、長度捲出來，不停在黏底的「新增動作」後面（N03，故事 67）', async () => {
+	it('新動作表單一打開，就把開始、長度捲出來，再捲名稱（N03，故事 67；U01）', async () => {
 		scrolled.length = 0;
 		setup(sample(), null, 0, ['m2']);
 		await frame();
-		expect(scrolled).toContain(screen.getByLabelText('長度').parentElement);
+		const form = document.querySelector('.action-form')!;
+		expect(scrolled).toEqual([form.querySelector('.grid'), form.querySelector('header')]);
+	});
+
+	it('換選到的動作：表單上面那幾格捲出來；改了名稱（動作還是同一個）不再捲（U01）', async () => {
+		let flow = flowOf(addAction(sample(), { segmentId: 's1', category: 'stunt', name: 'A', note: '', start: 0, length: 4, members: [{ memberId: 'm1', role: null }] }));
+		flow = flowOf(addAction(flow, { segmentId: 's1', category: 'stunt', name: 'B', note: '', start: 8, length: 4, members: [{ memberId: 'm1', role: null }] }));
+		const session = setup(flow, 'x1');
+		await frame();
+		scrolled.length = 0;
+		session.selectAction('x2');
+		await frame();
+		expect(scrolled).toEqual([document.querySelector('.action-form .grid'), document.querySelector('.action-form header')]);
+		scrolled.length = 0;
+		await fireEvent.input(screen.getByLabelText('名稱'), { target: { value: 'B2' } });
+		await fireEvent.change(screen.getByLabelText('名稱'));
+		await frame();
+		expect(session.flow!.actions[1].name).toBe('B2');
+		expect(scrolled).toEqual([]);
 	});
 
 	// 原因寫在欄位旁邊；被黏底的「新增動作」擋住、或在看得到的範圍外時自己捲出來（N03）。
@@ -331,7 +349,7 @@ describe('動作表單：改選到的動作', () => {
 		expect(starts.map((o) => o.textContent!.slice(0, 2))).toEqual(['上層', '保護', '騰翻']);
 	});
 
-	it('清單照任務角色的順序排；按快捷鍵改了角色，那一列移過去，跳到改之前排在他下面的人', async () => {
+	it('清單照任務角色的順序排；按快捷鍵改了角色，清單不重排（B24），跳到排在他下面的人', async () => {
 		let flow = flowOf(addMembers(sample(), [{ name: '小C', gender: 'F', globalRole: 'top' }]));
 		const members = ['m1', 'm2', 'm3'].map((memberId) => ({ memberId, role: null }));
 		flow = flowOf(addAction(flow, { segmentId: 's1', category: 'stunt', name: 'A', note: '', start: 0, length: 4, members }));
@@ -341,11 +359,11 @@ describe('動作表單：改選到的動作', () => {
 		expect(rows()).toEqual(['小A', '小B', '小C']);
 		pick('小B').focus();
 		await fireEvent.keyDown(pick('小B'), { key: '1' });
-		expect(rows()).toEqual(['小B', '小A', '小C']);
+		expect(rows()).toEqual(['小A', '小B', '小C']);
 		expect(document.activeElement).toBe(pick('小C'));
 	});
 
-	it('最後一個人按快捷鍵、那一列移到上面：焦點留在他自己的選單，接著按 Backspace 不會刪掉整個動作', async () => {
+	it('最後一個人按快捷鍵：清單不重排，焦點留在他自己的選單，接著按 Backspace 不會刪掉整個動作', async () => {
 		let flow = flowOf(addMembers(sample(), [{ name: '小C', gender: 'F', globalRole: 'top' }]));
 		const members = ['m1', 'm2', 'm3'].map((memberId) => ({ memberId, role: null }));
 		flow = flowOf(addAction(flow, { segmentId: 's1', category: 'stunt', name: 'A', note: '', start: 0, length: 4, members }));
@@ -354,7 +372,7 @@ describe('動作表單：改選到的動作', () => {
 		const pick = (who: string) => screen.getByRole('combobox', { name: `${who} 的任務角色` });
 		pick('小C').focus();
 		await fireEvent.keyDown(pick('小C'), { key: '1' });
-		expect(rows()).toEqual(['小C', '小A', '小B']);
+		expect(rows()).toEqual(['小A', '小B', '小C']);
 		expect(document.activeElement).toBe(pick('小C'));
 	});
 
@@ -465,9 +483,9 @@ describe('動作表單：改選到的動作', () => {
 		expect(session.selectedActionId).toBe(null);
 	});
 
-	it('卡片外面的「＋ 開新的動作表單」取消選取，回到新增', async () => {
+	it('卡片外面的「＋ 再加一個動作」取消選取，回到新增', async () => {
 		const session = setup(withTwo(), 'x1');
-		const button = screen.getByRole('button', { name: '開新的動作表單' });
+		const button = screen.getByRole('button', { name: /^再加一個動作/ });
 		expect(button.closest('section')).toBeNull();
 		await fireEvent.click(button);
 		expect(session.selectedActionId).toBe(null);
@@ -560,6 +578,8 @@ describe('動作表單：拍點格子', () => {
 		let flow = flowOf(addAction(sample(), { ...base, segmentId: 's1', start: 0, length: 8 }));
 		flow = flowOf(placeCue(flow, 'x1', { kind: 'count', at: 4, len: 4, word: 'down' }));
 		const session = setup(flow, 'x1');
+		// 表單一打開捲出上面那幾格（U01）：先等它捲完
+		await frame();
 		const length = screen.getByLabelText('長度') as HTMLInputElement;
 		scrolled.length = 0;
 		await fireEvent.input(length, { target: { value: '2' } });

@@ -84,4 +84,25 @@ describe('「印誰」照「我」', () => {
 		await fromMenu('八拍表');
 		expect(chosen()).toBe('小A');
 	});
+
+	it('電腦的檢視模式「我」選小B、場上點小A，視窗縮成手機寬再打開八拍表：預設印「我」小B（手機上看不出點過小A，#431 U115）', async () => {
+		// 會換的媒體查詢：先是寬的，記住頁面掛上的 change 監聽，縮窄時叫它
+		const query = { matches: false, listeners: [] as (() => void)[] };
+		vi.stubGlobal('matchMedia', (q: string) =>
+			q === NARROW_SCREEN
+				? Object.assign(query, { addEventListener: (_: string, f: () => void) => query.listeners.push(f), removeEventListener: () => {} })
+				: { matches: false }
+		);
+		render(Page, editorPage(libSample()).props);
+		await fireEvent.click(screen.getByRole('button', { name: '檢視' }));
+		await fireEvent.change(screen.getByLabelText('我'), { target: { value: 'm3' } });
+		const dot = document.querySelector('[data-member-id="m2"]')!;
+		await fireEvent.pointerDown(dot, { clientX: 0, clientY: 0, button: 0 });
+		await fireEvent.pointerUp(dot, { clientX: 0, clientY: 0, button: 0 });
+		query.matches = true;
+		query.listeners.forEach((f) => f());
+		await flush();
+		await fromMenu('八拍表');
+		expect(chosen()).toBe('小B');
+	});
 });

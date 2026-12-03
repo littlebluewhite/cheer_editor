@@ -153,4 +153,18 @@
 	.readonly {
 		display: contents;
 	}
+	/* 停用的欄位一看就改不了：灰底、淡字、不是打字的游標；選檔的按鈕（label 包著停用的 input）跟停用的按鈕一樣淡（U47） */
+	.readonly :global(:is(input, select, textarea):disabled) {
+		background-color: var(--surface-2);
+		color: var(--muted);
+		cursor: default;
+	}
+	.readonly :global(label.btn:has(> input:disabled)) {
+		opacity: 0.45;
+		cursor: default;
+	}
+	.readonly :global(label.btn:has(> input:disabled):hover) {
+		background: var(--surface);
+		border-color: var(--line);
+	}
 </style>
