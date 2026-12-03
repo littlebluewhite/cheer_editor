@@ -634,6 +634,43 @@ async fn an_open_room_closes_when_the_session_runs_out_without_sending_anything(
 }
 
 #[sqlx::test]
+async fn an_open_room_closes_when_an_invite_on_the_same_browser_replaces_the_session(
+    db: sqlx::PgPool,
+) {
+    let s = Server::new(db).await;
+    let lin = s.user("lin@example.com", "林教練").await;
+    let wang = s.user("wang@example.com", "王教練").await;
+    let id = s.create(&wang, "全國賽").await;
+    s.share(&wang, &id, lin.email, "viewer").await;
+    let (mut a, _) = join_as(&s, &wang, &id, "tab-a", true).await;
+    let (mut b, _) = join_as(&s, &lin, &id, "tab-b", false).await;
+
+    // 同一台瀏覽器（還登著林教練）打開陳教練的邀請連結、設好密碼：這台換成陳教練
+    create_admin(&s.state, "chen@example.com", Some("陳教練"))
+        .await
+        .unwrap();
+    let mail = s.state.mailer.sent().last().cloned().unwrap();
+    let link = format!("{SITE}/set-password#");
+    let at = mail.text.find(&link).unwrap() + link.len();
+    let token = mail.text[at..].split_whitespace().next().unwrap();
+    let body = json!({ "token": token, "password": GOOD });
+    let (status, _) = s
+        .send("POST", "/api/set-password", Some(body), &lin.cookie)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // 林教練開著的房間關掉，之後的改動不會送過去
+    say(
+        &mut a,
+        json!({ "kind": "step", "stepId": "after", "seen": 0, "commands": [{ "name": "renameFlow", "args": ["換人後改的"] }] }),
+    )
+    .await;
+    assert_eq!(reply(&mut a).await["kind"], "accepted");
+    let heard = reply(&mut b).await;
+    assert!(heard.is_null(), "換人了還收到：{heard}");
+}
+
+#[sqlx::test]
 async fn a_session_that_runs_out_before_hello_gets_nothing(db: sqlx::PgPool) {
     let s = Server::new(db).await;
     let lin = s.user("lin@example.com", "林教練").await;

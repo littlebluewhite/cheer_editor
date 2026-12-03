@@ -320,14 +320,18 @@ pub async fn set_password(
         .bind(link.user_id)
         .execute(&mut *tx)
         .await?;
+    // 這台原本登著的（可能是別人）
+    let mut replaced = None;
     let cookie = match link.purpose {
         LinkPurpose::Invite => {
-            // 跟登入一樣：這台原本登著的（可能是別人）作廢，不然開著的分頁還是舊帳號
+            // 跟登入一樣：這台原本登著的作廢，不然開著的分頁還是舊帳號
             if let Some(old) = session_token(&headers) {
-                sqlx::query("DELETE FROM sessions WHERE token_hash = $1")
-                    .bind(sha256(&old))
-                    .execute(&mut *tx)
-                    .await?;
+                replaced = sqlx::query_as::<_, (i64,)>(
+                    "DELETE FROM sessions WHERE token_hash = $1 RETURNING user_id",
+                )
+                .bind(sha256(&old))
+                .fetch_optional(&mut *tx)
+                .await?;
             }
             Some(new_session(&mut tx, link.user_id, state.clock.now()).await?)
         }
@@ -335,6 +339,10 @@ pub async fn set_password(
     };
     tx.commit().await?;
     signed_out(&state, link.user_id);
+    // 跟登出一樣：舊帳號開著的房間（只看不改的也是）重查，這台的就關掉
+    if let Some((user_id,)) = replaced {
+        signed_out(&state, user_id);
+    }
     if let Some(cookie) = cookie {
         let me = me_of(&state.db, link.user_id).await?;
         return Ok(([(header::SET_COOKIE, cookie)], Json(me)).into_response());
