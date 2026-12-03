@@ -50,4 +50,12 @@ describe('窄螢幕上為什麼不能編', () => {
 	it('夠大就不寫', () => {
 		expect(viewOnlyReason(1024, 600, false)).toBe('');
 	});
+
+	it('大 iPad 直拿（1024×1366 觸控）：寬、高都夠，還是檢視畫面，寫請轉成橫的（U123）', () => {
+		expect(viewOnlyReason(1024, 1366, true)).toBe('請轉成橫的才能編輯');
+	});
+
+	it('直的大螢幕用滑鼠（1080×1920）：照舊能編，不寫', () => {
+		expect(viewOnlyReason(1080, 1920, false)).toBe('');
+	});
 });

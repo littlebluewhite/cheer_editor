@@ -33,9 +33,11 @@ export function autoInspectorWidth(windowW: number, fieldHostH: number, aspect: 
 /**
  * 窄螢幕（手機、直拿的 iPad、縮小的視窗）：編輯畫面放不下，一律是檢視模式，換成手機的檢視畫面
  * （上面場地、中間播放鈕、下面前後八拍，docs/adr/0005-ipad-touch.md）。
+ * 觸控螢幕拿直的也算，大 iPad（1024×1366）直拿也是：編輯只顧橫拿（U123）。
  * 只看 screen：列印時紙比較窄，不能因為這樣換畫面。
  */
-export const NARROW_SCREEN = 'screen and (max-width: 1023px), screen and (max-height: 599px)';
+export const NARROW_SCREEN =
+	'screen and (max-width: 1023px), screen and (max-height: 599px), screen and (pointer: coarse) and (orientation: portrait)';
 /** 觸控螢幕（iPad、手機）：主要的指標是手指。沒有 matchMedia（伺服器上）就當不是。 */
 export function isTouchScreen(): boolean {
 	return typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
@@ -60,8 +62,8 @@ const EDIT_MIN_H_PX = 600;
 export function viewOnlyReason(w: number, h: number, touch: boolean): string {
 	const narrow = w < EDIT_MIN_W_PX;
 	const short = h < EDIT_MIN_H_PX;
-	if (!narrow && !short) return '';
 	if (touch && h > w && h >= EDIT_MIN_W_PX && w >= EDIT_MIN_H_PX) return m.session_rotate();
+	if (!narrow && !short) return '';
 	return narrow && short ? m.session_screen_small() : narrow ? m.session_screen_narrow() : m.session_screen_short();
 }
 

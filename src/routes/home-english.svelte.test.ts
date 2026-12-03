@@ -104,8 +104,7 @@ describe('編輯畫面的外框（英文）', () => {
 				one('.inspector .tabs'),
 				one('.col-split'),
 				one('.split'),
-				one('.field-empty'),
-				one('.rotate-hint')
+				one('.field-empty')
 			)
 		).toEqual([]);
 		// 時間軸裡面是時間軸元件自己的字，這裡只看外框的名字

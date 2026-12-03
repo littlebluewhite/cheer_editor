@@ -358,7 +358,7 @@ function usable(el: Element): boolean {
 }
 
 /** 離開這個畫面的（換流程、回首頁、切回編輯、切到練習、蓋滿畫面的八拍表）：不按，掃的是檢視模式的編排畫面。 */
-const LEAVES = ['編輯', '新建', '開啟', '開啟流程檔', '回首頁', '編排', '練習', '去練習', '八拍表', '看八拍表'];
+const LEAVES = ['編輯', '新建', '開啟', '開啟流程檔', '回首頁', '編排', '練習', '八拍表'];
 
 function nameOf(el: Element): string {
 	const label = el.getAttribute('aria-label') ?? (el as HTMLInputElement).labels?.[0]?.textContent ?? el.textContent ?? '';

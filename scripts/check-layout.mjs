@@ -6191,6 +6191,17 @@ await check('#432 隊員分頁開著，從上方列的「編輯」一直按 Tab 
 	return { ok: n <= 40, value: { 隊員: people, 按了幾下Tab: n } };
 });
 
+// ---------- 觸控和窄畫面（#433）：LAYOUT_ONLY='#433' 只跑這幾條 ----------
+
+await check('#433 1024×1366（觸控，直拿的大 iPad）：是檢視畫面（場地、播放鈕、前後八拍），最下面寫「請轉成橫的」（U123）', async () => {
+	await setTouchViewport(1024, 1366);
+	await openPracticeFlow();
+	const phone = await phoneView();
+	const why = await viewOnlyWhy();
+	await clearTouch();
+	return { ok: phone.ok && !!why && why.includes('請轉成橫的'), value: { 檢視畫面: phone.value, 寫: why } };
+});
+
 if (pageErrors.length) {
 	console.log(`失敗  整個腳本跑完，頁面沒丟過例外`);
 	for (const e of pageErrors) console.log(`      在「${e.check}」時：${e.error.replaceAll('\n', '\n        ')}`);

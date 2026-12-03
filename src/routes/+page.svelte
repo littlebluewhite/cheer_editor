@@ -1649,24 +1649,6 @@
 		{/if}
 		{/key}
 	</div>
-	<!-- 大的 iPad 拿直的（不算窄）：編輯畫面擋住，但留「回首頁」「看八拍表」「去練習」，不會被困住（docs/adr/0005-ipad-touch.md） -->
-	{#snippet coverWays()}
-		<div class="cover-ways">
-			<button type="button" onclick={goHome}>{m.back_home()}</button>
-			<button type="button" onclick={() => (printOpen = true)}>{m.editor_see_eight_sheet()}</button>
-			{#if can.practice.ok}<button type="button" class="primary" onclick={() => setView('practice')}>{m.editor_go_practice()}</button>{/if}
-		</div>
-	{/snippet}
-	<!-- 八拍表開著時收起來：從提示上的「看八拍表」打開的，關掉再回來。窄螢幕是手機的檢視畫面，不擋 -->
-	{#if view === 'edit' && !printOpen && !narrow}
-		<!-- iPad 拿直的：場地會被擠到看不見，請教練轉成橫的（只在觸控螢幕顯示） -->
-		<section class="cover-hint rotate-hint" aria-labelledby="rotate-hint-title">
-			<Icon name="fit" size={28} />
-			<b id="rotate-hint-title">{m.editor_rotate_title()}</b>
-			<span>{m.editor_rotate_hint()}</span>
-			{@render coverWays()}
-		</section>
-	{/if}
 	{#if openSegmentId}
 		<!-- 開著時從時間軸點另一段：重開一個，打開時記的東西（BPM）照新的那段 -->
 		{#key openSegmentId}
@@ -3384,42 +3366,6 @@
 		}
 		.editor.practicing > .topbar {
 			display: none;
-		}
-	}
-
-	/* 蓋住編輯畫面的提示：大的 iPad 拿直的請教練轉成橫的。 */
-	.cover-hint {
-		display: none;
-		position: fixed;
-		inset: 0;
-		z-index: 100;
-		place-content: center;
-		justify-items: center;
-		gap: 10px;
-		padding: 24px;
-		text-align: center;
-		background: var(--ink);
-		color: #c9d2e6;
-		font-size: 15px;
-	}
-	.cover-hint b {
-		color: #fff;
-		font-size: 22px;
-	}
-	.cover-hint > span {
-		max-width: 28em;
-	}
-	.cover-ways {
-		display: flex;
-		flex-wrap: wrap;
-		justify-content: center;
-		gap: 10px;
-		margin-top: 6px;
-	}
-	/* screen：列印八拍表時（紙是直的）不能印到它。 */
-	@media screen and (pointer: coarse) and (orientation: portrait) {
-		.rotate-hint {
-			display: grid;
 		}
 	}
 
