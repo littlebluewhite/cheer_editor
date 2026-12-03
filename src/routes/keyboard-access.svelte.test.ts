@@ -59,14 +59,18 @@ describe('建立流程的焦點（U51）', () => {
 		expect(document.activeElement).toBe(screen.getByLabelText('條數'));
 	});
 
-	it('建好進編輯器：焦點在場地這一區，不掉在 body', async () => {
+	it('建好進編輯器：焦點在編輯畫面最前面念流程名字的標題，不掉在 body；下一個 Tab 是略過連結', async () => {
 		render(Page, editorPage(null).props);
 		await flush();
 		await fireEvent.input(screen.getByLabelText('流程名字'), { target: { value: '全國賽' } });
 		create().focus();
 		await fireEvent.click(create());
 		await flush();
-		expect(document.activeElement).toBe(screen.getByRole('main', { name: '場地' }));
+		const heading = screen.getByRole('heading', { name: '全國賽 — 流程編輯器' });
+		expect(document.activeElement).toBe(heading);
+		expect(heading.compareDocumentPosition(screen.getByRole('button', { name: '跳到場地' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		// 不是按鈕：空白鍵是頁面拿去播放（攔下來），不是交給瀏覽器
+		expect(await fireEvent.keyDown(heading, { key: ' ' })).toBe(false);
 	});
 });
 
@@ -227,6 +231,17 @@ describe('隊員名單只佔一個 Tab 站點（U27）', () => {
 		expect(JSON.stringify(session.flow!.formations)).toBe(before);
 		// 時間軸上選東西的按鈕、頁面本身照舊移整組（#415）
 		await fireEvent.keyDown(document.querySelector('[data-lane="m1"] button.lab')!, { key: 'ArrowDown' });
+		expect(JSON.stringify(session.flow!.formations)).not.toBe(before);
+	});
+
+	it('選了好幾個人、點過場上選人工具列的按鈕：↑↓ 照舊移整組（不是右邊欄，沒東西要捲）', async () => {
+		const session = setup();
+		session.selectMembers(['m1', 'm2']);
+		await tick();
+		const tool = document.querySelector<HTMLButtonElement>('.field-host .tools-bar button:not(:disabled)')!;
+		tool.focus();
+		const before = JSON.stringify(session.flow!.formations);
+		expect(await fireEvent.keyDown(tool, { key: 'ArrowDown' })).toBe(false);
 		expect(JSON.stringify(session.flow!.formations)).not.toBe(before);
 	});
 });

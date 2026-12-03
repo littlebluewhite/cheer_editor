@@ -555,8 +555,8 @@
 	let fieldHost = $state<HTMLElement>();
 	let inspectorHost = $state<HTMLElement>();
 	/**
-	 * attachment：進編輯器（新建、開檔、打開最近的流程）時焦點掉在 body（按的鈕跟首頁一起不見了）：放到場地這一區（U51）。
-	 * 是一區不是按鈕：空白鍵照樣播放；再按 Tab 就到場上。
+	 * attachment：進編輯器（新建、開檔、打開最近的流程）時焦點掉在 body（按的鈕跟首頁一起不見了）：放到編輯畫面最前面
+	 * 念流程名字的標題（U51）。不是按鈕：空白鍵照樣播放；下一個 Tab 就是略過連結。
 	 */
 	function enterFocus(el: HTMLElement) {
 		if (!document.activeElement || document.activeElement === document.body) el.focus({ preventScroll: true });
@@ -789,9 +789,9 @@
 		} else if (e.key.startsWith('Arrow') && !e.defaultPrevented && !e.ctrlKey && !e.metaKey && !e.altKey) {
 			// 方向鍵：場上選了好幾個人時移這整組（B03-C）；不然 ← → 移播放頭一拍（Shift 一個八拍）。
 			// 分界、選單、分頁、用 Tab 停到的人自己用方向鍵時（已經 preventDefault）不算。
-			// 焦點在按鈕、勾選框上時 ↑↓ 交給瀏覽器（捲右邊欄），不移人（#415 留下的）
-			const vertical = e.key === 'ArrowUp' || e.key === 'ArrowDown';
-			if (!(vertical && isControl(target)) && fieldView?.nudgeSelection(e.key, e.shiftKey)) e.preventDefault();
+			// 焦點在右邊欄的按鈕、勾選框上時 ↑↓ 交給瀏覽器（捲右邊欄），不移人（#415 留下的）
+			const scrolls = (e.key === 'ArrowUp' || e.key === 'ArrowDown') && isControl(target) && !!target?.closest('.inspector');
+			if (!scrolls && fieldView?.nudgeSelection(e.key, e.shiftKey)) e.preventDefault();
 			else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
 				e.preventDefault();
 				playback.step(e.key === 'ArrowRight' ? 1 : -1, e.shiftKey);
@@ -1082,6 +1082,8 @@
 				{/if}
 			</div>
 		{/snippet}
+		<!-- 進編輯器時焦點放在這裡（U51）：螢幕報讀器念出在編哪一支；畫面上看不到（流程名字在上方列） -->
+		{#key opened}<h1 class="sr-only" tabindex="-1" {@attach enterFocus}>{m.page_title({ page: flow.name })}</h1>{/key}
 		<!-- 鍵盤用的捷徑（U27）：上方列、場地、右邊欄要按很多下 Tab 才到下一區。平常藏著，Tab 到哪一顆它才出現。
 		     右邊欄跳到選中的分頁（檢視模式沒有分頁，跳到右邊欄本身） -->
 		{#if view === 'edit' && !narrow}
@@ -1391,7 +1393,6 @@
 				tabindex="-1"
 				bind:this={fieldHost}
 				{@attach watchFieldHostH}
-				{@attach enterFocus}
 			>
 				{#if session.viewing}
 					<!-- 左上角一直寫播放頭這一刻的站位（有人往下一張走了寫要去的那張） -->

@@ -63,13 +63,25 @@ export function popover(o: PopoverOptions): Attachment<HTMLElement> {
 }
 
 /** attachment：選單（role="menu"）打開時焦點進第一項；上下鍵在幾項之間輪流換。 */
-export const menuKeys = popKeys('[role="menuitem"]', true);
+export function menuKeys(el: HTMLElement) {
+	const items = () => [...el.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+	items()[0]?.focus();
+	const keys = (e: KeyboardEvent) => {
+		if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+		e.preventDefault();
+		const all = items();
+		const i = all.indexOf(document.activeElement as HTMLElement);
+		all[(i + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length].focus();
+	};
+	el.addEventListener('keydown', keys);
+	return () => el.removeEventListener('keydown', keys);
+}
 
 /** 「選單」「⋯」小窗裡按得下去、填得了的東西（popKeys 的 items）。 */
 export const POP_ITEMS = 'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled)';
 
 /**
- * attachment：小窗打開時（first，例：用鍵盤打開的）焦點進第一項；上下鍵在 items 之間輪流換。
+ * attachment：「選單」「⋯」小窗打開時（first，用鍵盤打開的）焦點進第一項；上下鍵在 items 之間輪流換，跟選單（menuKeys）一樣（U129）。
  * 焦點在打字的地方、下拉選單時（例：延遲校正的數字欄）上下鍵照它自己的。
  */
 export function popKeys(items: string, first: boolean): Attachment<HTMLElement> {

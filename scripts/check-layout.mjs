@@ -5467,24 +5467,40 @@ await check('#432 名單只佔一列 Tab 站點：從第一列的圓圈 Tab 到�
 	return { ok: n >= 2 && stops.length === 6 && stops.every((s) => s.名.includes('第 1 位')), value: { 隊員: n, 停的格子: stops.map((s) => s.名).join(' → ') } };
 });
 
-await check('#432 上方列「選單」前面是三個略過連結：Shift＋Tab 走過時出現在左上角、看得到，按 Enter 跳到那一區（U27）', async () => {
+await check('#432 打開流程後焦點在最前面的標題；頭三下 Tab 是略過連結「跳到場地」「跳到右邊欄」「跳到時間軸」，出現在左上角、看得到，按 Enter 跳到那一區（U27、U51）', async () => {
 	await setViewport(1440, 900);
 	await openSample();
-	// 進編輯器時焦點在場地這一區（U51）；略過連結在畫面最前面，從「選單」往回走
-	const entered = await js(`return document.activeElement?.matches('main.field-host') ?? false`);
-	await js(`document.querySelector('.topbar .menu').focus()`);
+	const entered = await js(`return document.activeElement?.tagName === 'H1'`);
 	const seen = [];
 	for (let i = 0; i < 3; i++) {
-		await pressTab(true);
+		await pressTab();
 		seen.push(await js(`const a = document.activeElement; const r = a.getBoundingClientRect();
 			return { 字: a.textContent.trim(), 看得到: a.classList.contains('skip') && r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.width > 0 };`));
 	}
 	await press('Enter');
-	const landed = await js(`return document.activeElement?.matches('main.field-host') ?? false`);
+	const landed = await js(`return document.activeElement?.matches('.timeline-host') ?? false`);
 	return {
-		ok: entered && seen.map((s) => s.字).join('|') === '跳到時間軸|跳到右邊欄|跳到場地' && seen.every((s) => s.看得到) && landed,
-		value: { 進來焦點在場地: entered, 走過: seen, 按跳到場地到場地: landed }
+		ok: entered && seen.map((s) => s.字).join('|') === '跳到場地|跳到右邊欄|跳到時間軸' && seen.every((s) => s.看得到) && landed,
+		value: { 進來焦點在標題: entered, 走過: seen, 按跳到時間軸到時間軸: landed }
 	};
+});
+
+await check('#432 隊員分頁開著，從上方列的「編輯」一直按 Tab 到時間軸的第一條色條：名單只佔一列，3 位隊員 40 下以內（今天是 38；實測 4 位時 59 下，U27）', async () => {
+	await setViewport(1440, 900);
+	await openSample();
+	await js(`document.getElementById('tab-members').click()`);
+	await sleep(300);
+	// 復原可能是灰的（灰的按鈕停不到焦點）：從它前一顆「編輯」開始，少算一下
+	await js(`[...document.querySelectorAll('.topbar button')].find((b) => b.textContent.trim() === '編輯').focus()`);
+	let n = 0;
+	for (; n < 120; n++) {
+		if (await js(`return !!document.activeElement?.matches('[data-lane] .bar')`)) break;
+		await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+		await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+		await sleep(40);
+	}
+	const people = await js(`return document.querySelectorAll('.members ol > li').length`);
+	return { ok: n <= 40, value: { 隊員: people, 按了幾下Tab: n } };
 });
 
 if (pageErrors.length) {
