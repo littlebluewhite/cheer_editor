@@ -1662,7 +1662,7 @@ for (const [w, h] of [[320, 640], [390, 844]]) {
 	});
 }
 
-for (const [w, h] of [[390, 844], [820, 1180]]) {
+for (const [w, h] of [[390, 844], [820, 1180], [1024, 1366]]) {
 	await check(`${w}×${h}（觸控）：開檔直接是檢視畫面（不溢出、播放鈕和上方列點得到）；切到「練習」能記一次，不溢出`, async () => {
 		await setTouchViewport(w, h);
 		await openPracticeFlow();
@@ -6402,6 +6402,21 @@ for (const [w, h] of [[1024, 768], [1180, 820], [1194, 834], [1366, 1024]]) {
 		return { ok: ready.復原 && ready.拿掉範圍 && small.length === 0, value: { ...ready, 點得到太小的: small } };
 	});
 }
+
+// 選單（select）照 ADR 0005 是 32 高，前後八拍裡的動作小標是排在列裡的，不在這裡量
+await check('#433（觸控）練習畫面的「記錄｜總表」（1024×768）、手機檢視畫面的播放鈕和「只看有人的地方」（375×667），手指點得到的範圍至少 44×44 px（U24）', async () => {
+	await setTouchViewport(1024, 768);
+	await openPracticeFlow();
+	await js(`[...document.querySelectorAll('.topbar button')].find((b) => b.textContent.trim() === '練習').click()`);
+	await sleep(400);
+	const practice = await smallHits('.practice .pages button');
+	await setTouchViewport(375, 667);
+	await openSample();
+	await sleep(300);
+	const phone = await smallHits('.phone-view :is(.phone-field, .phone-play) button');
+	await clearTouch();
+	return { ok: practice.length === 0 && phone.length === 0, value: { practice, phone } };
+});
 
 await check('#433 390×844（觸控）首頁「最近的流程」：「丟掉」手指點得到的範圍至少 44×44 px；按了確認框貼在畫面下方（手指附近），按鈕點得到（U45）', async () => {
 	await setTouchViewport(390, 844);

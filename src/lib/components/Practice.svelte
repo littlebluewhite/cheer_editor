@@ -220,6 +220,13 @@
 		background: var(--ink);
 		color: #fff;
 	}
+	/* 手指：外框把按鈕切齊（overflow hidden），點得到的範圍撐不出去，所以觸控上直接 44 高（U24）。
+	   前面加 .practice 才贏過 app.css 觸控那條 min-height 40 */
+	@media (pointer: coarse) {
+		.practice .pages button {
+			min-height: 44px;
+		}
+	}
 	.day {
 		display: flex;
 		flex-wrap: wrap;

@@ -324,10 +324,10 @@ input[type='radio'] {
 		min-width: 40px;
 	}
 	/* 點得到的範圍再往外撐到 44px（U24）：看起來還是 40px，版面不動。:where 不算權重，元件自己定的 position 照舊 */
-	:where(.topbar, .rail, .inspector, .panel, .dialog, .toast, .home, .backdrop, .practice) :where(button, .btn):where(:not(.cell, .item, .link, .bang)) {
+	:where(.topbar, .rail, .inspector, .panel, .dialog, .toast, .home, .backdrop, .practice, .phone-view) :where(button, .btn):where(:not(.cell, .item, .link, .bang)) {
 		position: relative;
 	}
-	:where(.topbar, .rail, .inspector, .panel, .dialog, .toast, .home, .backdrop, .practice) :where(button, .btn):where(:not(.cell, .item, .link, .bang))::before {
+	:where(.topbar, .rail, .inspector, .panel, .dialog, .toast, .home, .backdrop, .practice, .phone-view) :where(button, .btn):where(:not(.cell, .item, .link, .bang))::before {
 		content: '';
 		position: absolute;
 		inset: min(0px, calc(50% - 22px));
