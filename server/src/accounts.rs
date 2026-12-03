@@ -395,14 +395,21 @@ pub async fn login(
     };
     lockout::clear(&state.db, &req.email).await?;
 
+    let mut replaced = None;
     if let Some(old) = session_token(&headers) {
-        sqlx::query("DELETE FROM sessions WHERE token_hash = $1")
-            .bind(sha256(&old))
-            .execute(&state.db)
-            .await?;
+        replaced = sqlx::query_as::<_, (i64,)>(
+            "DELETE FROM sessions WHERE token_hash = $1 RETURNING user_id",
+        )
+        .bind(sha256(&old))
+        .fetch_optional(&state.db)
+        .await?;
     }
     let mut db = state.db.acquire().await?;
     let cookie = new_session(&mut db, user_id, now).await?;
+    // 跟登出一樣：這台原本登著的（可能是別人）開著的房間重查，這台的就關掉
+    if let Some((old_user,)) = replaced {
+        signed_out(&state, old_user);
+    }
     Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]).into_response())
 }
 
