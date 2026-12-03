@@ -957,6 +957,23 @@ describe('流程檔：兩個分頁（每支流程一份草稿）', () => {
 		await vi.advanceTimersByTimeAsync(300);
 		expect(first.editor.file.recent).toMatchObject([{ id: 'third', busy: true }]);
 	});
+
+	it('兩支都這樣列回清單：兩支都標正在編（codex 審查）', async () => {
+		const drafts = fakeDraftStore();
+		drafts.all.set('third', { bytes: writeFlowFile(audioFlow(), {}), savedAt: new Date(2026, 9, 1) });
+		drafts.all.set('fourth', { bytes: writeFlowFile(audioFlow(), {}), savedAt: new Date(2026, 9, 2) });
+		const tabs = fakeTabs();
+		const first = await openTab(drafts, tabs);
+		const other = tabs();
+		for (const id of ['third', 'fourth']) {
+			const discarding = first.editor.file.discardRecent(id);
+			await vi.advanceTimersByTimeAsync(300);
+			await discarding;
+			other.post({ kind: 'editing', id });
+			await vi.advanceTimersByTimeAsync(300);
+		}
+		expect(first.editor.file.recent.map((f) => f.busy)).toEqual([true, true]);
+	});
 });
 
 describe('流程檔：「回首頁」（選單、雲端流程的上方列、窄螢幕）', () => {
@@ -986,6 +1003,7 @@ describe('流程檔：「回首頁」（選單、雲端流程的上方列、窄�
 		await vi.advanceTimersByTimeAsync(0);
 		expect(session.flow?.segments.map((s) => s.kind)).toEqual(['chant']);
 		expect(session.notice).toBe('存不進草稿（這台的空間不夠、或瀏覽器不讓存），還沒回首頁：先存檔，修改才不會不見');
+		expect(editor.file.savingHome).toBe(false);
 	});
 
 	it('回首頁時同樣的修改還在寫草稿、後來寫失敗：也不關掉流程（codex 審查）', async () => {
@@ -1071,100 +1089,44 @@ describe('流程檔：「回首頁」（選單、雲端流程的上方列、窄�
 		listed();
 	});
 
-	it('回首頁等草稿寫好時，表單裡打了字還沒送出：寫好了也先問，不直接回首頁（codex 審查）', async () => {
-		const pendingInput = fakePendingInput();
-		const drafts = fakeDraftStore();
-		const { editor, session } = testEditor(null, { draftStore: drafts.store, pendingInput });
-		editor.file.connect();
-		await vi.advanceTimersByTimeAsync(0);
-		editor.file.create(newFlow('全國賽'));
-		await vi.advanceTimersByTimeAsync(1000);
-		const save = drafts.store.save;
-		let saved = () => {};
-		drafts.store.save = (...args) => new Promise((done) => (saved = () => void save(...args).then(done)));
-		session.change(addChant(session.flow!));
-		editor.file.leaveToHome();
-		pendingInput.unsentForm = true;
-		saved();
-		await vi.advanceTimersByTimeAsync(0);
-		expect(session.flow!.name).toBe('全國賽');
-		expect(editor.file.askingTyped).toBe(true);
-	});
-
-	it('回首頁等草稿寫好時，欄位裡打了字（送得出去）：送出、再寫一次草稿才回首頁，打的字在草稿裡（codex 審查）', async () => {
-		const pendingInput = fakePendingInput();
-		const drafts = fakeDraftStore();
-		const { editor, session } = testEditor(null, { draftStore: drafts.store, pendingInput });
-		editor.file.connect();
-		await vi.advanceTimersByTimeAsync(0);
-		editor.file.create(newFlow('全國賽'));
-		await vi.advanceTimersByTimeAsync(1000);
-		const save = drafts.store.save;
-		let saved = () => {};
-		drafts.store.save = (...args) => new Promise((done) => (saved = () => void save(...args).then(done)));
-		session.change(addChant(session.flow!));
-		editor.file.leaveToHome();
-		drafts.store.save = save;
-		pendingInput.pending = true;
-		pendingInput.onflush = () => session.change(addChant(session.flow!));
-		saved();
-		await vi.advanceTimersByTimeAsync(0);
-		expect(session.flow).toBeNull();
-		await editor.file.openRecent(editor.file.recent[0].id);
-		expect(session.flow!.segments.map((s) => s.kind)).toEqual(['chant', 'chant']);
-	});
-
-	/** 草稿的寫先擋著，照順序一次放一個：next(true) 寫進去、next(false) 寫失敗。 */
-	function heldSaves(drafts: ReturnType<typeof fakeDraftStore>) {
-		const save = drafts.store.save;
-		const held: ((ok: boolean) => void)[] = [];
-		drafts.store.save = (...args) =>
-			new Promise((done, fail) => held.push((ok) => (ok ? void save(...args).then(done) : fail(new Error('QuotaExceededError')))));
-		return { next: (ok: boolean) => held.shift()!(ok), get waiting() { return held.length; } };
-	}
-
-	it('回首頁時問了表單打的字、按了不要了，等草稿寫好時又在別的欄位打了字：送出、寫進草稿才回首頁（codex 審查）', async () => {
-		const pendingInput = fakePendingInput();
-		const drafts = fakeDraftStore();
-		const { editor, session } = testEditor(null, { draftStore: drafts.store, pendingInput });
-		editor.file.connect();
-		await vi.advanceTimersByTimeAsync(0);
-		editor.file.create(newFlow('全國賽'));
-		await vi.advanceTimersByTimeAsync(1000);
-		const saves = heldSaves(drafts);
-		session.change(addChant(session.flow!));
-		pendingInput.unsentForm = true;
-		editor.file.leaveToHome();
-		await editor.file.answer('discard');
-		pendingInput.pending = true;
-		pendingInput.onflush = () => session.change(addChant(session.flow!));
-		saves.next(true);
-		await vi.advanceTimersByTimeAsync(0);
-		while (saves.waiting) {
-			saves.next(true);
-			await vi.advanceTimersByTimeAsync(0);
-		}
-		expect(session.flow).toBeNull();
-		await editor.file.openRecent(editor.file.recent[0].id);
-		expect(session.flow!.segments.map((s) => s.kind)).toEqual(['chant', 'chant']);
-	});
-
-	it('存好的流程改了名字、回首頁，等草稿寫好時又改回原本的名字、再寫失敗：不關掉流程，說存不進草稿（codex 審查）', async () => {
+	it('回首頁要等草稿寫好：等的時候凍住編輯器（savingHome），寫好了解開、回首頁（codex 審查）', async () => {
 		const { editor, session, drafts } = await connected();
-		await editor.file.open(zip(audioFlow()));
+		editor.file.create(newFlow('全國賽'));
 		await vi.advanceTimersByTimeAsync(1000);
-		const saves = heldSaves(drafts);
-		session.change(flowOf(renameFlow(session.flow!, '縣賽')));
+		const save = drafts.store.save;
+		let saved = () => {};
+		drafts.store.save = (...args) => new Promise((done) => (saved = () => void save(...args).then(done)));
+		session.change(addChant(session.flow!));
 		editor.file.leaveToHome();
-		session.change(flowOf(renameFlow(session.flow!, '練習用')));
-		expect(session.unsaved).toBe(false);
-		saves.next(true);
 		await vi.advanceTimersByTimeAsync(0);
-		while (saves.waiting) {
-			saves.next(false);
-			await vi.advanceTimersByTimeAsync(0);
-		}
-		expect(session.flow?.name).toBe('練習用');
+		expect(editor.file.savingHome).toBe(true);
+		expect(session.flow).not.toBeNull();
+		saved();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(editor.file.savingHome).toBe(false);
+		expect(session.flow).toBeNull();
+	});
+
+	it('沒改過就回首頁：不凍住，當下就回去（#407）', async () => {
+		const { editor, session } = await connected();
+		editor.file.create(newFlow('全國賽'));
+		editor.file.leaveToHome();
+		expect(editor.file.savingHome).toBe(false);
+		expect(session.flow).toBeNull();
+	});
+
+	it('回首頁寫草稿 10 秒還沒寫完：解開、不關掉流程，說存不進草稿（codex 審查）', async () => {
+		const { editor, session, drafts } = await connected();
+		editor.file.create(newFlow('全國賽'));
+		await vi.advanceTimersByTimeAsync(1000);
+		drafts.store.save = () => new Promise(() => {});
+		session.change(addChant(session.flow!));
+		editor.file.leaveToHome();
+		await vi.advanceTimersByTimeAsync(9999);
+		expect(editor.file.savingHome).toBe(true);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(editor.file.savingHome).toBe(false);
+		expect(session.flow?.segments).toHaveLength(1);
 		expect(session.notice).toBe('存不進草稿（這台的空間不夠、或瀏覽器不讓存），還沒回首頁：先存檔，修改才不會不見');
 	});
 

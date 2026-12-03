@@ -1721,6 +1721,7 @@
 	"file_unanswered": "There's still a question to answer: answer it before saving",
 	"file_draft_unreadable": "Can't read this draft",
 	"file_draft_home_failed": "Couldn't save the draft (not enough space on this device, or the browser won't allow it), so you're still here: save to a file first so your changes aren't lost",
+	"file_draft_home_saving": "Saving the draft…",
 	"file_handed_unreadable": "Couldn't read the routine file handed to the app; try opening it again",
 	"file_saved_to": "Saved to “{name}”",
 	"file_shared": "Shared “{name}”",

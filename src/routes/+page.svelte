@@ -732,6 +732,8 @@
 	}
 
 	function onkeydown(e: KeyboardEvent) {
+		// 回首頁等草稿寫好（編輯器凍住）：復原、存檔、開檔…都不做，流程不能在寫的時候變
+		if (editor.file.savingHome) return e.preventDefault();
 		// Ctrl+S（Mac ⌘S）在輸入框裡也要能存，所以放在最前面；也擋掉瀏覽器的「另存網頁」。
 		if (saveKey(e)) {
 			e.preventDefault();
@@ -868,12 +870,17 @@
 />
 <svelte:document onvisibilitychange={() => document.visibilityState === 'hidden' && editor.file.pageHidden()} />
 
+{#if editor.file.savingHome}
+	<!-- 回首頁等草稿寫好：編輯器凍住（inert、按鍵擋掉），寫好就回首頁 -->
+	<div class="home-saving" role="status">{m.file_draft_home_saving()}</div>
+{/if}
+
 {#if flow}
 	{@const warnings = timeRuleWarnings(flow)}
 	<div
 		class="editor"
 		bind:this={editorEl}
-		inert={!!editorEl && covers(editorEl)}
+		inert={editor.file.savingHome || (!!editorEl && covers(editorEl))}
 		class:practicing={view === 'practice'}
 		class:viewing={!session.editable && !narrow}
 		class:narrow
@@ -2185,6 +2192,18 @@
 		display: grid;
 		grid-template-rows: minmax(0, 1fr) auto;
 		gap: 4px;
+	}
+	/* 回首頁等草稿寫好：凍住的編輯器上面置中一小塊「正在存草稿…」 */
+	.home-saving {
+		position: fixed;
+		top: 50%;
+		left: 50%;
+		transform: translate(-50%, -50%);
+		z-index: 11;
+		padding: 10px 16px;
+		border-radius: 8px;
+		background: var(--ink);
+		color: #fff;
 	}
 	/* 手機的提示：畫面最下面置中，整個寬都能用（一行放得下就一行）；橫拿時在右邊那一欄（.phone-view > * 的 grid-column） */
 	.phone-toasts {

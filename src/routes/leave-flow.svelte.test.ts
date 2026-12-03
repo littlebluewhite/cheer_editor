@@ -97,6 +97,38 @@ describe('存檔、新建、回首頁：這支留在最近的流程', () => {
 		await flush();
 		expect(page.session.flow!.members[0].name).toBe('阿美');
 	});
+
+	it('改了沒存、回首頁要等草稿寫好：編輯器凍住、寫「正在存草稿…」，按 ⌘Z 退不了；寫好了回首頁（codex 審查）', async () => {
+		const drafts = fakeDraftStore();
+		const page = await created(drafts);
+		addChant(page);
+		const save = drafts.store.save;
+		let saved = () => {};
+		drafts.store.save = (...args) => new Promise((done) => (saved = () => void save(...args).then(done)));
+		await fromMenu('回首頁');
+		await flush();
+		expect(document.querySelector<HTMLElement>('.editor')!.inert).toBe(true);
+		expect(screen.getByText('正在存草稿…').getAttribute('role')).toBe('status');
+		await fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
+		await flush();
+		expect(page.session.flow!.segments.map((s) => s.kind)).toEqual(['chant']);
+		saved();
+		await flush();
+		expect(page.session.flow).toBeNull();
+		expect(screen.queryByText('正在存草稿…')).toBeNull();
+	});
+
+	it('回首頁寫草稿失敗：解開編輯器、留在原處，說存不進草稿（codex 審查）', async () => {
+		const drafts = fakeDraftStore();
+		const page = await created(drafts);
+		addChant(page);
+		drafts.store.save = () => Promise.reject(new Error('QuotaExceededError'));
+		await fromMenu('回首頁');
+		await flush();
+		expect(page.session.flow).not.toBeNull();
+		expect(document.querySelector<HTMLElement>('.editor')!.inert).toBe(false);
+		expect(screen.getByText('存不進草稿（這台的空間不夠、或瀏覽器不讓存），還沒回首頁：先存檔，修改才不會不見')).toBeTruthy();
+	});
 });
 
 describe('表單裡打了字還沒送出就換流程：先提醒（B25）', () => {

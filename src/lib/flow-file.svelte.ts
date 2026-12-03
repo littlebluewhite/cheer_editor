@@ -62,6 +62,8 @@ const CLOUD_LAST = 'cloud:';
 
 /** 停手多久才存草稿。 */
 const DRAFT_DELAY_MS = 1000;
+/** 回首頁等草稿寫好最多等多久：寫不完就當沒寫進去，解開編輯器、留在原處。 */
+const HOME_SAVE_TIMEOUT_MS = 10_000;
 /** 問別的分頁有沒有在編一支流程，等它回答多久。 */
 const OTHER_TAB_WAIT_MS = 300;
 /** 草稿最多留幾支流程的。 */
@@ -118,7 +120,9 @@ export class FlowFile {
 	 * 丟掉後聽到別的分頁正在編、列回清單的那支（草稿 id）：列回來就標正在編，不等再問一次（那邊可能睡著了不回答，
 	 * 不標就能丟、刪掉那邊的，codex 審查）。那邊說不編了才拿掉。
 	 */
-	#keptBusy: string | null = null;
+	#keptBusy = new Set<string>();
+	/** 回首頁正在等草稿寫好（編輯器凍住）。 */
+	#savingHome = $state(false);
 	/** 網頁版重新整理前這個分頁在編的本機流程（草稿 id，U55）：首頁最上面寫「剛剛在編」。打開了流程就不寫了（''）。 */
 	#resumeId = $state('');
 	/** 停手 1 秒後存草稿的計時器。 */
@@ -184,11 +188,11 @@ export class FlowFile {
 				const d = this.#discarded;
 				if (busy && d?.id === message.id) {
 					this.#discarded = null;
-					this.#keptBusy = d.id;
+					this.#keptBusy.add(d.id);
 					this.#draftsChanged();
 					if (!this.#editor.session.flow) this.#editor.session.notice = m.home_drop_busy({ name: d.name });
 				}
-				if (!busy && this.#keptBusy === message.id) this.#keptBusy = null;
+				if (!busy) this.#keptBusy.delete(message.id);
 				if (this.#recent.some((f) => f.id === message.id && f.busy !== busy)) {
 					this.#recent = this.#recent.map((f) => (f.id === message.id ? { ...f, busy } : f));
 				}
@@ -950,7 +954,7 @@ export class FlowFile {
 			// 還在讀草稿（打開時）也照寫改過沒存的：草稿 id 是這支自己的，蓋不到別支；不寫回首頁就丟了（codex 審查）
 			else if (this.#draftChecked || (how === 'home' && session.unsaved)) {
 				// 回首頁不問（U10）：改過沒存的只留在草稿裡，等寫進去才走（codex 審查）
-				if (how === 'home' && session.unsaved && this.#source.kind === 'local') return void this.#homeAfterDraft(then, discard);
+				if (how === 'home' && session.unsaved && this.#source.kind === 'local') return void this.#homeAfterDraft(then);
 				void this.#saveDraftNow();
 			}
 			then();
@@ -960,23 +964,27 @@ export class FlowFile {
 	}
 
 	/**
-	 * 回首頁時改過沒存的：寫草稿，寫好了才回首頁（then）；寫不進去就不關掉、說一聲。
-	 * 等的時候流程又變了（打了字、改回原樣、送出了欄位的字）：跟按回首頁一樣再看一次、再寫，直到寫完時跟開始寫時一樣（codex 審查）。
-	 * discarded：剛剛問過表單打的字、按了不要了：那些不再問（欄位裡送得出去的字照樣送出）。
+	 * 回首頁時改過沒存的：編輯器先凍住（savingHome，頁面擋掉點、按鍵、復原、存檔、選單），寫草稿，寫好了才回首頁（then）。
+	 * 寫不進去、10 秒還沒寫完：解開、留在原處、說一聲。凍住時流程不會變，寫的就是按回首頁時的那支（codex 審查）。
 	 */
-	async #homeAfterDraft(then: () => void, discarded: boolean) {
+	async #homeAfterDraft(then: () => void) {
 		const session = this.#editor.session;
 		const id = this.#draftId;
-		for (;;) {
-			const flow = session.flow;
-			const ok = await this.#saveDraftNow();
-			// 等的時候換了別支、回首頁了：不是這次回首頁的事了
-			if (!session.flow || this.#draftId !== id) return;
-			if (!ok) return void (session.notice = m.file_draft_home_failed());
-			const again = this.#losing('home');
-			if (again && !discarded) return this.#ask({ ...again, then: () => void this.#homeAfterDraft(then, true) });
-			if (session.flow === flow) return then();
-		}
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const late = new Promise<boolean>((done) => (timer = setTimeout(() => done(false), HOME_SAVE_TIMEOUT_MS)));
+		this.#savingHome = true;
+		const ok = await Promise.race([this.#saveDraftNow(), late]);
+		clearTimeout(timer);
+		this.#savingHome = false;
+		// 等的時候殼交來別的檔、換了別支：不是這次回首頁的事了
+		if (!session.flow || this.#draftId !== id) return;
+		if (ok) then();
+		else session.notice = m.file_draft_home_failed();
+	}
+
+	/** 回首頁正在等草稿寫好：頁面把編輯器凍住、寫「存檔中…」。 */
+	get savingHome(): boolean {
+		return this.#savingHome;
 	}
 
 	/**
@@ -1373,7 +1381,7 @@ export class FlowFile {
 					name: flow.name,
 					savedAt: d.savedAt,
 					unsaved: !draftUnchanged(d.id, d.bytes, flow),
-					busy: d.id === this.#keptBusy,
+					busy: this.#keptBusy.has(d.id),
 					members: flow.members.length,
 					seconds: totalSeconds(flow)
 				});
