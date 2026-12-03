@@ -998,6 +998,8 @@ export class FlowFile {
 			clearTimeout(timer);
 			this.#savingHome = false;
 		}
+		// 沒寫進去（10 秒沒寫完的可能一直卡著）：不知道草稿裡有什麼了，再按回首頁重新寫，不再等這一次（codex 審查）
+		if (!ok) this.#forgetDraft(id);
 		// 等的時候殼交來別的檔、換了別支：不是這次回首頁的事了
 		if (!session.flow || this.#draftId !== id) return;
 		if (ok) then();
