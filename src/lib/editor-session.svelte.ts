@@ -190,8 +190,6 @@ export class EditorSession {
 	 * 不存進流程檔。
 	 */
 	practiceLeave: ((go: () => void) => void) | null = $state.raw(null);
-	/** 回首頁時（不問，#407）把全上表改過的格子照「存這次全上」存進流程：由改過格子的全上表接上，沒有是 null。 */
-	practiceKeep: (() => void) | null = null;
 
 	/** 離開練習畫面的這一頁：有要先問的就交給它，沒有就直接 go()。 */
 	leavePracticePage(go: () => void) {
