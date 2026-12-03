@@ -246,4 +246,44 @@ describe('用分享連結打開', () => {
 		expect(s.page.session.flow?.name).toBe('測試');
 		expect(screen.queryByRole('alert')).toBeNull();
 	});
+
+	it.each([
+		['第一條拿到了', false, null],
+		['第一條打不開', true, null],
+		['有權限的人，第一條拿到了', false, lin.email]
+	])('第一條連結還在讀就換成第二條（%s）：打開的是第二條的流程，網址留著第二條（codex 審查）', async (_, fails, me) => {
+		history.replaceState(null, '', '/#share=abc');
+		const second = { ...libSample(), name: '第二支' };
+		const people = me ? { [me]: 'viewer' as const } : undefined;
+		const fake = fakeServer({
+			users: [lin, wang],
+			signedIn: me,
+			flows: [wangsFlow({ link: 'abc', people }), wangsFlow({ id: 'c2', flow: second, link: 'xyz', people })]
+		});
+		let answer!: () => void;
+		if (me) {
+			// 有權限的照自己的權限打開：卡在拿雲端流程（linkedFlow 之後）
+			const real = fake.server.cloudFlow.bind(fake.server);
+			fake.server.cloudFlow = (id) => (id !== 'c1' ? real(id) : new Promise((done) => (answer = () => done(real(id)))));
+		} else {
+			const real = fake.server.linkedFlow.bind(fake.server);
+			fake.server.linkedFlow = (token) => {
+				if (token !== 'abc') return real(token);
+				return new Promise((done, reject) => (answer = () => (fails ? reject(new Error('offline')) : done(real(token)))));
+			};
+		}
+		const page = editorPage(null, { server: fake.server });
+		render(Page, page.props);
+		await flush();
+		await flush();
+		location.hash = '#share=xyz';
+		await flush();
+		await flush();
+		answer();
+		await flush();
+		await flush();
+		expect(page.session.flow?.name).toBe('第二支');
+		expect(location.hash).toBe('#share=xyz');
+		expect(screen.queryByRole('alert')).toBeNull();
+	});
 });

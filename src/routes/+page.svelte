@@ -269,24 +269,27 @@
 	let fromLink = $state(false);
 	/** 分享連結的流程還在跟伺服器拿（流程、音樂）：先顯示「正在打開」，不先跳首頁。 */
 	let openingLink = $state(false);
+	/** 第幾次打開分享連結：還在讀就換了連結（#436），前一次讀完不算（不標 fromLink、不收「正在打開」）。 */
+	let linkRun = 0;
 	/** 網址 # 後面是分享連結就打開它。 */
 	function openShareLink() {
 		const token = shareTokenIn(location.hash);
 		if (!token) return;
+		const run = ++linkRun;
 		openingLink = true;
 		void editor.file
 			.openLink(token)
-			.then(() => (fromLink = true))
-			.finally(() => (openingLink = false));
+			.then(() => run === linkRun && (fromLink = true))
+			.finally(() => run === linkRun && (openingLink = false));
 	}
 	onMount(() => {
 		// app.html 在程式跑起來之前先把畫面藏起來（免得閃一下首頁），這裡接手
 		delete document.documentElement.dataset.openingLink;
 		openShareLink();
 	});
-	/** 同一個分頁只換了網址 # 後面（在首頁貼上新的分享連結，#436）：重新讀。開著流程時不換掉它。 */
+	/** 同一個分頁只換了網址 # 後面（在首頁貼上新的分享連結，#436）：重新讀（上一條還在讀也換成這條）。開著流程時不換掉它。 */
 	function hashChanged() {
-		if (!session.flow && !openingLink) openShareLink();
+		if (!session.flow) openShareLink();
 	}
 	// App 回上次那支（#378）：app.html 在程式跑起來之前先把畫面藏起來（免得閃一下首頁），開好了或不見了就接手
 	$effect(() => {

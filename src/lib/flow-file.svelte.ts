@@ -651,28 +651,36 @@ export class FlowFile {
 		if (audio) this.#copyAudioIds = audioIds;
 	}
 
+	/** 最後一次用分享連結打開（openLink）：還在讀就換了連結，前一次讀到的不用。 */
+	#linkRun = {};
+
 	/**
 	 * 用分享連結打開（網址 #share=…）：已經登入、有權限的人照自己的權限打開（跟從首頁點的一樣）；
 	 * 沒有權限的只拿到編排（沒有紀錄），只能看：不連房間、沒有草稿。連結關了、換了，首頁說打不開。
+	 * 還在讀就換了另一條連結：這條讀到的（流程、打不開）都不用，只開最後那條（codex 審查）。
 	 */
 	async openLink(token: string) {
 		const server = this.#editor.adapters.server;
+		const run = (this.#linkRun = {});
+		const stale = () => this.#linkRun !== run;
 		// 上一條連結打不開的錯誤不留著（同一個分頁換了連結，#436）
 		this.#openError = '';
 		let found;
 		try {
 			found = await server.linkedFlow(token);
 		} catch (e) {
-			this.#openError = cloudFailText(e, m.file_link_unreachable());
+			if (!stale()) this.#openError = cloudFailText(e, m.file_link_unreachable());
 			return;
 		}
+		if (stale()) return;
 		if (!found) {
 			this.#openError = m.file_link_dead();
 			return;
 		}
-		if (found.role) return this.openCloud(found.id);
+		if (found.role) return this.openCloud(found.id, false, () => !stale());
 		const flow = found.flow as Flow;
 		const music = await this.#editor.readMusic(await this.#cloudAudio(flow, (audioId) => server.linkAudioBytes(token, audioId)));
+		if (stale()) return;
 		this.#start(flow, 'cloud', newDraftId(), music);
 		this.#source = { kind: 'link', id: found.id, openedAt: Date.now() };
 		this.#rememberLast();
