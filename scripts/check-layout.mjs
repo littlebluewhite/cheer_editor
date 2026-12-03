@@ -1119,9 +1119,9 @@ for (const [w, h] of [[1024, 768], [1441, 900], [1920, 1080]]) {
 	});
 }
 
-// 存在已經有書籤的地方：按 Enter 後那顆書籤閃的時候看得到（在畫面裡、沒被蓋住、不是窄到看不見）；1600 寬以下欄位開著時那排會被擠到 0 寬
+// 存在已經有書籤的地方：一按存成書籤那顆書籤就閃（#429 U75，不開打名字的欄位），閃的時候看得到（在畫面裡、沒被蓋住、不是窄到看不見）
 for (const [w, h] of [[1441, 900], [1520, 900], [1600, 900], [1601, 900], [1920, 1080]]) {
-	await check(`${w}×${h} 存重複的書籤：按 Enter 後閃的那顆書籤看得到`, async () => {
+	await check(`${w}×${h} 存重複的書籤：一按存成書籤，閃的那顆書籤看得到（#429）`, async () => {
 		await setViewport(w, h);
 		await openPracticeFlow(withBookmarks);
 		const chipOf = `[...document.querySelectorAll('.topbar .bookmarks .chip')].find((c) => c.textContent.includes('翻騰'))`;
@@ -1129,16 +1129,14 @@ for (const [w, h] of [[1441, 900], [1520, 900], [1600, 900], [1601, 900], [1920,
 		await js(`${chipOf}.querySelector('button').click()`);
 		await sleep(100);
 		await js(`document.querySelector('button[aria-label="存成書籤"]').click()`);
-		await sleep(200);
-		await js(`document.querySelector('.topbar .chip.naming input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
 		await sleep(150);
 		const r = await js(`const chip = ${chipOf}; const btn = chip.querySelector('button'); const r = chip.getBoundingClientRect();
 			const list = chip.closest('.list')?.getBoundingClientRect();
 			const shown = list ? Math.max(0, Math.min(r.right, list.right) - Math.max(r.left, list.left)) : r.width;
 			const t = document.elementFromPoint(Math.max(r.left, list?.left ?? r.left) + Math.min(shown, r.width) / 2, r.top + r.height / 2);
-			return { 在閃: chip.classList.contains('flash'), 那顆寬: Math.round(r.width), 露出來的寬: Math.round(shown), 那排寬: list && Math.round(list.width), 點得到: !!t && chip.contains(t) };`);
+			return { 在閃: chip.classList.contains('flash'), 打名字的欄位: !!document.querySelector('.topbar .chip.naming'), 那顆寬: Math.round(r.width), 露出來的寬: Math.round(shown), 那排寬: list && Math.round(list.width), 點得到: !!t && chip.contains(t) };`);
 		await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
-		return { ok: r.在閃 && r.露出來的寬 >= 24 && r.點得到, value: r };
+		return { ok: r.在閃 && !r.打名字的欄位 && r.露出來的寬 >= 24 && r.點得到, value: r };
 	});
 }
 
@@ -1161,6 +1159,80 @@ for (const [w, h] of [[1441, 900], [1920, 1080]]) {
 		await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
 		const barOk = bar.上方列高 <= 64 && bar.播放鈕和存檔同一行;
 		return { ok: r.欄位在那顆裡 && r.儲存在那顆裡 && r.欄位點得到 && r.儲存點得到 && barOk, value: { ...r, 上方列: bar } };
+	});
+}
+
+// 書籤名字欄位的焦點框（#429 U36）：畫出來的框（outline、box-shadow 往外多出來的）不蓋到右邊的字數，也不超出那顆的圓框
+// （小窗、那排會把超出去的切掉）。1440 寬以下在小窗裡，以上在上方列；改名的欄位在亮藍底（正在重複）的那顆也量。
+/** 欄位有焦點時，畫出來的框比欄位大多少（px）。 */
+const ringOf = `const ring = (el) => { const cs = getComputedStyle(el); let out = 0;
+	if (cs.outlineStyle !== 'none') out = Math.max(out, parseFloat(cs.outlineWidth) + parseFloat(cs.outlineOffset));
+	for (const sh of cs.boxShadow === 'none' ? [] : cs.boxShadow.split(/,(?![^(]*\\))/)) { if (/inset/.test(sh)) continue;
+		const n = sh.replace(/rgba?\\([^)]*\\)/, '').trim().split(/\\s+/).map(parseFloat); out = Math.max(out, (n[3] || 0) + (n[2] || 0)); }
+	return out; };`;
+const ringCheck = `${ringOf}
+	const chip = document.querySelector('.chip.naming'); const input = chip.querySelector('input'); const count = chip.querySelector('.char-count');
+	input.focus();
+	// 焦點框有轉場（app.css 0.12 秒）：等它畫完再量
+	await new Promise((r) => setTimeout(r, 300));
+	const g = ring(input); const r = input.getBoundingClientRect(), c = count.getBoundingClientRect(), k = chip.getBoundingClientRect();
+	return { 焦點: document.activeElement === input, 框多出來: g, 框右緣: Math.round(r.right + g), 字數左緣: Math.round(c.left), 框左緣: Math.round(r.left - g), 那顆左緣: Math.round(k.left),
+		蓋到字數: r.right + g > c.left + 0.5, 超出那顆: r.left - g < k.left - 0.5 || r.right + g > k.right + 0.5 };`;
+/** 量打名字欄位的焦點框。headless Chrome 的視窗沒有焦點時 :focus 不成立（焦點框畫不出來），量的時候假裝視窗有焦點。 */
+async function measureRing() {
+	await send('Emulation.setFocusEmulationEnabled', { enabled: true });
+	try { return await js(ringCheck); } finally { await send('Emulation.setFocusEmulationEnabled', { enabled: false }); }
+}
+for (const [w, h] of [[1024, 768], [1441, 900], [1920, 1080]]) {
+	await check(`${w}×${h} 存書籤打名字：欄位的焦點框不蓋住字數、不超出那顆（#429 U36）`, async () => {
+		await setViewport(w, h);
+		await openPracticeFlow(withBookmarks);
+		if (await js(`return !!document.querySelector('.topbar .fold')`)) {
+			await js(`document.querySelector('.topbar .fold').click()`);
+			await sleep(200);
+		}
+		await js(`document.querySelector('button[aria-label="存成書籤"]').click()`);
+		await sleep(200);
+		const r = await measureRing();
+		await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+		return { ok: r.焦點 && !r.蓋到字數 && !r.超出那顆, value: r };
+	});
+}
+
+// 亮藍底（正在重複）的書籤按「管理」：✎ 跟 ✕ 一樣看得清楚（#429 U36）。截圖量那顆鈕裡跟底色對比 3:1 以上的點有多少（筆畫夠粗、顏色夠深），
+// 至少 15 點（原本的 ✎ 字一個都沒有；✕ 的點數一起印出來對照）。改名的欄位焦點框也不蓋住字數。
+const inkOf = async (sel) => {
+	const box = await js(`const r = document.querySelector('${sel}').getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height };`);
+	const { data } = await send('Page.captureScreenshot', { format: 'png', clip: { ...box, scale: 1 } });
+	return js(`const img = new Image(); img.src = 'data:image/png;base64,${data}'; await img.decode();
+		const cv = document.createElement('canvas'); cv.width = img.width; cv.height = img.height; const g = cv.getContext('2d'); g.drawImage(img, 0, 0);
+		const px = g.getImageData(0, 0, cv.width, cv.height).data;
+		const lum = (i) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(px[i]) + 0.7152 * f(px[i + 1]) + 0.0722 * f(px[i + 2]); };
+		const bg = lum(0); let n = 0;
+		for (let i = 0; i < px.length; i += 4) { const l = lum(i); if ((Math.max(l, bg) + 0.05) / (Math.min(l, bg) + 0.05) >= 3) n++; }
+		return n;`);
+};
+for (const [w, h] of [[1024, 768], [1920, 1080]]) {
+	await check(`${w}×${h} 正在重複的書籤按管理：亮藍底上的 ✎ 看得清楚，改名時焦點框不蓋住字數（#429 U36）`, async () => {
+		await setViewport(w, h);
+		await openPracticeFlow(withBookmarks);
+		const folded = await js(`return !!document.querySelector('.topbar .fold')`);
+		const openFold = async () => { if (folded && !(await js(`return !!document.querySelector('.bookmarks.pop')`))) { await js(`document.querySelector('.topbar .fold').click()`); await sleep(200); } };
+		await openFold();
+		await js(`[...document.querySelectorAll('.bookmarks .chip')].find((c) => c.textContent.includes('翻騰')).querySelector('button').click()`);
+		await sleep(150);
+		await openFold();
+		await js(`document.querySelector('.bookmarks .chip.manage').click()`);
+		await sleep(150);
+		const on = await js(`return !!document.querySelector('.bookmarks .chip.on button[aria-label*="名字"]')`);
+		const pen = on ? await inkOf('.bookmarks .chip.on button[aria-label*="名字"]') : 0;
+		const cross = on ? await inkOf('.bookmarks .chip.on button[aria-label^="刪"]') : 0;
+		await js(`document.querySelector('.bookmarks .chip.on button[aria-label*="名字"]').click()`);
+		await sleep(200);
+		const r = await measureRing();
+		await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+		await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+		return { ok: on && pen >= 15 && r.焦點 && !r.蓋到字數 && !r.超出那顆, value: { 亮藍底: on, '✎ 的深色點': pen, '✕ 的深色點': cross, 改名欄位: r } };
 	});
 }
 
@@ -1992,6 +2064,40 @@ for (const [w, h, host] of [[390, 664, '.phone-play'], [844, 390, '.phone-play']
 		const o = await overflow();
 		const ok = bar.點得到 && tip?.字 === '1-1' && tip.沒被蓋住 && tip.在畫面裡 && at === '音樂 1 4-1' && noOverflow(o);
 		return { ok, value: { ...bar, 拖到最左邊的小框: tip, 放開後: at, ...o } };
+	});
+}
+
+// 手機設了 A-B 重複（「⋯」裡的 A、B），關掉小窗：進度條上畫出那一段，整段在條上、看得到（#429 U118）；條本身照樣只佔 10 px 高（ADR 0005）
+for (const [w, h] of [[390, 664], [844, 390]]) {
+	await check(`${w}×${h}（觸控）手機設了 A-B 重複、關掉「⋯」：進度條上看得到 A 到 B 那一段（#429 U118）`, async () => {
+		await setTouchViewport(w, h);
+		await openPracticeFlow();
+		const press = (label) => js(`document.querySelector('button[aria-label="${label}"]').click()`);
+		const more = async (label) => {
+			await press('更多播放選項');
+			await sleep(200);
+			await press(label);
+			await sleep(100);
+			await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+			await sleep(200);
+		};
+		// 範例 4 個八拍：2-1 到 4-1，條的 25% 到 75%
+		await press('下一個八拍');
+		await more('A：重複從播放頭開始');
+		await press('下一個八拍');
+		await press('下一個八拍');
+		await more('B：重複到播放頭');
+		const r = await js(`const bar = document.querySelector('.phone-play [role=slider]'); const band = bar?.querySelector('[data-scrub-range]');
+			const pop = !!document.querySelector('.more-pop');
+			if (!band) return { 小窗關了: !pop, 那一段: null };
+			const b = band.getBoundingClientRect(), t = bar.querySelector('.track').getBoundingClientRect(), k = bar.getBoundingClientRect();
+			const at = (x) => Math.round(((x - t.left) / t.width) * 100);
+			const top = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+			return { 小窗關了: !pop, 那一段: [at(b.left), at(b.right)], 高: Math.round(b.height), 條高: Math.round(k.height), 在畫面裡: b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight,
+				沒被蓋住: !!top && bar.contains(top) };`);
+		await clearTouch();
+		const ok = r.小窗關了 && !!r.那一段 && Math.abs(r.那一段[0] - 25) <= 1 && Math.abs(r.那一段[1] - 75) <= 1 && r.高 >= 6 && r.條高 === 10 && r.在畫面裡 && r.沒被蓋住;
+		return { ok, value: r };
 	});
 }
 

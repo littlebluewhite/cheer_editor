@@ -18,11 +18,15 @@
 		playing: boolean;
 		onplay: () => void;
 		onpause: () => void;
+		/** 重複範圍（秒，A 到 B）：條上畫一段，看得出一直跳回去是在重複（U118）；沒有 B 是 null。 */
+		range?: { a: number; b: number } | null;
+		/** 重複開著嗎：關著時那一段畫淡（範圍還在）。 */
+		repeat?: boolean;
 		/** 指標位置換成進度條的幾分之幾（0 到 1）：預設用瀏覽器算；jsdom 不算版面，測試換成假的（ADR 0002）。 */
 		fractionAt?: (bar: HTMLElement, clientX: number) => number;
 	}
 
-	let { flow, sec, valuetext, tip, onseek, playing, onplay, onpause, fractionAt = fromRect }: Props = $props();
+	let { flow, sec, valuetext, tip, onseek, playing, onplay, onpause, range = null, repeat = false, fractionAt = fromRect }: Props = $props();
 
 	/** 拖的時候最多到結尾前幾秒（比播放算「到結尾了」的誤差大）。 */
 	const BEFORE_END_SEC = 0.1;
@@ -30,6 +34,7 @@
 	let bar: HTMLElement;
 	let dragging = $state(false);
 	const total = $derived(totalSeconds(flow));
+	const pct = (s: number) => `${(Math.min(Math.max(s, 0), total) / total) * 100}%`;
 
 	function fromRect(el: HTMLElement, clientX: number): number {
 		const r = el.getBoundingClientRect();
@@ -78,7 +83,13 @@
 	style:--at="{total ? (Math.min(sec, total) / total) * 100 : 0}%"
 	bind:this={bar}
 	onpointerdown={start}
-	><span class="track"><span class="fill"></span></span><span class="thumb"></span>{#if dragging}<span class="tip">{tip}</span>{/if}</div
+	><span class="track"><span class="fill"></span></span>{#if range && total}<span
+			class="range"
+			class:off={!repeat}
+			data-scrub-range
+			style:left={pct(range.a)}
+			style:width={`${((Math.min(range.b, total) - Math.max(range.a, 0)) / total) * 100}%`}
+		></span>{/if}<span class="thumb"></span>{#if dragging}<span class="tip">{tip}</span>{/if}</div
 >
 
 <style>
@@ -111,6 +122,21 @@
 		width: var(--at);
 		height: 100%;
 		background: var(--now);
+	}
+	/* 重複範圍：比條高一點的半透明藍帶（跟時間軸的重複範圍同色），蓋在條上、圓點下面；重複關著時畫淡 */
+	.range {
+		position: absolute;
+		top: 1px;
+		height: 8px;
+		min-width: 4px;
+		border-radius: 3px;
+		background: rgb(25 180 216 / 0.55);
+		box-shadow: inset 0 0 0 1px var(--sel);
+		pointer-events: none;
+	}
+	.range.off {
+		background: transparent;
+		box-shadow: inset 0 0 0 1px rgb(25 180 216 / 0.6);
 	}
 	.thumb {
 		position: absolute;

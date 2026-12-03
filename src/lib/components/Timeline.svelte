@@ -28,6 +28,7 @@
 		snapPlayhead,
 		spacedLabels,
 		toPosition,
+		positionWhy,
 		totalSeconds,
 		type Clash,
 		type Command,
@@ -414,7 +415,14 @@
 			return;
 		}
 		const fixed = toSec(e);
-		followPointer(e, (ev) => playback.setRange(fixed, toSec(ev)));
+		// 手指一滑就是拉範圍（ADR 0005），容易誤觸：拉出來了就說一聲、說怎麼取消（U122）。滑鼠拖是故意的，不說
+		const touch = e.pointerType === 'touch';
+		const done = () => {
+			const r = playback.range;
+			if (!touch || r === range || r?.b == null) return;
+			session.notice = m.timeline_loop_touch_made({ a: whyText(positionWhy(flow, r.a)), b: whyText(positionWhy(flow, r.b)) });
+		};
+		followPointer(e, (ev) => playback.setRange(fixed, toSec(ev)), done, done);
 	}
 
 	// 播放頭跑出畫面（播放中、或從別的地方跳過去）就捲過去，放在看得到的範圍的左邊四分之一。

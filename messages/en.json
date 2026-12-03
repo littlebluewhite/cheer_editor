@@ -1073,6 +1073,7 @@
 	"timeline_put_music_hint": "Pick a music file: a music segment is added, with its length worked out from the music.",
 	"timeline_loop": "Loop",
 	"timeline_loop_hint": "Drag out a loop range (snaps to whole beats) and looping turns on; drag A or B to move the ends",
+	"timeline_loop_touch_made": "Loop range set: {a} to {b}, and looping is on. Tap ✕ on the playback bar to cancel",
 	"timeline_play_start": "Play start: stopping returns here",
 	"timeline_eights": "8-counts",
 	"timeline_zoom_hint": "{others}/{mac} + scroll wheel, the trackpad or a two-finger pinch on iPad also zooms",

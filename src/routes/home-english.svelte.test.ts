@@ -114,7 +114,8 @@ describe('編輯畫面的外框（英文）', () => {
 
 	it('書籤：書籤列、管理、存成書籤打名字、找書籤的框都是英文', async () => {
 		let flow = flowOf(addSegment(newFlowOf('Nationals'), 'music'));
-		flow = flowOf(addBookmark(flow, 'Lib', { segmentId: flow.segments[0].id, at: 0 }, null));
+		// 書籤不放在播放頭（1-1）：那裡已經有書籤的話，按存成書籤不開打名字的欄位（#429 U75）
+		flow = flowOf(addBookmark(flow, 'Lib', { segmentId: flow.segments[0].id, at: 8 }, null));
 		render(Page, editorPage(flow).props);
 		await flush();
 		await fireEvent.click(screen.getByRole('button', { name: 'Manage' }));
