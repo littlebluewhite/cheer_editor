@@ -890,6 +890,20 @@ describe('一組人移到新位置，會讓人走太快時先問（跟第 N 張�
 		const moves = { [B]: [-2, 0.5] as [number, number] };
 		expect(placeGroup(flow, 20, moves)).toEqual(moveGroup(flow, 20, moves));
 	});
+
+	it('往後帶到後面的站位、後面那段才變太快也先問（不只看播放頭前後兩段）', () => {
+		// 小B 在站位 1–3 都站 [-2, 0]；站位 4 在 31.6 秒（站位 3 後兩拍），小B 在 [-4, 0]。
+		// 在站位 1 把小B 放到 [4, 0]：往後帶到站位 2、3，站位 3→4 變成 1.6 秒走 8 公尺。
+		let flow = okFlow(insertFormation(walking(), 31.6));
+		const f4 = flow.formations[3].id;
+		flow = okFlow(setPositions(flow, f4, { [B]: [-4, 0] }));
+		const moves = { [B]: [4, 0] as [number, number] };
+		const placed = moveGroup(flow, 0, moves);
+		if (placed.kind !== 'ok') throw new Error(placed.message);
+		expect(placed.carried).toBe(2);
+		expect(formationWalks(placed.flow, f4).find((w) => w.memberId === B)?.tooFast).toBe(true);
+		expect(placeGroup(flow, 0, moves).kind).toBe('confirm');
+	});
 });
 
 describe('這段的走位', () => {

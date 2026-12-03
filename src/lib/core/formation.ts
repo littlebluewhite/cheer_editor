@@ -110,8 +110,8 @@ export function moveGroup(flow: Flow, sec: number, moves: Record<string, Positio
 
 /**
  * 跟 moveGroup 一樣，但改完會有人走太快（原本不會）時先問（選人工具列的「跟第 N 張一樣」，U37）：
- * 這一拍離前一張或後一張站位太近，來不及走過去。看走到這一拍那張、從這一拍那張走到下一張的走位，
- * 列出誰、多快、至少要幾拍；確定（confirmed）才放。本來就走太快的人不算。
+ * 這一拍離前一張或後一張站位太近，來不及走過去。看每一段走位（往後帶到的後面幾張也會變），
+ * 列出誰、多快、至少要幾拍；確定（confirmed）才放。本來就走太快的那一段不算。
  */
 export function placeGroup(
 	flow: Flow,
@@ -121,8 +121,10 @@ export function placeGroup(
 ): CommandResult<MoveResult> {
 	const r = moveGroup(flow, sec, moves);
 	if (r.kind !== 'ok' || answered(o)) return r;
-	const was = new Set(fastAround(flow, sec).map((w) => w.memberId));
-	const fast = fastAround(r.flow, sec).filter((w) => !was.has(w.memberId));
+	const was = new Set(fastWalks(flow).map(([f, w]) => `${f} ${w.memberId}`));
+	const fast = fastWalks(r.flow)
+		.filter(([f, w]) => !was.has(`${f} ${w.memberId}`))
+		.map(([, w]) => w);
 	if (!fast.length) return r;
 	const items = r.flow.members.flatMap((m): Why[] => {
 		const walk = fast.find((w) => w.memberId === m.id);
@@ -131,14 +133,13 @@ export function placeGroup(
 	return needsConfirm({ code: 'formation_fast' }, items, { code: 'formation_fast_anyway' }) as CommandResult<MoveResult>;
 }
 
-/** 走到 sec 這一拍那張（這一拍沒有站位就是跨過它的那段）和從那張走到下一張的走位裡，走太快的。 */
-function fastAround(flow: Flow, sec: number): FormationWalk[] {
-	const here = formationAt(flow, sec);
-	const i = here ? flow.formations.indexOf(here) : currentFormation(flow, sec).number;
-	return flow.formations
-		.slice(i, here ? i + 2 : i + 1)
-		.flatMap((f) => formationWalks(flow, f.id))
-		.filter((w) => w.tooFast);
+/** 每一段走位裡走太快的，連同走到哪張站位（id）。 */
+function fastWalks(flow: Flow): [string, FormationWalk][] {
+	return flow.formations.flatMap((f) =>
+		formationWalks(flow, f.id)
+			.filter((w) => w.tooFast)
+			.map((w): [string, FormationWalk] => [f.id, w])
+	);
 }
 
 /**
