@@ -537,6 +537,14 @@ describe('只打開一支流程看看、沒改：「最後改」的時間和順�
 		],
 		['開過的流程檔（沒改過）', (drafts) => leftFile(drafts, writeFlowFile(audioFlow(), { a1: song }), false), fromRecent],
 		[
+			'開過的流程檔（沒改過），再用「開啟流程檔」選同一個檔',
+			(drafts) => leftFile(drafts, writeFlowFile(audioFlow(), { a1: song }), false),
+			async () => {
+				await openFile(writeFlowFile(audioFlow(), { a1: song }));
+				await flush();
+			}
+		],
+		[
 			'新建後沒改過',
 			async (drafts) => {
 				const first = setup(drafts.store);

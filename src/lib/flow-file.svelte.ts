@@ -1459,6 +1459,8 @@ export class FlowFile {
 	async #changedDraft(id: string) {
 		try {
 			const d = await this.#editor.adapters.draftStore.load(id);
+			// 草稿就是這個檔本身（開過、沒改）：記下來，再開同一個檔不重寫草稿、「最後改」不變（B27）
+			if (d && fileDraftId(d.bytes) === id) this.#knowDraft(d, null);
 			const r = d && fileDraftId(d.bytes) !== id ? readFlowFile(d.bytes) : null;
 			if (d && r?.kind === 'ok') {
 				this.#knowDraft(d, r.flow);
