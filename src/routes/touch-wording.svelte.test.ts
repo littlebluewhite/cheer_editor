@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NARROW_SCREEN } from '#lib/editor-layout.js';
-import { editorPage, flush } from '#lib/test-fakes.js';
+import { editorPage, fakeServer, flush } from '#lib/test-fakes.js';
 import { libSample } from '#lib/test-flows.js';
 import Page from './+page.svelte';
 
@@ -81,6 +81,25 @@ describe('練習：還沒有要記的動作', () => {
 		await flush();
 		await fireEvent.click(screen.getByRole('button', { name: '練習' }));
 		expect(screen.getByText(/^還沒有要記的動作/).textContent).toContain('用電腦或橫放的 iPad');
+		expect(screen.queryByRole('button', { name: '去編排加環節' })).toBeNull();
+	});
+
+	it('電腦上打開別人分享、自己只能記錄的雲端流程：不能編，沒有回編排的按鈕', async () => {
+		device({});
+		const pw = '我們這一隊今年一定會贏 go go';
+		const lin = { email: 'lin@example.com', name: '林教練', isAdmin: false, password: pw };
+		const wang = { email: 'wang@example.com', name: '王教練', isAdmin: false, password: pw };
+		const fake = fakeServer({
+			users: [lin, wang],
+			signedIn: lin.email,
+			flows: [{ id: 'c1', owner: wang.email, flow: noActions(), updatedAt: new Date(2026, 10, 6).toISOString(), people: { [lin.email]: 'recorder' }, records: [] }]
+		});
+		render(Page, editorPage(null, { server: fake.server }).props);
+		await flush();
+		await fireEvent.click(screen.getByRole('button', { name: /^測試/ }));
+		await flush();
+		await fireEvent.click(screen.getByRole('button', { name: '練習' }));
+		expect(screen.getByText(/^還沒有要記的動作/)).toBeTruthy();
 		expect(screen.queryByRole('button', { name: '去編排加環節' })).toBeNull();
 	});
 });

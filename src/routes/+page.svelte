@@ -1646,7 +1646,7 @@
 		{/if}
 		{#if view === 'practice'}
 			<div class="practice-host">
-				<Practice date={practiceDate} ondate={(d) => (practiceDate = d)} {narrow} onarrange={() => setView('edit')} />
+				<Practice date={practiceDate} ondate={(d) => (practiceDate = d)} {narrow} onarrange={viewOnly ? undefined : () => setView('edit')} />
 				{@render noticeToast()}
 			</div>
 		{/if}
