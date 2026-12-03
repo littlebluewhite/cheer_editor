@@ -975,7 +975,8 @@ export class FlowFile {
 
 	/**
 	 * 回首頁時改過沒存的：編輯器先凍住（savingHome，頁面擋掉點、按鍵、復原、存檔、選單），寫草稿，寫好了才回首頁（then）。
-	 * 寫不進去、10 秒還沒寫完：解開、留在原處、說一聲。凍住時流程不會變，寫的就是按回首頁時的那支（codex 審查）。
+	 * 寫不進去、10 秒還沒寫完：解開、留在原處、說一聲。凍住時點、按鍵都擋掉，但按回首頁前就按著的拖曳放開了還是會改流程：
+	 * 寫好時流程變了就再寫一次（還是凍著、一樣 10 秒內），寫好的是現在的樣子才回首頁（codex 審查）。
 	 */
 	async #homeAfterDraft(then: () => void) {
 		const session = this.#editor.session;
@@ -986,7 +987,11 @@ export class FlowFile {
 		// 寫草稿當場出錯（ZIP 寫不出來）也算寫不進去，不能一直凍住（codex 審查）
 		let ok = false;
 		try {
-			ok = await Promise.race([this.#saveDraftNow(), late]);
+			let flow;
+			do {
+				flow = session.flow;
+				ok = await Promise.race([this.#saveDraftNow(), late]);
+			} while (ok && session.flow && session.flow !== flow);
 		} catch {
 			ok = false;
 		} finally {

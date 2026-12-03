@@ -1107,6 +1107,27 @@ describe('流程檔：「回首頁」（選單、雲端流程的上方列、窄�
 		expect(session.flow).toBeNull();
 	});
 
+	it('回首頁等草稿寫好時，之前按著的拖曳放開了（時間軸拖動作，放開才改流程）：再寫一次，草稿是放開後的樣子才回首頁（codex 審查）', async () => {
+		const { editor, session, drafts } = await connected();
+		editor.file.create(newFlow('全國賽'));
+		await vi.advanceTimersByTimeAsync(1000);
+		const save = drafts.store.save;
+		const held: (() => void)[] = [];
+		drafts.store.save = (...args) => new Promise((done) => held.push(() => void save(...args).then(done)));
+		session.change(addChant(session.flow!));
+		editor.file.leaveToHome();
+		await vi.advanceTimersByTimeAsync(0);
+		session.change(addChant(session.flow!));
+		held.shift()!();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(session.flow).not.toBeNull();
+		expect(editor.file.savingHome).toBe(true);
+		held.shift()!();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(session.flow).toBeNull();
+		expect(draftFlow(drafts.latest()).segments).toHaveLength(2);
+	});
+
 	it('開檔沒改過就回首頁：不凍住，當下就回去（#407）', async () => {
 		const { editor, session } = await connected();
 		await editor.file.open(zip(audioFlow(), { a1: new Uint8Array([7, 7]) }));
