@@ -5598,6 +5598,47 @@ await check('#428 1440×900 兩張站位只差半拍：點前一張（號碼小�
 	return { ok: r.寬 >= 80 && r.有小圖 && r.有叉 && r.叉點得到 && r.右半邊在最上面, value: r };
 });
 
+await check('#428 1440×900 ×1 在站位列空白處真的雙擊：第一下把播放頭移到那裡，第二下點在播放頭線上，照樣插一張站位（U09、B35）', async () => {
+	await setViewport(1440, 900);
+	await openLongFlow();
+	const film = await rectOf('.timeline .row.film');
+	const x = film.left + 148 + 20 * 16 + 3;
+	const count = () => js(`return document.querySelectorAll('.timeline .row.film .th').length`);
+	const before = await count();
+	for (const n of [1, 2]) {
+		await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y: film.y, button: 'left', buttons: 1, clickCount: n });
+		await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y: film.y, button: 'left', buttons: 0, clickCount: n });
+		await sleep(60);
+	}
+	await sleep(300);
+	const v = { 之前: before, 之後: await count(), 位置: await where() };
+	return { ok: v.之後 === before + 1 && v.位置 === '音樂 1 7-3', value: v };
+});
+
+await check('#428 1440×900 在時間軸右邊緣附近只是點一下（手抖 1 px）：時間軸不捲，色條、播放頭不會被拖走（U76）', async () => {
+	await setViewport(1440, 900);
+	// 小美在 76.8 秒（×1 是 1229 px，在右邊緣附近）有一個動作
+	await openLongFlow(`flow = core.addAction(flow, { segmentId: 's1', category: 'jump', name: '跳', start: 384, length: 16, note: '',
+		members: [{ memberId: 'm1', role: null }] }).flow;`);
+	const tl = await rectOf('.timeline');
+	const bar = await rectOf('[data-lane="m1"] [data-action-id="x2"]');
+	const ruler = await rectOf('.timeline .ruler');
+	const x = tl.right - 15;
+	const tapNearEdge = async (y) => {
+		await mouse('mousePressed', x, y);
+		await mouse('mouseMoved', x + 1, y);
+		await sleep(400);
+		await mouse('mouseReleased', x + 1, y, 0);
+		await sleep(200);
+	};
+	await tapNearEdge(bar.y);
+	const afterBar = await js(`return { 捲了: document.querySelector('.timeline').scrollLeft, 色條左緣: parseFloat(document.querySelector('[data-lane="m1"] [data-action-id="x2"]').style.left) }`);
+	await tapNearEdge(ruler.y);
+	const afterRuler = await js(`return document.querySelector('.timeline').scrollLeft`);
+	const v = { 色條: afterBar, 點八拍尺後捲了: afterRuler };
+	return { ok: afterBar.捲了 === 0 && Math.abs(afterBar.色條左緣 - 76.8 * 16) < 0.5 && afterRuler === 0 && tl.right - 15 < bar.right, value: v };
+});
+
 /** 時間軸裡整條看得到的泳道有幾條（不被上面黏著的段列、八拍尺、站位列蓋到，也不超出時間軸下緣）。 */
 const lanesSeen = () =>
 	js(`const t = document.querySelector('.timeline').getBoundingClientRect();

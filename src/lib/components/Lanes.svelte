@@ -287,7 +287,7 @@
 		const update = () => {
 			if (drag) drag.dx = clientX - drag.x0 + (scroller ? scroller.scrollLeft - scroll0 : 0);
 		};
-		const edge = scroller && edgeScroll(scroller, labs[memberId]?.offsetWidth ?? 0, update);
+		const edge = scroller && edgeScroll(scroller, labs[memberId]?.offsetWidth ?? 0, e.clientX, update);
 		followPointer(
 			e,
 			(ev) => {

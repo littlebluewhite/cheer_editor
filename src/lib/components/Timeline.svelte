@@ -377,7 +377,7 @@
 		playback.seek(label ? Number(label.dataset.markSec) : toSec(e));
 		// 拖到時間軸左右邊緣：自己捲過去，播放頭照新的捲動位置跟著走（U76）
 		let last = e;
-		const edge = edgeScroll(scroller, LABEL_W, () => playback.seek(toSec(last)));
+		const edge = edgeScroll(scroller, LABEL_W, e.clientX, () => playback.seek(toSec(last)));
 		const done = () => {
 			edge.stop();
 			scrubbing = false;
@@ -559,9 +559,11 @@
 		</div>
 		<!-- 站位列跟段列、八拍尺一起固定在上面（40 人時往下捲泳道，站位列不跟著捲走）；它蓋住播放頭的線，自己畫一段，也拖得動（B35） -->
 		<div class="film-pin">
-			<FormationRow pxPerSec={px} />
-			<!-- svelte-ignore a11y_no_static_element_interactions -->
-			<div class="ph-film" style:left={`${LABEL_W + playback.sec * px}px`} onpointerdown={startSeek}></div>
+			<!-- 播放頭線那一段放在站位列裡：在縮圖、名字欄底下；第二下點在線上的雙擊照樣插站位 -->
+			<FormationRow pxPerSec={px}>
+				<!-- svelte-ignore a11y_no_static_element_interactions -->
+				<div class="ph-film" style:left={`${playback.sec * px}px`} onpointerdown={startSeek}></div>
+			</FormationRow>
 		</div>
 		{#if spans.length === 0}
 			<!-- 第一次用找得到放音樂的地方（U07）：一顆大的「放入音樂」，選檔、建好音樂段。放在段列下面自己一排（段列只有 32px 高） -->
@@ -928,6 +930,10 @@
 	/* 很短的段撐到最小寬度，會疊到下一段的開頭：疊在上面，才點得到。 */
 	.seg.short {
 		z-index: 1;
+	}
+	/* 有「找不到音樂」「載入中」標籤時不換行：三樣東西換成三行擠不下，照原本縮成「…」 */
+	.seg:has(.flag) {
+		flex-wrap: nowrap;
 	}
 	/* 字放不下用「…」（完整的字在 title）：先縮 BPM／秒數，再縮段名。 */
 	.seg > * {

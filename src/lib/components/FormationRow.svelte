@@ -24,6 +24,7 @@
 		totalSeconds,
 		type TimePosition
 	} from '#lib/core';
+	import type { Snippet } from 'svelte';
 	import { getEditor } from '#lib/editor.svelte.js';
 	import { whyText } from '#lib/reason-text.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -34,9 +35,11 @@
 	interface Props {
 		/** 時間軸 1 秒幾 px。 */
 		pxPerSec: number;
+		/** 畫在縮圖底下的東西（時間軸的播放頭線那一段）：放在這一列裡，雙擊它照樣是雙擊站位列。 */
+		children?: Snippet;
 	}
 
-	let { pxPerSec }: Props = $props();
+	let { pxPerSec, children }: Props = $props();
 
 	const session = getEditorSession();
 	/** 點縮圖：播放頭跳到這張的站位時間（編輯器 module 的播放）。 */
@@ -163,12 +166,15 @@
 		});
 	}
 
-	/** 按下去的地方是空白處：放開後的 click 才算點空白處（拖縮圖拖過頭、放在空白處時，瀏覽器把 click 送給這一列）。 */
+	/**
+	 * 按下去的地方是空白處（不是縮圖、播放頭線）：放開後的 click 才算點空白處
+	 * （拖縮圖拖過頭、放在空白處時，瀏覽器把 click 送給這一列；拖播放頭線放開也是）。
+	 */
 	let downOnBlank = false;
 
 	/** 點站位列的空白處：播放頭跳到最近的那一拍（跟雙擊插站位同一拍，U09）。 */
 	function seekAt(e: MouseEvent) {
-		if (!downOnBlank || (e.target as Element).closest('.th') || totalSeconds(flow) === 0) return;
+		if (!downOnBlank || e.target !== trk || totalSeconds(flow) === 0) return;
 		playback.seek(snapToBeat(flow, (e.clientX - trk.getBoundingClientRect().left) / pxPerSec, e.altKey));
 	}
 </script>
@@ -183,7 +189,7 @@
 		bind:this={trk}
 		style:width={`${width}px`}
 		title={session.editable ? m.timeline_film_hint() : m.timeline_film_hint_view()}
-		onpointerdown={(e) => (downOnBlank = !(e.target as Element).closest('.th'))}
+		onpointerdown={(e) => (downOnBlank = e.target === trk)}
 		onclick={seekAt}
 	>
 		{#each items as { formation, sec, deletable }, i (formation.id)}
@@ -258,6 +264,7 @@
 				{/if}
 			</div>
 		{/each}
+		{@render children?.()}
 	</div>
 </div>
 
