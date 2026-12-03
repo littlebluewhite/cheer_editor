@@ -132,6 +132,19 @@ describe('對齊', () => {
 		for (const p of Object.values(got)) expect(p[1]).toBeLessThanOrEqual(3.5 * C + 1 + 1e-9);
 		expect(Math.abs(got.a[1] - got.b[1])).toBeCloseTo(0.5 * C, 9);
 	});
+
+	it('人多到隔半格排不下（9 條直放前後 7 格、18 人）：縮小間隔排進場地外 1 m 內，不整個擋下', () => {
+		// 兩直排各 9 人，排成一直排：隔半格要 8.5 格，場地前後加外 1 m 只有約 8.1 格
+		const pos: Pos = Object.fromEntries(
+			Array.from({ length: 18 }, (_, i) => [`m${String(i).padStart(2, '0')}`, [i < 9 ? -C : C, ((i % 9) - 4) * 0.75 * C]])
+		);
+		const got = alignColumn(vertical9, pos, 2);
+		const ys = Object.values(got)
+			.map((p) => p[1])
+			.sort((a, b) => a - b);
+		for (const y of ys) expect(Math.abs(y)).toBeLessThanOrEqual(3.5 * C + 1 + 1e-9);
+		for (let i = 1; i < ys.length; i++) expect(ys[i] - ys[i - 1]).toBeGreaterThan(0.1 * C);
+	});
 });
 
 describe('平均分開', () => {

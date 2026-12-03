@@ -4,7 +4,7 @@
 import { CELL_M, POS_EPS, type FieldConfig } from './field';
 import type { Position } from './formation';
 import { CLOSE_M, samePoint } from './hints';
-import { snapPosition } from './snap';
+import { FINE_ZOOM, snapPosition } from './snap';
 
 /** 小於這個（公尺）就算站在中線上。 */
 const ON_LINE_M = 1e-6;
@@ -56,7 +56,7 @@ function alignAxis(
 
 /**
  * 排成一排後沿著排的方向（free 軸）的位置（U77）：沒有人會疊在一起（相鄰的差不到 CLOSE_M）就不變；
- * 會疊就照原本在這個方向的先後排（一樣時看另一個方向、再看 id，跟選的順序無關），相鄰的至少隔半格，
+ * 會疊就照原本在這個方向的先後排（一樣時看另一個方向、再看 id，跟選的順序無關），相鄰的至少隔半格（人多到場地排不下就縮小間隔），
  * 大家移得越少越好（疊在一起的那幾個人以原本的中間為中心分開），再吸附；不超出場地外 1 m（擠在邊上就往裡排）。
  * 本來就疊在同一點的人（samePoint，例：同一個技巧的上層和底層）當成一個人，一起移、還是在同一點。
  */
@@ -76,7 +76,11 @@ function apart(field: FieldConfig, pos: Record<string, Position>, zoom: number, 
 	const out = (q: number[]) =>
 		Object.fromEntries(units.flatMap((u, i) => u.ids.map((id) => [id, q[i] === c[i] ? pos[id][free] : q[i]])));
 	if (!c.some((v, i) => i > 0 && v - c[i - 1] < CLOSE_M)) return out(c);
-	const gap = APART_CELLS * CELL_M;
+	const snap = (v: number) => snapPosition(field, [v, v], zoom)[free];
+	const [lo, hi] = [snap(-Infinity), snap(Infinity)];
+	// 人多到隔半格排不下（場地外 1 m 內）：縮成排得下的最大吸附間隔倍數
+	const step = CELL_M / (zoom >= FINE_ZOOM ? 8 : 4);
+	const gap = Math.min(APART_CELLS * CELL_M, Math.floor((hi - lo) / (c.length - 1) / step + POS_EPS) * step);
 	// 相鄰至少隔 gap、移得最少：c[i] - i·gap 要不遞減，違反的相鄰幾個併成一組取平均（pool adjacent violators）
 	const groups: { sum: number; n: number }[] = [];
 	for (const [i, v] of c.entries()) {
@@ -87,7 +91,6 @@ function apart(field: FieldConfig, pos: Record<string, Position>, zoom: number, 
 			groups.at(-1)!.n += last.n;
 		}
 	}
-	const snap = (v: number) => snapPosition(field, [v, v], zoom)[free];
 	const q: number[] = [];
 	for (const g of groups) {
 		// 一組裡間隔都是 gap：吸附第一個，其他照 gap 排（gap 是吸附間隔的倍數，還在吸附點上）；沒動到的人不吸附
@@ -95,7 +98,6 @@ function apart(field: FieldConfig, pos: Record<string, Position>, zoom: number, 
 		for (let k = 0; k < g.n; k++) q.push(Math.max(first + k * gap, q.length ? q.at(-1)! + gap : -Infinity));
 	}
 	// 超出場地外 1 m：從最外面那個往回排
-	const [lo, hi] = [snap(-Infinity), snap(Infinity)];
 	for (let i = q.length - 1; i >= 0; i--) q[i] = Math.min(q[i], i === q.length - 1 ? hi : q[i + 1] - gap);
 	for (let i = 0; i < q.length; i++) q[i] = Math.max(q[i], i === 0 ? lo : q[i - 1] + gap);
 	return out(q);
