@@ -449,7 +449,7 @@ describe('下面那一列：拍點格子', () => {
 
 	it('很長的字、很長的任務角色、前面多寫的拍：那一格長高，字寫完，沒有「⋯」', () => {
 		const word = '一二三四五六七八九十';
-		const role = '後保側底主底上層';
+		const role = '後保側底主底上層後保側底主底上層後保側底';
 		const l = layout(row({ cues: [cueLine('Lib', word, 1, 1, { who: role, lead: '1-1&' })] }));
 		const cue = gridBoxes(l).find((b) => b.fill === 'cueDown')!;
 		const parts = inBox(l, cue).map((t) => t.text);
@@ -747,12 +747,12 @@ describe('下面那一列：截掉時', () => {
 });
 
 describe('Review Focus 3：25 人、每人有任務角色的全隊動作', () => {
-	/** 名字 20 個字、任務角色 8 個字：誰那一行換行後比整塊還長。音樂 1 有 2 個八拍，動作在第 1 個八拍。 */
+	/** 名字 20 個字、任務角色 20 個字（上限，U26）：誰那一行換行後比整塊還長。音樂 1 有 2 個八拍，動作在第 1 個八拍。 */
 	function bigTeam(): Flow {
 		let flow = flowOf(createFlow({ name: '全隊', field: FIELD }));
 		const names = Array.from({ length: 25 }, (_, i) => `第${String(i + 1).padStart(2, '0')}位` + '名'.repeat(16));
 		flow = flowOf(addMembers(flow, names.map((name) => ({ name, gender: 'F' as const, globalRole: 'base' as const }))));
-		flow = flowOf(addCustomRole(flow, { name: '後保側底主底上層', meaning: '' }));
+		flow = flowOf(addCustomRole(flow, { name: '後保側底主底上層後保側底主底上層後保側底', meaning: '' }));
 		flow = flowOf(addSegment(flow, 'music'));
 		flow = flowOf(updateSegment(flow, 's1', { eights: 2, lastBeats: 8 }));
 		return flowOf(
@@ -763,7 +763,7 @@ describe('Review Focus 3：25 人、每人有任務角色的全隊動作', () =>
 				start: 0,
 				length: 16,
 				note: '',
-				members: flow.members.map((m) => ({ memberId: m.id, role: '後保側底主底上層' }))
+				members: flow.members.map((m) => ({ memberId: m.id, role: '後保側底主底上層後保側底主底上層後保側底' }))
 			})
 		);
 	}

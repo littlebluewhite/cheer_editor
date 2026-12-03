@@ -59,26 +59,25 @@ describe('空白鍵', () => {
 		}
 	});
 
-	it('剛點過節拍器、重複、檢視、段按鈕：空白鍵是播放／暫停，那個按鈕沒被再按一次（#205）', async () => {
-		const session = setup();
+	it('節拍器、重複的勾選框，檢視、編輯這類按鈕上按空白鍵：交給瀏覽器勾、按下它，不播放（U131、B22）', async () => {
+		setup();
 		const metronome = screen.getByLabelText('節拍器') as HTMLInputElement;
 		const repeat = screen.getByLabelText('重複') as HTMLInputElement;
 		const viewButton = screen.getByRole('button', { name: '檢視' });
 		const editButton = screen.getByRole('button', { name: '編輯' });
-		// 點過一次（狀態換了），焦點留在上面
+		// 點過一次（滑鼠點的焦點也留在上面），再按空白鍵
 		for (const el of [metronome, repeat, viewButton, editButton]) {
 			await fireEvent.click(el);
 			el.focus();
-			const was = playing();
-			const states = [metronome.checked, repeat.checked, session.viewing];
-			expect(await fireEvent.keyDown(el, { key: ' ' }), el.outerHTML.slice(0, 60)).toBe(false);
-			// 瀏覽器是放開空白鍵才按下按鈕、切換勾選框：放開也攔下來
-			expect(await fireEvent.keyUp(el, { key: ' ' }), el.outerHTML.slice(0, 60)).toBe(false);
-			expect(playing()).toBe(!was);
-			expect([metronome.checked, repeat.checked, session.viewing]).toEqual(states);
+			// jsdom 不會照按鍵勾、按下：這裡只看頁面沒攔下來（按下、放開都沒 preventDefault）、沒播放
+			expect(await fireEvent.keyDown(el, { key: ' ' }), el.outerHTML.slice(0, 60)).toBe(true);
+			expect(await fireEvent.keyUp(el, { key: ' ' }), el.outerHTML.slice(0, 60)).toBe(true);
+			expect(playing()).toBe(false);
 		}
-		if (playing()) await space(window);
-		// 段按鈕：點開段設定、關掉（焦點回到段按鈕），空白鍵播放，不重開段設定
+	});
+
+	it('時間軸上的段：點開段設定、關掉（焦點回到段），空白鍵照樣播放，不重開段設定', async () => {
+		setup();
 		const segment = screen.getByRole('button', { name: /^音樂 1/ });
 		segment.focus();
 		await fireEvent.click(segment);
@@ -111,14 +110,31 @@ describe('空白鍵', () => {
 		expect(document.activeElement).toBe(speed);
 	});
 
-	it('其他按鈕、連結、分頁上也一樣：空白鍵播放／暫停', async () => {
+	it('其他按鈕、分頁上也一樣：空白鍵交給瀏覽器按下它，不播放；時間軸上的「在最後加一段」、縮放鈕也是（U131）', async () => {
 		setup();
-		const targets = [screen.getByRole('button', { name: '八拍表' }), tab('隊員')];
+		const targets = [
+			screen.getByRole('button', { name: '八拍表' }),
+			tab('動作'),
+			screen.getByRole('button', { name: '在最後加一段' }),
+			screen.getByRole('button', { name: '時間軸放大' }),
+			screen.getByRole('button', { name: '時間軸縮小' }),
+			screen.getByRole('button', { name: '符合寬度' })
+		];
 		for (const el of targets) {
-			const was = playing();
-			expect(await space(el), el.outerHTML.slice(0, 60)).toBe(false);
-			expect(playing()).toBe(!was);
+			expect(await space(el), el.outerHTML.slice(0, 60)).toBe(true);
+			expect(await fireEvent.keyUp(el, { key: ' ' }), el.outerHTML.slice(0, 60)).toBe(true);
+			expect(playing()).toBe(false);
 		}
+	});
+
+	it('播放鍵上按空白鍵：跟別的地方一樣播放／暫停（Shift＋空白鍵也照規則），不是再按一次播放鍵', async () => {
+		setup();
+		const play = screen.getByRole('button', { name: '播放' });
+		expect(await space(play)).toBe(false);
+		expect(await fireEvent.keyUp(play, { key: ' ' })).toBe(false);
+		expect(playing()).toBe(true);
+		expect(await fireEvent.keyDown(document.activeElement!, { key: ' ' })).toBe(false);
+		expect(playing()).toBe(false);
 	});
 
 	// jsdom 不會照按鍵按下按鈕、打開連結：這裡只驗頁面沒攔下來（沒 preventDefault），交給瀏覽器
@@ -154,7 +170,7 @@ describe('空白鍵', () => {
 		expect(playing()).toBe(true);
 	});
 
-	it('滑鼠點過選取用的按鈕（色條、站位縮圖、泳道名字、縮放鈕）：空白鍵照樣播放／暫停，不再按一次那顆鈕；Enter 照樣按下', async () => {
+	it('滑鼠點過時間軸上選東西的按鈕（色條、站位縮圖、泳道名字）：空白鍵照樣播放／暫停，不再按一次那顆鈕；Enter 照樣按下', async () => {
 		setup();
 		const bar = document.querySelector<HTMLElement>('[data-lane="m1"] [data-action-id="x1"]')!;
 		await fireEvent.click(bar);
@@ -162,13 +178,7 @@ describe('空白鍵', () => {
 		expect(playing()).toBe(true);
 		// 放開空白鍵時也不按下它（瀏覽器的按鈕是放開空白鍵才算按）
 		expect(await fireEvent.keyUp(bar, { key: ' ' })).toBe(false);
-		const targets = [
-			screen.getByRole('button', { name: '站位 1' }),
-			document.querySelector<HTMLElement>('[data-lane="m1"] button.lab')!,
-			screen.getByRole('button', { name: '時間軸放大' }),
-			screen.getByRole('button', { name: '時間軸縮小' }),
-			screen.getByRole('button', { name: '符合寬度' })
-		];
+		const targets = [screen.getByRole('button', { name: '站位 1' }), document.querySelector<HTMLElement>('[data-lane="m1"] button.lab')!];
 		for (const el of targets) {
 			const was = playing();
 			expect(await space(el), el.outerHTML.slice(0, 60)).toBe(false);
@@ -480,7 +490,7 @@ describe('Home／End、分頁', () => {
 describe('焦點在哪、按哪個鍵：誰用這個鍵只有一份規則（G 群）', () => {
 	type Effect = '移播放頭' | '播放' | '清選取' | '不動';
 	const targets: Record<string, () => Promise<HTMLElement>> = {
-		// 剛點過的勾選框（N22）：它只用空白鍵，但編輯頁的空白鍵是播放（#205）
+		// 勾選框（N22）：它只用空白鍵（U131：空白鍵是勾它，不播放）
 		勾選框: async () => screen.getByLabelText('節拍器'),
 		下拉選單: async () => (await fireEvent.click(tab('隊員')), screen.getByLabelText('第 1 位隊員的性別')),
 		按鈕: async () => screen.getByRole('button', { name: '八拍表' }),
@@ -489,7 +499,7 @@ describe('焦點在哪、按哪個鍵：誰用這個鍵只有一份規則（G �
 	const table: [string, string, Effect][] = [
 		['勾選框', 'Home', '移播放頭'],
 		['勾選框', 'ArrowLeft', '移播放頭'],
-		['勾選框', ' ', '播放'],
+		['勾選框', ' ', '不動'],
 		['勾選框', 'Escape', '清選取'],
 		['下拉選單', 'Home', '不動'],
 		['下拉選單', 'ArrowLeft', '不動'],
@@ -497,7 +507,7 @@ describe('焦點在哪、按哪個鍵：誰用這個鍵只有一份規則（G �
 		['下拉選單', 'Escape', '清選取'],
 		['按鈕', 'Home', '移播放頭'],
 		['按鈕', 'ArrowLeft', '移播放頭'],
-		['按鈕', ' ', '播放'],
+		['按鈕', ' ', '不動'],
 		['按鈕', 'Escape', '清選取'],
 		['文字欄', 'Home', '不動'],
 		['文字欄', 'ArrowLeft', '不動'],

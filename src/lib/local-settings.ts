@@ -111,6 +111,46 @@ export function saveTabFlow(draftId: string): void {
 	}
 }
 
+const NEW_FLOW_FORM_KEY = 'cheer-editor:newFlowForm';
+
+/** 首頁新建表單打到一半的樣子（U64）。 */
+export interface NewFlowFormState {
+	name: string;
+	choice: number | 'custom';
+	customStrips: number | null;
+	customLayout: 'vertical' | 'horizontal';
+}
+
+/**
+ * 換語言會整頁重新載入（ADR 0017）：離開這頁前記下新建表單打到一半的樣子（sessionStorage，只有這個分頁），
+ * 重新載入後 takeNewFlowForm 接回去。寫不進去就算了（跟以前一樣清空）。
+ */
+export function keepNewFlowForm(form: NewFlowFormState): void {
+	try {
+		sessionStorage.setItem(NEW_FLOW_FORM_KEY, JSON.stringify(form));
+	} catch {
+		// 存不了就清空
+	}
+}
+
+/** 接回記下的新建表單，只接一次（讀了就刪）；沒有、讀不到、壞掉是 null。 */
+export function takeNewFlowForm(): NewFlowFormState | null {
+	try {
+		const raw = sessionStorage.getItem(NEW_FLOW_FORM_KEY);
+		sessionStorage.removeItem(NEW_FLOW_FORM_KEY);
+		const v = raw ? JSON.parse(raw) : null;
+		const ok =
+			v &&
+			typeof v.name === 'string' &&
+			(typeof v.choice === 'number' || v.choice === 'custom') &&
+			(typeof v.customStrips === 'number' || v.customStrips === null) &&
+			(v.customLayout === 'vertical' || v.customLayout === 'horizontal');
+		return ok ? v : null;
+	} catch {
+		return null;
+	}
+}
+
 const SAVE_TO_KEY = 'cheer-editor:saveTo:';
 
 /** App 裡一支本機流程（草稿 id）存檔存到哪（殼給的書籤，#385）：跟草稿一起記，App 關掉再開也蓋回同一個檔。沒記是 null。 */

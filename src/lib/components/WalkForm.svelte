@@ -1,6 +1,6 @@
 <script lang="ts">
 	// 出發和到達：播放頭停在站位上（不是開頭那張）時，替選到的人（沒選人就是全隊有走位的人）設走到這張的出發和到達。
-	// 在出發或到達按 Enter 就套用（選字中的 Enter 不算）。旁邊寫走位速度（太快寫至少要幾拍）；選到的人這段都沒走位就寫「這段沒有走位」、不能套用。
+	// 在出發或到達按 Enter 就套用（選字中的 Enter 不算）。旁邊寫走位速度（太快寫至少要幾拍）；選到的人（沒選人是全隊）這段都沒走位就寫「這段沒有走位」、不能套用。
 	// 時間的寫法照流程核心：這一段只打段內時間，別的段前面加段名。規則都交給流程核心判斷；被擋就說原因。
 	import { composing } from '#lib/ime.js';
 	import { untrack } from 'svelte';
@@ -49,8 +49,8 @@
 			? m.formation_editor_walk_selected({ n: memberIds.length })
 			: m.formation_editor_walk_team({ n: memberIds.length })
 	);
-	/** 選到的人這段都站著不動：沒有走位可以設。 */
-	const noWalk = $derived(memberIds.length > 0 && moving.length === 0);
+	/** 選到的人（沒選人是全隊）這段都站著不動：沒有走位可以設（B40）。 */
+	const noWalk = $derived(moving.length === 0);
 	/** 速度：只有一個人走位時寫他的速度；好幾個人時只寫太快和很喘的人（前面加名字）。 */
 	const speedLines = $derived(
 		moving.length === 1

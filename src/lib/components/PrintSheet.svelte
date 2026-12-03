@@ -270,9 +270,11 @@
 		text-align: left;
 		vertical-align: top;
 	}
+	/* 表頭一格一行：英文「Start (s)」「8-count」在窄欄不拆成兩行（U128） */
 	th {
 		background: #f2f4f8;
 		font-size: 12px;
+		white-space: nowrap;
 	}
 	/* 「音樂 1」「5–8」不折成直排 */
 	.seg {

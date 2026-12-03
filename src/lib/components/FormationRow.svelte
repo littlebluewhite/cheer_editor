@@ -213,6 +213,7 @@
 				<button
 					type="button"
 					class="pick"
+					data-plays-on-space
 					aria-label={formation.name
 						? m.timeline_formation_named({ n: i + 1, name: formation.name })
 						: m.eight_count_formation_now({ n: i + 1 })}

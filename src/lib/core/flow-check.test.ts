@@ -157,7 +157,7 @@ const kept: [string, (flow: Flow) => Flow, string, WhyCode?][] = [
 		'站位 1：站位名稱最多 20 個字',
 		'flow_check_in_formation'
 	],
-	['任務角色名稱太長', (f) => ({ ...f, customRoles: [{ id: 'r1', name: '飛'.repeat(9), meaning: '' }] }), '任務角色名稱最多 8 個字', 'text_length_too_long'],
+	['任務角色名稱太長', (f) => ({ ...f, customRoles: [{ id: 'r1', name: '飛'.repeat(21), meaning: '' }] }), '任務角色名稱最多 20 個字', 'text_length_too_long'],
 	['任務角色沒有名稱', (f) => ({ ...f, customRoles: [{ id: 'r1', name: '', meaning: '' }] }), '請填任務角色名稱', 'roles_no_name'],
 	['任務角色重複', (f) => ({ ...f, customRoles: [{ id: 'r1', name: '上層', meaning: '' }] }), '已經有「上層」這個任務角色了', 'roles_name_taken'],
 	['場地條數', (f) => ({ ...f, field: { ...f.field, strips: 13 } }), '條數要是 1–12 的整數', 'flow_strips'],

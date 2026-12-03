@@ -92,8 +92,9 @@ describe('編輯畫面的外框（英文）', () => {
 
 		expect(document.title).toBe('Nationals — Routine Editor');
 		expect(screen.getByRole('button', { name: 'Choreography' })).toBeTruthy();
-		await fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
-		await fireEvent.click(screen.getByRole('button', { name: 'More playback options' }));
+		// 滑鼠點（detail 1）：焦點不進小窗，兩個小窗才會一起開著（用鍵盤打開的，焦點離開就關，U129）
+		await fireEvent.click(screen.getByRole('button', { name: 'Menu' }), { detail: 1 });
+		await fireEvent.click(screen.getByRole('button', { name: 'More playback options' }), { detail: 1 });
 		expect(
 			hanIn(
 				one('header.topbar'),

@@ -103,15 +103,16 @@ describe('任務角色', () => {
 		expect(updateCustomRole(flow, 'r1', { name: '小華', meaning: '' })).toEqual({ kind: 'blocked', message, why });
 	});
 
-	it('名稱最多 8 個字：加的時候和改名的時候都擋；開檔進來就超過的，沒改名可以改意思', () => {
-		expect(addCustomRole(empty(), { name: '一二三四五六七八', meaning: '' }).kind).toBe('ok');
-		expect(addCustomRole(empty(), { name: '一二三四五六七八九', meaning: '' })).toEqual({
+	it('名稱最多 20 個字（英文名字放得下，U26）：加的時候和改名的時候都擋；開檔進來就超過的，沒改名可以改意思', () => {
+		expect(addCustomRole(empty(), { name: 'Second flyer', meaning: '' }).kind).toBe('ok');
+		expect(addCustomRole(empty(), { name: 'Shoulder stand flyer', meaning: '' }).kind).toBe('ok');
+		expect(addCustomRole(empty(), { name: 'Shoulder stand flyer2', meaning: '' })).toEqual({
 			kind: 'blocked',
-			message: '任務角色名稱最多 8 個字',
-			why: { code: 'text_length_too_long', field: { code: 'text_length_role_name' }, max: 8 }
+			message: '任務角色名稱最多 20 個字',
+			why: { code: 'text_length_too_long', field: { code: 'text_length_role_name' }, max: 20 }
 		});
 		const added = flowOf(addCustomRole(empty(), { name: '丟人的', meaning: '' }));
-		expect(updateCustomRole(added, 'r1', { name: '一二三四五六七八九', meaning: '' }).kind).toBe('blocked');
+		expect(updateCustomRole(added, 'r1', { name: '字'.repeat(21), meaning: '' }).kind).toBe('blocked');
 		const long = '字'.repeat(30);
 		const flow = { ...added, customRoles: [{ ...added.customRoles[0], name: long }] };
 		expect(flowOf(updateCustomRole(flow, 'r1', { name: long, meaning: '新的意思' })).customRoles[0].meaning).toBe('新的意思');

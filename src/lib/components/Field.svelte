@@ -370,7 +370,7 @@
 		legendOpen = !legendOpen;
 		saveLegendOpen(legendOpen);
 	}
-	/** 左欄最下面的工具（「圖例」鈕）沒整個捲出來：底部畫淡出漸層提示（N58）。 */
+	/** 左欄下面還有沒捲出來的東西：「圖例」鈕那一排上面畫淡出漸層提示（N58）。 */
 	let railMore = $state(false);
 	/**
 	 * 量左欄最下面那一塊的按鈕有沒有整個露出來：捲動、左欄或裡面的東西變大變小都重量。
@@ -379,9 +379,7 @@
 	function watchRail(el: HTMLElement) {
 		if (typeof ResizeObserver === 'undefined') return;
 		const update = () => {
-			const bottom = el.getBoundingClientRect().bottom;
-			const tools = el.lastElementChild?.querySelectorAll('button') ?? [];
-			railMore = [...tools].some((t) => t.getBoundingClientRect().bottom > bottom + 1);
+			railMore = el.scrollTop + el.clientHeight < el.scrollHeight - 1;
 		};
 		const ro = new ResizeObserver(update);
 		const observeAll = () => [el, ...el.children].forEach((c) => ro.observe(c));
@@ -1068,20 +1066,23 @@
 					<span><i class="under"></i>{t.field_view_covered()}</span>
 				</div>
 			</div>
-			<div class="walk-tools">
-				<!-- 圖例可以收起來（存在這台電腦）；收著時箭頭朝上，看得出還能打開 -->
-				<button
-					type="button"
-					class="ghost legend-toggle"
-					aria-expanded={legendOpen}
-					aria-controls={legendId}
-					title={legendOpen ? t.field_view_legend_hide() : t.field_view_legend_show()}
-					onclick={toggleLegend}>{t.field_view_legend()}<span class="caret" aria-hidden="true">{legendOpen ? '▾' : '▴'}</span></button
-				>
+			<!-- 「圖例」鈕那一排黏在左欄最下面：左欄放不下（英文的字長、1024 寬，B21）也不用捲就點得到 -->
+			<div class="rail-foot">
+				<!-- 左欄下面還有東西：這一排上面淡出，看得出要往下捲；捲到底就不畫（N58）。不吃滑鼠 -->
+				<div class="rail-fade" aria-hidden="true" hidden={!railMore}></div>
+				<div class="walk-tools">
+					<!-- 圖例可以收起來（存在這台電腦）；收著時箭頭朝上，看得出還能打開 -->
+					<button
+						type="button"
+						class="ghost legend-toggle"
+						aria-expanded={legendOpen}
+						aria-controls={legendId}
+						title={legendOpen ? t.field_view_legend_hide() : t.field_view_legend_show()}
+						onclick={toggleLegend}>{t.field_view_legend()}<span class="caret" aria-hidden="true">{legendOpen ? '▾' : '▴'}</span></button
+					>
+				</div>
 			</div>
 		</div>
-		<!-- 左欄下面還有東西（觸控又矮的螢幕放不下）：底部淡出，看得出要往下捲；捲到底就不畫（N58）。不吃滑鼠 -->
-		<div class="rail-fade" aria-hidden="true" hidden={!rail || !railMore}></div>
 	{/if}
 	<div class="stage" class:band class:info={!!session} style:--field-w={pxPerMeter ? `${g.outer.width * pxPerMeter}px` : undefined} {@attach watchStage}>
 	<!-- 能點人時（編輯頁、手機的檢視畫面）是 group：role=img 裡面的東西螢幕報讀器當成圖的一部分，讀不到一個一個的隊員。只看的（八拍表）照舊是圖。 -->
@@ -1306,19 +1307,28 @@
 	.rail-gap {
 		flex: 1;
 	}
-	/* 蓋在左欄最下面（左欄那一欄的寬，跟 .field-wrap.with-rail 的 236px 一樣），不佔版面 */
+	/* 「圖例」鈕那一排：放得下時就在最下面（rail-gap 撐開），放不下時黏在左欄底，上面的東西從它後面捲過去 */
+	.rail-foot {
+		position: sticky;
+		bottom: 0;
+		z-index: 1;
+		align-self: stretch;
+		display: flex;
+		background: var(--paper, #eceff5);
+	}
+	/* 蓋在「圖例」鈕那一排上面、整個左欄寬，不佔版面 */
 	.rail-fade {
 		position: absolute;
 		left: 0;
-		bottom: 0;
-		width: 236px;
+		right: 0;
+		bottom: 100%;
 		height: 32px;
 		pointer-events: none;
 		background: linear-gradient(to bottom, transparent, var(--paper, #eceff5) 85%);
 	}
 	/* 用鍵盤在左欄裡移動時不畫：聚焦的東西會捲進來，漸層不要蓋在它上面（捲動後才重量，會慢一格） */
 	.rail-fade[hidden],
-	.rail:has(:focus-visible) + .rail-fade {
+	.rail:has(:focus-visible) .rail-fade {
 		display: none;
 	}
 	.field {

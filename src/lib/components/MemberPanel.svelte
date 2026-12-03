@@ -55,6 +55,10 @@
 	let numberTries = $state(0);
 	/** 正在拖的那個人。 */
 	let dragging = $state<string | null>(null);
+	/** 名單只佔一個 Tab 站點（U27）：最後有焦點的那一列在 Tab 順序裡，別列的格子 tabindex=-1。 */
+	let tabRow = $state<string | null>(null);
+	/** Tab 停得到的那一列的人：那個人不見了（刪掉、別人刪的）就是第一列，名單一直有一列 Tab 得到。 */
+	const tabId = $derived(flow.members.some((m) => m.id === tabRow) ? tabRow : (flow.members[0]?.id ?? null));
 	/** 上次加隊員是不是因為沒選性別、全局角色被擋（那個選單標紅；原因收掉就不標）。 */
 	let unpicked = $state({ gender: false, role: false });
 	const uid = $props.id();
@@ -66,7 +70,7 @@
 	const addError = $derived(ask.error && !flow.members.some((m) => m.id === askingId) ? ask.error : '');
 	/** 滿了：加隊員表單停用，寫為什麼（開檔進來超過的也算滿）。 */
 	const full = $derived(flow.members.length >= MAX_MEMBERS);
-	/** 名單每一列的性別、全局角色選單很窄：英文用短的字（F、M、Top、Base），中文照舊。 */
+	/** 名單每一列的性別選單很窄：英文用短的字（F、M），中文照舊。全局角色跟別的地方同一個叫法（Top person，U127）。 */
 	const SHORT: Record<string, () => string> = {
 		F: m.members_panel_gender_short_f,
 		M: m.members_panel_gender_short_m,
@@ -158,6 +162,21 @@
 		el.select();
 	}
 
+	/**
+	 * 名單裡的 ↑↓（焦點在圓圈、按鈕上）：換到上一列、下一列的同一格（那格是灰的就換到圓圈）。
+	 * 名字欄、下拉選單、號碼欄的 ↑↓ 照它自己的。攔下來，頁面不拿去移場上選到的人（#415）。
+	 */
+	function rowKey(e: KeyboardEvent, i: number) {
+		if ((e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+		const el = e.target as HTMLElement;
+		if (el instanceof HTMLInputElement || el instanceof HTMLSelectElement || !el.dataset.col) return;
+		e.preventDefault();
+		const row = (e.currentTarget as HTMLElement).parentElement?.children[i + (e.key === 'ArrowDown' ? 1 : -1)];
+		if (!row) return;
+		const same = row.querySelector<HTMLElement>(`[data-col="${el.dataset.col}"]`);
+		(same && !(same as HTMLButtonElement).disabled ? same : row.querySelector<HTMLElement>('[data-col="no"]'))?.focus();
+	}
+
 	function drop(e: DragEvent, to: number) {
 		e.preventDefault();
 		if (dragging) move(dragging, to);
@@ -195,10 +214,14 @@
 	{#if flow.members.length}
 		<ol>
 			{#each flow.members as member, i (member.id)}
+				{@const tabs = member.id === tabId ? 0 : -1}
+				<!-- svelte-ignore a11y_no_noninteractive_element_interactions (↑↓ 從列裡的圓圈、按鈕冒上來；列本身不用停) -->
 				<li
 					class:dragging={dragging === member.id}
 					ondragover={(e) => dragging && e.preventDefault()}
 					ondrop={(e) => drop(e, i)}
+					onfocusin={() => (tabRow = member.id)}
+					onkeydown={(e) => rowKey(e, i)}
 				>
 					<!-- 拖曳是滑鼠、手指的捷徑；鍵盤用「往上」「往下」，或按圓圈打號碼。 -->
 					{#if numbering === member.id}
@@ -223,9 +246,10 @@
 							class="no {member.globalRole}"
 							class:long={isLongMarker(markers[member.id])}
 							role="button"
-							tabindex="0"
+							tabindex={tabs}
 							aria-label={m.members_panel_renumber({ n: i + 1 })}
 							data-id={member.id}
+							data-col="no"
 							draggable="true"
 							title={m.members_panel_drag()}
 							onclick={() => (numbering = member.id)}
@@ -244,6 +268,7 @@
 					<span class="name-cell">
 						<input
 							aria-label={m.members_panel_name({ n: i + 1 })}
+							tabindex={tabs}
 							class:dupe={same[member.id]}
 							value={member.name}
 							bind:this={nameInputs[i]}
@@ -254,6 +279,7 @@
 					</span>
 					<select
 						aria-label={m.members_panel_gender_of({ n: i + 1 })}
+						tabindex={tabs}
 						value={member.gender}
 						onchange={(e) => edit(member.id, { gender: e.currentTarget.value as Gender })}
 					>
@@ -261,6 +287,7 @@
 					</select>
 					<select
 						aria-label={m.members_panel_role_of({ n: i + 1 })}
+						tabindex={tabs}
 						value={member.globalRole}
 						onchange={(e) => edit(member.id, { globalRole: e.currentTarget.value as GlobalRole })}
 					>
@@ -270,6 +297,8 @@
 						type="button"
 						class="ghost icon move"
 						aria-label={m.members_panel_up({ n: i + 1 })}
+						tabindex={tabs}
+						data-col="up"
 						disabled={i === 0}
 						onclick={(e) => move(member.id, i - 1, e.currentTarget)}>↑</button
 					>
@@ -277,6 +306,8 @@
 						type="button"
 						class="ghost icon move"
 						aria-label={m.members_panel_down({ n: i + 1 })}
+						tabindex={tabs}
+						data-col="down"
 						disabled={i === flow.members.length - 1}
 						onclick={(e) => move(member.id, i + 1, e.currentTarget)}>↓</button
 					>
@@ -284,6 +315,8 @@
 						type="button"
 						class="ghost icon remove"
 						aria-label={m.members_panel_delete({ n: i + 1 })}
+						tabindex={tabs}
+						data-col="remove"
 						onclick={() => remove(member.id)}
 						onkeydown={(e) => {
 							// 問句開著、焦點還在刪除鈕上：Esc 也是取消
@@ -387,6 +420,10 @@
 		gap: 4px;
 		align-items: center;
 	}
+	/* 英文全局角色寫整個「Top person」（U127）：那一欄照選單最長的字寬，不切字 */
+	:global(html:lang(en)) ol {
+		grid-template-columns: minmax(22px, auto) minmax(0, 1fr) 54px auto 22px 22px 26px;
+	}
 	/* 手指：↑ ↓ 刪除是 40px 的按鈕，一行放不下：名字自己一行，性別、全局角色和按鈕排第二行。 */
 	@media (pointer: coarse) {
 		ol {
@@ -401,6 +438,9 @@
 		}
 		li > select:first-of-type {
 			grid-column: 2;
+		}
+		:global(html:lang(en)) ol {
+			grid-template-columns: minmax(22px, auto) minmax(0, 2fr) minmax(auto, 3fr) 40px 40px 40px;
 		}
 	}
 	li.dragging {

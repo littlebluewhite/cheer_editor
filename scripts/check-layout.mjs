@@ -16,6 +16,7 @@
 //   先在修之前跑一次，確定它會失敗，再去修。
 //   「某個狀態文字出現時，某幾顆按鈕不能動」（還沒存、斷線橫條、錯誤列、提示）用 staysPut(targets, show, shown)，
 //   說明在它上面，例子在最下面「#417」那一段。
+//   英文畫面（字比較長）：包在 inEnglish(async () => { ... }) 裡，例子在「#434」那一段。
 //
 // 共用規則：整個腳本跑完，中間頁面只要丟過例外（沒接住的錯誤、沒處理的 rejection）或印過 console 警告就算失敗，
 // 印出例外和是哪一條檢查時發生的（單元測試抓不到的那一類，例：拆元件途中失去焦點改到狀態）。
@@ -136,7 +137,7 @@ async function openSample() {
 		if (input.result.objectId) await send('DOM.setFileInputFiles', { files: [SAMPLE], objectId: input.result.objectId });
 		await sleep(500);
 		// 上一條檢查留下沒存的草稿：開同一個檔會先問「救回修改／用檔案」，按用檔案
-		await js(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim().startsWith('用檔案'))?.click()`);
+		await js(`[...document.querySelectorAll('button')].find((b) => /^(用檔案|Use file)/.test(b.textContent.trim()))?.click()`);
 		await sleep(300);
 		return js(`return !!document.querySelector('.rail, .phone-view')`);
 	});
@@ -164,7 +165,7 @@ async function openPracticeFlow(more = '') {
 		input.dispatchEvent(new Event('change', { bubbles: true }));`);
 	// 上一條檢查在這支記了沒存（草稿）：開同一個檔會先問「救回修改／用檔案」，按用檔案（跟 openSample 一樣）
 	await waitFor(async () => {
-		await js(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim().startsWith('用檔案'))?.click()`);
+		await js(`[...document.querySelectorAll('button')].find((b) => /^(用檔案|Use file)/.test(b.textContent.trim()))?.click()`);
 		return js(`return !!document.querySelector('.rail, .phone-view')`);
 	});
 	await sleep(300);
@@ -197,6 +198,35 @@ async function openBigFlow(more = '') {
 		input.dispatchEvent(new Event('change', { bubbles: true }));`);
 	await waitFor(() => js(`return !!document.querySelector('.topbar')`));
 	await sleep(300);
+}
+
+/**
+ * 英文畫面（#434）：這台瀏覽器存的語言改成 en，fn 裡開的頁面都是英文；跑完（失敗也是）改回中文。
+ * 語言存在 localStorage（ADR 0017），換了要重新開頁才算，所以 fn 自己 openSample 之類的。
+ */
+async function inEnglish(fn) {
+	const setLocale = async (locale) => {
+		if (!(await js(`return location.origin`)).startsWith('http')) {
+			await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` });
+			await waitFor(() => js(`return document.readyState !== 'loading'`));
+		}
+		await js(`localStorage.setItem('PARAGLIDE_LOCALE', '${locale}')`);
+	};
+	// 換好了才算：重新開首頁，<html lang> 是 en（上一頁還在走的時候寫的可能被蓋掉，再寫一次）
+	await waitFor(async () => {
+		await setLocale('en');
+		await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` });
+		await sleep(300);
+		return js(`return document.readyState !== 'loading' && document.documentElement.lang === 'en'`);
+	}, 30);
+	try {
+		return await fn();
+	} finally {
+		// fn 裡用了觸控、中途失敗（等太久）時也關掉，不帶到後面的檢查
+		await clearTouch();
+		await setLocale('zh-TW');
+		await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` });
+	}
 }
 
 /** 頁面裡元素的中心和外框。 */
@@ -2524,7 +2554,9 @@ const railFade = () =>
 		const p = tool.getBoundingClientRect();
 		const t = document.elementFromPoint(p.left + p.width / 2, p.top + p.height / 2);
 		return { 要捲: rail.scrollHeight > rail.clientHeight + 1, 漸層: !!fade && fade.checkVisibility() && fade.getBoundingClientRect().height > 0,
-			漸層貼左欄底: !!fade && Math.abs(fade.getBoundingClientRect().bottom - r.bottom) <= 1,
+			// 「圖例」那一排黏在左欄底（#434 B21）：漸層貼在那一排上面
+			漸層貼左欄底: !!fade && Math.abs(fade.getBoundingClientRect().bottom - document.querySelector('.rail-foot').getBoundingClientRect().top) <= 1
+				&& Math.abs(document.querySelector('.rail-foot').getBoundingClientRect().bottom - r.bottom) <= 1,
 			圖例開著: document.querySelector('.rail .legend-toggle').getAttribute('aria-expanded') === 'true',
 			圖例鈕整個看得到: p.top >= r.top - 1 && p.bottom <= r.bottom + 1 && !!t && tool.contains(t) };`);
 
@@ -2723,7 +2755,7 @@ await check('兩張站位只差 2 拍：沒選到、滑鼠沒移上去時 ✕ �
 	return { ok: seen.放滿.length === 0 && seen['×1'].length === 0 && seen.倍數 === '×1.0', value: seen };
 });
 
-await check('滑鼠點過「時間軸縮小」再按真的空白鍵：播放，不會又縮小一次（放開空白鍵不算按下按鈕）', async () => {
+await check('#432 滑鼠點過「時間軸縮小」再按真的空白鍵：跟一般網頁一樣再按一次（又縮小一次），不播放（U131）', async () => {
 	await setViewport(1440, 900);
 	await openSample();
 	const btn = await js(`const r = document.querySelector('.timeline [aria-label="時間軸縮小"]').getBoundingClientRect();
@@ -2738,7 +2770,7 @@ await check('滑鼠點過「時間軸縮小」再按真的空白鍵：播放，�
 	const playing = await js(`return !!document.querySelector('button[aria-label="暫停"]')`);
 	const after = await zoom();
 	await js(`document.querySelector('button[aria-label="暫停"]')?.click()`);
-	return { ok: focused === '時間軸縮小' && playing && after === before, value: { 焦點: focused, 播放: playing, 倍數: `${before} → ${after}` } };
+	return { ok: focused === '時間軸縮小' && !playing && after !== before, value: { 焦點: focused, 播放: playing, 倍數: `${before} → ${after}` } };
 });
 
 /** 真的滾輪，按著修飾鍵（CDP modifiers：2 Ctrl、4 ⌘、8 Shift）。 */
@@ -5733,6 +5765,430 @@ await check('#431 1440×900 檢視模式的選單：灰的「流程設定」下�
 	await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
 	await js(`[...document.querySelectorAll('.topbar .mode button')].find((b) => b.textContent.trim() === '編輯').click()`);
 	return { ok: r.停用 === true && !!r.原因 && r.原因在小窗裡 && r.字沒溢出, value: r };
+});
+
+// ---------- 動作表單捲進畫面（#426 U01）：LAYOUT_ONLY='#426' 只跑這幾條 ----------
+
+/** 動作表單上面那幾格（名稱、大類、開始、長度）：整個在右邊欄看得到的範圍裡、點得到（沒被黏底的「新增動作」蓋住）。 */
+const FORM_TOP_JS = `
+	const panel = document.querySelector('#panel-action').getBoundingClientRect();
+	const fields = { 名稱: '.action-form input.title', 大類: '.action-form .grid select', 開始: '.action-form input[aria-label="開始"]', 長度: '.action-form input[aria-label="長度"]' };
+	const out = { 右邊欄: [Math.round(panel.top), Math.round(panel.bottom)], 沒看到的: [] };
+	for (const [name, sel] of Object.entries(fields)) {
+		const el = document.querySelector(sel);
+		const r = el?.getBoundingClientRect();
+		const hit = r && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+		const ok = !!r && r.top >= panel.top - 0.5 && r.bottom <= panel.bottom + 0.5 && !!hit && el.contains(hit);
+		out[name] = r ? [Math.round(r.top), Math.round(r.bottom), hit?.closest('.add-bar') ? '被新增動作蓋住' : ''].join(' ') : '找不到';
+		if (!ok) out.沒看到的.push(name);
+	}
+	return out;`;
+
+/**
+ * 40 人的流程，第 3 個八拍多一張站位（小A 到小J 往右走 1 m），播放頭停在那張：右邊欄有「出發和到達」，把動作表單往下推。
+ * 右邊欄先捲回最上面。
+ */
+async function walkFlow(w, h) {
+	await setViewport(w, h);
+	await openBigFlow(`flow = of(c.insertFormation(flow, c.toSeconds(flow, { segmentId: 's1', at: 16 })));
+		const f2 = flow.formations[1];
+		flow = of(c.setPositions(flow, f2.id, Object.fromEntries(flow.members.slice(0, 10).map((m) => [m.id, [f2.pos[m.id][0] + 1, f2.pos[m.id][1]]]))));`);
+	await js(`document.querySelector('.field-toasts [aria-label="收起提示"]')?.click();
+		[...document.querySelectorAll('button[aria-label]')].find((b) => b.getAttribute('aria-label').startsWith('站位 2')).click()`);
+	await waitFor(() => js(`return !!document.querySelector('.walk-form')`));
+	await js(`document.querySelector('#panel-action').scrollTop = 0`);
+	await sleep(200);
+}
+
+for (const [w, h] of [[1440, 900], [1366, 1024], [1024, 768]]) {
+	await check(`${w}×${h} 選一個有走位的人：新動作表單的名稱、大類、開始、長度捲進畫面，不被「新增動作」蓋住（#426 U01）`, async () => {
+		await walkFlow(w, h);
+		const p = await rectOf('.field-host [data-member-id="m1"]');
+		await click(p.x, p.y);
+		await waitFor(() => js(`return !!document.querySelector('.action-form input[aria-label="開始"]')`));
+		await sleep(400);
+		const r = await js(FORM_TOP_JS);
+		await press('Escape');
+		return { ok: r.沒看到的.length === 0, value: r };
+	});
+
+	await check(`${w}×${h} 點時間軸上的動作色條：那個動作表單的名稱、大類、開始、長度捲進畫面（#426 U01）`, async () => {
+		await walkFlow(w, h);
+		await js(`document.querySelector('[data-lane="m1"] [data-action-id="x1"]').click()`);
+		await waitFor(() => js(`return !!document.querySelector('.action-form .remove')`));
+		await sleep(400);
+		const r = await js(FORM_TOP_JS);
+		await press('Escape');
+		return { ok: r.沒看到的.length === 0, value: r };
+	});
+
+	await check(`${w}×${h} 新動作表單開著，播放頭移到有走位的站位（上面多出「出發和到達」）：名稱、大類、開始、長度還看得到（#426 U01）`, async () => {
+		await walkFlow(w, h);
+		const thumb = (n) => js(`[...document.querySelectorAll('button[aria-label]')].find((b) => b.getAttribute('aria-label').startsWith('站位 ${n}')).click()`);
+		await thumb(1);
+		await waitFor(() => js(`return !document.querySelector('.walk-form')`));
+		const p = await rectOf('.field-host [data-member-id="m1"]');
+		await click(p.x, p.y);
+		await waitFor(() => js(`return !!document.querySelector('.action-form input[aria-label="開始"]')`));
+		await sleep(400);
+		await thumb(2);
+		await waitFor(() => js(`return !!document.querySelector('.walk-form')`));
+		await sleep(400);
+		const r = await js(FORM_TOP_JS);
+		await press('Escape');
+		return { ok: r.沒看到的.length === 0, value: r };
+	});
+}
+
+// ---------- 英文畫面（#434）：check:layout 平常是中文，這一段用 inEnglish 換成英文量 ----------
+// 只用 class 找東西（中文字的找法在英文畫面找不到）；要按的字寫英文。
+
+/** 時間軸左上「段」「八拍」兩格：裡面的字和按鈕都在格子裡（格子右邊有 1px 線），「符合寬度」中心點到的是它自己。 */
+const timelineLabels = () =>
+	js(`const out = {};
+		const [segs, , ruler] = document.querySelectorAll('.timeline .lab');
+		for (const [name, lab] of [['段', segs], ['八拍', ruler]]) {
+			const box = lab.getBoundingClientRect();
+			const outside = [...lab.children].filter((c) => c.getBoundingClientRect().right > box.right - 1 + 0.5)
+				.map((c) => c.textContent.trim() || c.className);
+			lab.style.width = 'max-content';
+			const need = Math.ceil(lab.getBoundingClientRect().width);
+			lab.style.width = '';
+			out[name] = { 格寬: Math.round(box.width), 要的寬: need, 超出格子: outside };
+		}
+		const fit = document.querySelector('.timeline .zoom-btns .fit').getBoundingClientRect();
+		const hit = document.elementFromPoint(fit.left + fit.width / 2, fit.top + fit.height / 2);
+		out.符合寬度點到自己 = !!hit?.closest('.fit');
+		out.插入鈕 = document.querySelector('.timeline .insert').textContent.trim();
+		return out;`);
+
+await check('#434 英文畫面時間軸左上：「Insert counts」「Fit width」都在名字欄裡，不蓋八拍尺（1440、1024 滑鼠，1180 觸控）（B20、U125）', async () => {
+	const bad = [];
+	await inEnglish(async () => {
+		for (const [w, h, touch] of [[1440, 900, false], [1024, 768, false], [1180, 820, true]]) {
+			if (touch) await setTouchViewport(w, h);
+			else await setViewport(w, h);
+			await openSample();
+			const r = await timelineLabels();
+			if (touch) await clearTouch();
+			if (r.段.超出格子.length || r.八拍.超出格子.length || !r.符合寬度點到自己 || r.插入鈕 !== 'Insert counts') bad.push({ 寬: w, ...r });
+		}
+	});
+	await setViewport(1440, 1000);
+	return { ok: bad.length === 0, value: bad };
+});
+
+await check('#434 英文畫面 1024×768（滑鼠）、1180×820（觸控）：上方列的流程名字還看得到（至少 40px）（B21）', async () => {
+	const bad = [];
+	await inEnglish(async () => {
+		for (const [w, h, touch] of [[1024, 768, false], [1180, 820, true]]) {
+			if (touch) await setTouchViewport(w, h);
+			else await setViewport(w, h);
+			await openSample();
+			const r = await js(`const bar = document.querySelector('.topbar');
+				const buttons = [...bar.querySelectorAll('.title > *, .actions > *')].map((b) => b.getBoundingClientRect());
+				return { 寬: ${w}, 名字寬: Math.round(bar.querySelector('.title b').getBoundingClientRect().width),
+					編排練習寬: Math.round(bar.querySelector('.view').getBoundingClientRect().width),
+					出畫面: buttons.some((b) => b.right > innerWidth + 0.5), 溢出: document.scrollingElement.scrollWidth > innerWidth };`);
+			if (touch) await clearTouch();
+			if (r.名字寬 < 40 || r.出畫面 || r.溢出) bad.push(r);
+		}
+	});
+	await setViewport(1440, 1000);
+	return { ok: bad.length === 0, value: bad };
+});
+
+await check('#434 英文畫面 1024×768 圖例開著：不用捲左欄，「Legend」鈕就看得到、點得到（B21）', async () => {
+	let r;
+	await inEnglish(async () => {
+		await setViewport(1024, 768);
+		await js(`localStorage.setItem('cheer-editor:legendOpen', '1')`);
+		await openSample();
+		await js(`document.querySelector('.rail').scrollTop = 0`);
+		await sleep(200);
+		r = await js(`const rail = document.querySelector('.rail').getBoundingClientRect();
+			const tool = document.querySelector('.rail .legend-toggle');
+			const p = tool.getBoundingClientRect();
+			const t = document.elementFromPoint(p.left + p.width / 2, p.top + p.height / 2);
+			return { 左欄: [Math.round(rail.top), Math.round(rail.bottom)], 圖例鈕: [Math.round(p.top), Math.round(p.bottom)],
+				點到自己: !!t && tool.contains(t), 點到的是: t ? t.outerHTML.slice(0, 60) : null };`);
+		await js(`localStorage.removeItem('cheer-editor:legendOpen')`);
+	});
+	await setViewport(1440, 1000);
+	return { ok: r.點到自己 && r.圖例鈕[0] >= r.左欄[0] && r.圖例鈕[1] <= r.左欄[1], value: r };
+});
+
+/** 原生選單（select）選到的那一項整句放得下：用選單自己的字型量字寬，比選單裡放字的寬（扣掉左右內距和箭頭）。 */
+const selectFits = (selector) =>
+	js(`return [...document.querySelectorAll(${JSON.stringify(selector)})].map((sel) => {
+		const st = getComputedStyle(sel);
+		const ctx = document.createElement('canvas').getContext('2d');
+		ctx.font = st.font;
+		const text = sel.selectedOptions[0]?.text ?? '';
+		const room = sel.clientWidth - parseFloat(st.paddingLeft) - parseFloat(st.paddingRight);
+		return { 字: text, 字寬: Math.round(ctx.measureText(text).width), 放字的寬: Math.round(room) };
+	});`);
+
+await check('#434 英文畫面：「Me」選單的提示整句看得完（手機 390×844、375×667、320×640，1024 檢視模式的右邊欄）（U126）', async () => {
+	const bad = [];
+	await inEnglish(async () => {
+		for (const [w, h] of [[390, 844], [375, 667], [320, 640]]) {
+			await setTouchViewport(w, h);
+			await openSample();
+			const r = await selectFits('.phone-me select');
+			await clearTouch();
+			if (!r.length) bad.push({ 寬: w, 找不到選單: true });
+			for (const x of r) if (x.字寬 > x.放字的寬) bad.push({ 寬: w, ...x });
+		}
+		await setViewport(1024, 768);
+		await openSample();
+		await js(`document.querySelector('.topbar .mode button:nth-child(2)').click()`);
+		await waitFor(() => js(`return !!document.querySelector('.view-me select')`), 30).catch(() => {});
+		const r = await selectFits('.view-me select');
+		if (!r.length) bad.push({ 寬: 1024, 找不到選單: true });
+		for (const x of r) if (x.字寬 > x.放字的寬) bad.push({ 寬: 1024, ...x });
+		await js(`document.querySelector('.topbar .mode button:nth-child(1)').click()`);
+	});
+	await setViewport(1440, 1000);
+	return { ok: bad.length === 0, value: bad };
+});
+
+await check('#434 英文畫面名單：每一列的全局角色寫「Top person」，整個看得到（1440、1024 滑鼠，1180 觸控）（U127）', async () => {
+	const bad = [];
+	await inEnglish(async () => {
+		for (const [w, h, touch] of [[1440, 900, false], [1024, 768, false], [1180, 820, true]]) {
+			if (touch) await setTouchViewport(w, h);
+			else await setViewport(w, h);
+			await openSample();
+			await js(`[...document.querySelectorAll('.inspector .tabs [role=tab]')].find((t) => t.textContent.trim().startsWith('Athletes')).click()`);
+			await sleep(300);
+			await js(`for (const sel of document.querySelectorAll('.inspector li > select:nth-of-type(2)')) sel.value = sel.options[1].value;`);
+			const r = await selectFits('.inspector li > select:nth-of-type(2)');
+			if (touch) await clearTouch();
+			const tight = r.filter((x) => x.字 !== 'Top person' || x.字寬 > x.放字的寬);
+			if (!r.length || tight.length) bad.push({ 寬: w, 列數: r.length, 放不下: tight.slice(0, 2) });
+		}
+	});
+	await setViewport(1440, 1000);
+	return { ok: bad.length === 0, value: bad };
+});
+
+/** 八拍表每一格表頭的字幾行。 */
+const headLines = () =>
+	js(`return [...document.querySelectorAll('.print-sheet th')].filter((th) => th.checkVisibility()).map((th) => {
+		const range = document.createRange(); range.selectNodeContents(th);
+		return [th.textContent.trim(), new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size];
+	});`);
+
+await check('#434 英文八拍表：表頭（8-count、Start (s)…）每一格一行，畫面上（1024、768 寬）和印出來都是（U128）', async () => {
+	const bad = [];
+	await inEnglish(async () => {
+		for (const [w, h] of [[1024, 768], [768, 1024]]) {
+			await setViewport(w, h);
+			await openSample();
+			await js(`(document.querySelector('.topbar button[title="8-count sheet"]') ?? document.querySelector('.topbar .menu')).click()`);
+			await sleep(200);
+			await js(`${menuItem('8-count sheet')}?.click()`);
+			await waitFor(() => js(`return !!document.querySelector('.print-sheet th')`), 30).catch(() => {});
+			const r = await headLines();
+			if (!r.length || r.some(([, n]) => n > 1)) bad.push({ 寬: w, 表頭: r });
+			if (w === 1024) {
+				const printed = await asPrinted(headLines);
+				if (!printed.length || printed.some(([, n]) => n > 1)) bad.push({ 印出來: printed });
+			}
+		}
+	});
+	await setViewport(1440, 1000);
+	return { ok: bad.length === 0, value: bad };
+});
+
+await check('#434 英文首頁（沒登入、登入）390、768 寬：「Guide (Chinese only)」一行，登入後帳號名字沒被擠掉，不左右捲（U25）', async () => {
+	const bad = [];
+	await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/*' }] });
+	try {
+		await inEnglish(async () => {
+			for (const signedIn of [false, true]) {
+				fakeApi = signedIn ? { '/api/me': { email: 'amy@example.com', name: 'Coach Amy', isAdmin: false }, '/api/flows': { mine: [], shared: [] } } : null;
+				for (const [w, h] of [[390, 844], [768, 1024]]) {
+					await setViewport(w, h);
+					await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` });
+					const bar = signedIn ? '.home-bar' : '.home-top';
+					// 預先產生的頁面是中文：等畫面接手換成英文
+					await waitFor(() => js(`return !!window.__svelte && !!document.querySelector('${bar} a[href*="guide"]')?.textContent.includes('Guide')${signedIn ? ` && !!document.querySelector('${bar} [aria-haspopup=menu]')` : ''}`), 30).catch(() => {});
+					await sleep(200);
+					const r = await js(`const bar = document.querySelector('${bar}'); const guide = bar?.querySelector('a[href*="guide"]');
+						if (!guide) return null;
+						const range = document.createRange(); range.selectNodeContents(guide);
+						return { 字: guide.textContent.trim(), 字的行數: new Set([...range.getClientRects()].map((x) => Math.round(x.top))).size,
+							帳號名字整個: !!bar.querySelector('.account .name') && bar.querySelector('.account .name').scrollWidth <= bar.querySelector('.account .name').clientWidth,
+							表頭高: Math.round(bar.getBoundingClientRect().height), 溢出: document.scrollingElement.scrollWidth > innerWidth };`);
+					// 表頭高只印出來看：英文的網站名字長，登入後 390 寬本來就排兩行（86px，改字之前也是）
+					// 登入後：帳號名字（Coach Amy）整個看得到，不被使用說明擠掉
+					if (!r || r.字 !== 'Guide (Chinese only)' || r.字的行數 > 1 || (signedIn && !r.帳號名字整個) || r.溢出) bad.push({ 登入: signedIn, 寬: w, ...r });
+					if (process.env.SHOT434) { const { writeFileSync } = await import('node:fs'); const shot = await send('Page.captureScreenshot', { format: 'png' }); writeFileSync(`/tmp/shot434-home-${signedIn}-${w}.png`, Buffer.from(shot.data, 'base64')); }
+				}
+			}
+		});
+	} finally {
+		await send('Fetch.disable');
+		fakeApi = null;
+	}
+	await setViewport(1440, 1000);
+	return { ok: bad.length === 0, value: bad };
+});
+
+await check('#434 首頁打好流程名字、選了自訂場地，用右上角的語言選單換成 English（真的整頁重新載入）：名字和場地還在（U64）', async () => {
+	await setViewport(1440, 900);
+	await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` });
+	await waitFor(() => js(`return !!window.__svelte && !!document.querySelector('.new-flow input[value=custom]') && document.documentElement.lang !== 'en'`));
+	await sleep(300);
+	await js(`const set = (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); };
+		set(document.querySelector('.new-flow .name input'), 'Lang test');
+		document.querySelector('.new-flow input[value=custom]').click();`);
+	await sleep(200);
+	await js(`const strips = document.querySelector('.new-flow .custom input[type=number]');
+		strips.value = '7'; strips.dispatchEvent(new Event('input', { bubbles: true }));
+		document.querySelector('.new-flow input[value=horizontal]').click();`);
+	await sleep(200);
+	await js(`const pick = document.querySelector('.home-top select.language'); pick.value = 'en'; pick.dispatchEvent(new Event('change', { bubbles: true }));`);
+	let r;
+	try {
+		await waitFor(() => js(`return document.documentElement.lang === 'en' && !!window.__svelte && !!document.querySelector('.new-flow .name input')?.placeholder.match(/[a-z]/i)`), 60);
+		await sleep(300);
+		r = await js(`return { 語言: document.documentElement.lang, 名字: document.querySelector('.new-flow .name input').value,
+			自訂: document.querySelector('.new-flow input[value=custom]').checked,
+			條數: document.querySelector('.new-flow .custom input[type=number]')?.value ?? null,
+			橫放: !!document.querySelector('.new-flow input[value=horizontal]')?.checked };`);
+	} finally {
+		await js(`localStorage.setItem('PARAGLIDE_LOCALE', 'zh-TW')`);
+		await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` });
+		await sleep(500);
+	}
+	return { ok: r.名字 === 'Lang test' && r.自訂 && r.條數 === '7' && r.橫放, value: r };
+});
+
+// ---------- 鍵盤和無障礙（#432）：LAYOUT_ONLY='#432' 只跑這幾條 ----------
+/** 真的按一下空白鍵（按下、放開）：瀏覽器的按鈕、勾選框是放開時才算按。 */
+async function pressSpace() {
+	for (const type of ['keyDown', 'keyUp'])
+		await send('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: type === 'keyDown' ? ' ' : undefined });
+	await sleep(300);
+}
+/** 真的按一下 Tab（shift：Shift＋Tab）。 */
+async function pressTab(shift = false) {
+	for (const type of ['keyDown', 'keyUp'])
+		await send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: shift ? 8 : 0 });
+	await sleep(150);
+}
+
+await check('#432 焦點在節拍器、重複上按真的空白鍵：勾、取消勾，不播放（B22、U131）', async () => {
+	await setViewport(1440, 900);
+	await openSample();
+	const value = {};
+	for (const [label, cls] of [['節拍器', 'metronome'], ['重複', 'repeat']]) {
+		const box = `document.querySelector('.transport .toggle.${cls} input')`;
+		const before = await js(`const i = ${box}; i.focus(); return { on: i.checked, disabled: i.disabled, focused: document.activeElement === i };`);
+		if (before.disabled) { value[label] = '灰的（這裡不能重複）'; continue; }
+		await pressSpace();
+		const after = await js(`return { on: ${box}.checked, playing: !!document.querySelector('button[aria-label="暫停"]') };`);
+		await js(`document.querySelector('button[aria-label="暫停"]')?.click()`);
+		value[label] = { 焦點在上面: before.focused, 勾: `${before.on} → ${after.on}`, 播放: after.playing, ok: before.focused && after.on !== before.on && !after.playing };
+	}
+	await js(`const i = document.querySelector('.transport .toggle.metronome input'); if (i.checked) i.click();`);
+	// 節拍器一定要勾得到；重複是灰的就不算
+	return { ok: value.節拍器?.ok === true && (typeof value.重複 === 'string' || value.重複?.ok === true), value };
+});
+
+await check('#432 滑鼠點過色條再按真的空白鍵：播放，不會又按一次色條（時間軸上選東西的按鈕照樣播放，U131）', async () => {
+	await setViewport(1440, 900);
+	await openSample();
+	const bar = await js(`const b = document.querySelector('[data-lane] .bar'); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.left + Math.min(r.width / 2, 20), y: r.top + r.height / 2 };`);
+	if (!bar) return { ok: false, value: '範例流程沒有色條' };
+	await click(bar.x, bar.y);
+	const focused = await js(`return !!document.activeElement?.classList.contains('bar')`);
+	await pressSpace();
+	const playing = await js(`return !!document.querySelector('button[aria-label="暫停"]')`);
+	await js(`document.querySelector('button[aria-label="暫停"]')?.click()`);
+	return { ok: focused && playing, value: { 焦點在色條: focused, 播放: playing } };
+});
+
+await check('#432 用鍵盤打開「選單」：焦點在第一項；一直按 Tab 走出小窗，小窗就關起來（U129）', async () => {
+	await setViewport(1440, 900);
+	await openSample();
+	await js(`document.querySelector('.topbar .menu').focus()`);
+	await press('Enter');
+	const first = await js(`const pop = document.querySelector('.menu-pop'); return { 開著: !!pop, 焦點在小窗裡: !!pop && pop.contains(document.activeElement) };`);
+	const steps = [];
+	for (let i = 0; i < 12; i++) {
+		await pressTab();
+		const s = await js(`const pop = document.querySelector('.menu-pop'); const a = document.activeElement;
+			return { open: !!pop, inside: !!pop && pop.contains(a), at: (a?.getAttribute('aria-label') || a?.textContent || '').trim().slice(0, 8) };`);
+		steps.push(s);
+		if (!s.inside) break;
+	}
+	const last = steps.at(-1);
+	await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+	return { ok: first.開著 && first.焦點在小窗裡 && !!last && !last.inside && !last.open, value: { 打開: first, 走過: steps.map((s) => `${s.at}${s.open ? '（開著）' : '（關了）'}`).join(' → ') } };
+});
+
+await check('#432 「⋯」小窗：用鍵盤打開焦點在第一項，Shift＋Tab 走回「⋯」不關，再走出去就關（U129）', async () => {
+	await setViewport(1440, 900);
+	await openSample();
+	await js(`document.querySelector('.transport .more').focus()`);
+	await press('Enter');
+	const first = await js(`return { 開著: !!document.querySelector('.more-pop'), 焦點: document.activeElement?.getAttribute('aria-label') };`);
+	await pressTab(true);
+	const back = await js(`return { 開著: !!document.querySelector('.more-pop'), 焦點在更多: document.activeElement === document.querySelector('.transport .more') };`);
+	await pressTab(true);
+	const out = await js(`return { 開著: !!document.querySelector('.more-pop') };`);
+	await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+	return { ok: first.開著 && first.焦點 === '延遲校正（毫秒）' && back.開著 && back.焦點在更多 && !out.開著, value: { first, back, out } };
+});
+
+await check('#432 名單只佔一列 Tab 站點：從第一列的圓圈 Tab 到出名單只停第一列的 6 格（「往上」是灰的）（U27）', async () => {
+	await setViewport(1440, 900);
+	await openSample();
+	await js(`document.getElementById('tab-members').click()`);
+	await sleep(300);
+	const n = await js(`return document.querySelectorAll('.members ol > li').length`);
+	const stops = await tabStops('.members ol > li .no', '.members ol');
+	return { ok: n >= 2 && stops.length === 6 && stops.every((s) => s.名.includes('第 1 位')), value: { 隊員: n, 停的格子: stops.map((s) => s.名).join(' → ') } };
+});
+
+await check('#432 打開流程後焦點在最前面的標題；頭三下 Tab 是略過連結「跳到場地」「跳到右邊欄」「跳到時間軸」，出現在左上角、看得到，按 Enter 跳到那一區（U27、U51）', async () => {
+	await setViewport(1440, 900);
+	await openSample();
+	const entered = await js(`return document.activeElement?.tagName === 'H1'`);
+	const seen = [];
+	for (let i = 0; i < 3; i++) {
+		await pressTab();
+		seen.push(await js(`const a = document.activeElement; const r = a.getBoundingClientRect();
+			return { 字: a.textContent.trim(), 看得到: a.classList.contains('skip') && r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.width > 0 };`));
+	}
+	await press('Enter');
+	const landed = await js(`return document.activeElement?.matches('.timeline-host') ?? false`);
+	return {
+		ok: entered && seen.map((s) => s.字).join('|') === '跳到場地|跳到右邊欄|跳到時間軸' && seen.every((s) => s.看得到) && landed,
+		value: { 進來焦點在標題: entered, 走過: seen, 按跳到時間軸到時間軸: landed }
+	};
+});
+
+await check('#432 隊員分頁開著，從上方列的「編輯」一直按 Tab 到時間軸的第一條色條：名單只佔一列，3 位隊員 40 下以內（今天是 38；實測 4 位時 59 下，U27）', async () => {
+	await setViewport(1440, 900);
+	await openSample();
+	await js(`document.getElementById('tab-members').click()`);
+	await sleep(300);
+	// 復原可能是灰的（灰的按鈕停不到焦點）：從它前一顆「編輯」開始，少算一下
+	await js(`[...document.querySelectorAll('.topbar button')].find((b) => b.textContent.trim() === '編輯').focus()`);
+	let n = 0;
+	for (; n < 120; n++) {
+		if (await js(`return !!document.activeElement?.matches('[data-lane] .bar')`)) break;
+		await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+		await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+		await sleep(40);
+	}
+	const people = await js(`return document.querySelectorAll('.members ol > li').length`);
+	return { ok: n <= 40, value: { 隊員: people, 按了幾下Tab: n } };
 });
 
 if (pageErrors.length) {

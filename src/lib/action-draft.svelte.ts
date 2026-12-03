@@ -151,6 +151,11 @@ export class ActionDraft {
 		this.#type('lengthText', text);
 	}
 
+	/** 收起來的新動作草稿打過的開始（回到新增時表單照這個，不跟播放頭）；沒有是 null（「再加一個動作」寫從哪裡開始用，U48）。 */
+	get keptStartText(): string | null {
+		return this.#kept?.typed.has('startText') ? this.#kept.draft.startText : null;
+	}
+
 	/** 開始或長度欄有焦點（null：離開了）：有焦點的欄位不跟著播放頭變，離開了沒打過字就再跟上。 */
 	focusSlotField(field: SlotField | null) {
 		this.#focused = field;

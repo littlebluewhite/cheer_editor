@@ -33,7 +33,7 @@
 	import { sharedAudioContext } from '#lib/audio/decode.js';
 	import { SPEEDS } from '#lib/playback.svelte.js';
 	import { dodgeKeepVisible } from '#lib/toast-dodge.js';
-	import { below, popover } from '#lib/popover.svelte.js';
+	import { POP_ITEMS, below, popKeys, popover } from '#lib/popover.svelte.js';
 	import {
 		autoInspectorWidth,
 		clampInspectorWidth,
@@ -56,7 +56,7 @@
 	import { joinText, reasonText, whyText } from '#lib/reason-text.js';
 	import { droppedTexts } from '#lib/cloud-steps.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { isTextEntry, ownsKey, spacePlaysIn } from '#lib/key-owner.js';
+	import { isControl, isTextEntry, ownsKey, spacePlaysIn } from '#lib/key-owner.js';
 	import ActionDetail from '#lib/components/ActionDetail.svelte';
 	import Bookmarks from '#lib/components/Bookmarks.svelte';
 	import ActionForm from '#lib/components/ActionForm.svelte';
@@ -482,6 +482,8 @@
 	/** 播放列的「⋯」小窗（延遲校正；手機還有回開頭、節拍器、重複）：平常收著，不佔播放列的位置。 */
 	let moreOpen = $state(false);
 	let moreBtn = $state<HTMLButtonElement>();
+	/** 「選單」「⋯」是用鍵盤（Enter、空白鍵）打開的：焦點進小窗的第一項（U129，跟加段選單一樣）。用滑鼠點的焦點不動。 */
+	let popByKey = $state(false);
 	/** 播放列上的書籤（電腦）：按 / 打開找書籤。 */
 	let bookmarkBar = $state<ReturnType<typeof Bookmarks>>();
 	/** 電腦的場地：選了好幾個人時方向鍵移這整組。 */
@@ -560,6 +562,16 @@
 		return (topbar?.offsetHeight ?? 0) + FIELD_MIN_PX;
 	}
 	let timelineHost = $state<HTMLElement>();
+	/** 場地那一區、右邊欄：略過連結跳過去（U27）。 */
+	let fieldHost = $state<HTMLElement>();
+	let inspectorHost = $state<HTMLElement>();
+	/**
+	 * attachment：進編輯器（新建、開檔、打開最近的流程）時焦點掉在 body（按的鈕跟首頁一起不見了）：放到編輯畫面最前面
+	 * 念流程名字的標題（U51）。不是按鈕：空白鍵照樣播放；下一個 Tab 就是略過連結。
+	 */
+	function enterFocus(el: HTMLElement) {
+		if (!document.activeElement || document.activeElement === document.body) el.focus({ preventScroll: true });
+	}
 	const timelineDivider = new Divider({
 		name: 'timelineHeightPx',
 		axis: 'y',
@@ -695,8 +707,8 @@
 		if (session.notice && flow && !(e.target as Element | null)?.closest?.('.toast')) session.notice = '';
 	}
 
-	// 焦點所在的東西自己用不用這個鍵（打字的地方、選單、對話框裡的按鈕…）只看 #lib/key-owner.js 一份規則（G 群）。
-	// 空白鍵：它不用（按鈕、勾選框、節拍器、重複、檢視、段按鈕…）就一律播放／暫停（Enter 照樣按下）。
+	// 焦點所在的東西自己用不用這個鍵（打字的地方、選單、按鈕、勾選框…）只看 #lib/key-owner.js 一份規則（G 群）。
+	// 空白鍵：焦點在場地、時間軸上選東西的按鈕（色條、段…）、播放鍵或頁面本身時播放／暫停；按鈕、勾選框上是按下它（U131）。
 	/** 按下的空白鍵拿去播放／暫停了：放開時也攔下來。 */
 	let spaceUsed = false;
 	/** 上方列的播放鈕：用滑鼠選完播放速度，焦點移過來（U74）。 */
@@ -738,7 +750,7 @@
 			if (!editor.file.asking && !videoOpen) undoKey(!(key === 'z' && !e.shiftKey));
 			return;
 		}
-		// 空白鍵：焦點在打字的地方、選單、對話框裡時照一般網頁；其他時候（包括按鈕上）播放／暫停
+		// 空白鍵：焦點在打字的地方、按鈕、勾選框上時照一般網頁；其他時候（場地、時間軸、頁面本身）播放／暫停
 		if (e.key === ' ') {
 			// 元件自己用了空白鍵（例：隊員號碼的圓圈）就不播放
 			if (e.repeat || e.defaultPrevented) return;
@@ -788,7 +800,9 @@
 		} else if (e.key.startsWith('Arrow') && !e.defaultPrevented && !e.ctrlKey && !e.metaKey && !e.altKey) {
 			// 方向鍵：場上選了好幾個人時移這整組（B03-C）；不然 ← → 移播放頭一拍（Shift 一個八拍）。
 			// 分界、選單、分頁、用 Tab 停到的人自己用方向鍵時（已經 preventDefault）不算。
-			if (fieldView?.nudgeSelection(e.key, e.shiftKey)) e.preventDefault();
+			// 焦點在右邊欄的按鈕、勾選框上時 ↑↓ 交給瀏覽器（捲右邊欄），不移人（#415 留下的）
+			const scrolls = (e.key === 'ArrowUp' || e.key === 'ArrowDown') && isControl(target) && !!target?.closest('.inspector');
+			if (!scrolls && fieldView?.nudgeSelection(e.key, e.shiftKey)) e.preventDefault();
 			else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
 				e.preventDefault();
 				playback.step(e.key === 'ArrowRight' ? 1 : -1, e.shiftKey);
@@ -804,11 +818,16 @@
 		}
 	}
 
-	/** 右邊欄的分頁：←→ 換到另一頁，焦點跟著過去（只有兩頁，往哪邊都是另一頁）。 */
+	/**
+	 * 右邊欄的分頁（WAI-ARIA 的 tabs）：只有選中的那頁在 Tab 順序裡（U130）。←→ 從焦點所在的那頁換到旁邊那頁
+	 * （只有兩頁，往哪邊都是另一頁），Home／End 到第一、最後一頁；焦點跟著過去。
+	 */
 	function tabKey(e: KeyboardEvent) {
-		if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || e.ctrlKey || e.metaKey || e.altKey) return;
+		if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key) || e.ctrlKey || e.metaKey || e.altKey) return;
 		e.preventDefault();
-		editor.inspectorTab = editor.inspectorTab === 'action' ? 'members' : 'action';
+		const from = (e.target as Element).id === 'tab-members' ? 'members' : 'action';
+		editor.inspectorTab =
+			e.key === 'Home' ? 'action' : e.key === 'End' ? 'members' : from === 'action' ? 'members' : 'action';
 		flushSync();
 		document.getElementById(`tab-${editor.inspectorTab}`)?.focus();
 	}
@@ -891,6 +910,7 @@
 				<button
 					type="button"
 					class="play"
+					data-plays-on-space
 					bind:this={playButton}
 					class:on={playback.playing}
 					class:loading={musicLoading}
@@ -1005,7 +1025,7 @@
 					title={m.editor_latency()}
 					aria-expanded={moreOpen}
 					bind:this={moreBtn}
-					onclick={() => (moreOpen = !moreOpen)}>⋯</button
+					onclick={(e) => ((popByKey = e.detail === 0), (moreOpen = !moreOpen))}>⋯</button
 				>
 				<!-- 小窗放在「⋯」下面、右邊對齊；點外面（點「⋯」自己是開關）、按 Esc 就收（popover.svelte.ts） -->
 				{#if moreOpen}
@@ -1013,7 +1033,8 @@
 						class="more-pop"
 						role="group"
 						aria-label={m.editor_more_playback()}
-						{@attach popover({ place: below(moreBtn!, { gap: 6, align: 'right', flip: true }), close: closeMore, inside: [moreBtn] })}
+						{@attach popover({ place: below(moreBtn!, { gap: 6, align: 'right', flip: true }), close: closeMore, inside: [moreBtn], closeOnFocusOut: true })}
+						{@attach popKeys(POP_ITEMS, popByKey)}
 					>
 						{#if narrow}
 							<div class="more-play">
@@ -1073,8 +1094,18 @@
 				{/if}
 			</div>
 		{/snippet}
-		<!-- 鍵盤用的捷徑：上方列、場地、右邊欄要按很多下 Tab 才到時間軸。平常藏著，Tab 到它才出現。 -->
+		<!-- 進編輯器時焦點放在這裡（U51）：螢幕報讀器念出在編哪一支；畫面上看不到（流程名字在上方列） -->
+		{#key opened}<h1 class="sr-only" tabindex="-1" {@attach enterFocus}>{m.page_title({ page: flow.name })}</h1>{/key}
+		<!-- 鍵盤用的捷徑（U27）：上方列、場地、右邊欄要按很多下 Tab 才到下一區。平常藏著，Tab 到哪一顆它才出現。
+		     右邊欄跳到選中的分頁（檢視模式沒有分頁，跳到右邊欄本身） -->
 		{#if view === 'edit' && !narrow}
+			<button type="button" class="skip" onclick={() => fieldHost?.focus()}>{m.editor_skip_field()}</button>
+			<button
+				type="button"
+				class="skip"
+				onclick={() => (session.editable ? document.getElementById(`tab-${editor.inspectorTab}`) : inspectorHost)?.focus()}
+				>{m.editor_skip_sidebar()}</button
+			>
 			<button type="button" class="skip" onclick={() => timelineHost?.focus()}>{m.editor_skip_timeline()}</button>
 		{/if}
 		<!-- 檢視模式時上方列換成紫色：整個畫面一看就知道現在只能看 -->
@@ -1088,7 +1119,7 @@
 					aria-haspopup="dialog"
 					aria-expanded={menuOpen}
 					bind:this={menuBtn}
-					onclick={() => (menuOpen = !menuOpen)}><Icon name="menu" /><span class={narrow ? 'sr-only' : 'tight-hide'}>{m.editor_menu()}</span></button
+					onclick={(e) => ((popByKey = e.detail === 0), (menuOpen = !menuOpen))}><Icon name="menu" /><span class={narrow ? 'sr-only' : 'tight-hide'}>{m.editor_menu()}</span></button
 				>
 				<!-- 小窗放在「選單」下面、左邊對齊；跟「⋯」小窗一樣：點外面（點「選單」自己是開關）、按 Esc 就收（popover.svelte.ts）。
 				     是 dialog（跟 aria-haspopup 一樣）：Tab 到裡面的項目按空白鍵是按下它，不拿去播放（key-owner.ts） -->
@@ -1097,7 +1128,8 @@
 						class="menu-pop"
 						role="dialog"
 						aria-label={m.editor_menu()}
-						{@attach popover({ place: below(menuBtn!, { gap: 6, align: 'left', flip: true }), close: closeMenu, inside: [menuBtn] })}
+						{@attach popover({ place: below(menuBtn!, { gap: 6, align: 'left', flip: true }), close: closeMenu, inside: [menuBtn], closeOnFocusOut: true })}
+						{@attach popKeys(POP_ITEMS, popByKey)}
 					>
 						{#if narrow}
 							<!-- 窄螢幕（手機的檢視畫面、練習）上方列只有一排：開啟、回首頁、存檔、分享、八拍表都收在這裡。不能編，沒有新建、流程設定 -->
@@ -1214,7 +1246,11 @@
 				<!-- 用分享連結看的沒有練習頁（看不到成功率） -->
 				{#if can.practice.ok}
 					<div class="view" role="group" aria-label={m.editor_view_group()}>
-						<button type="button" aria-pressed={view === 'edit'} onclick={() => setView('edit')}>{m.editor_arrange()}</button>
+						<!-- 窄的上方列（1024 寬、觸控 1180 寬）畫短的字（data-short，CSS 換）：英文「Choreography」太長，流程名字被擠到只剩「E.」（B21）。
+						     念的照舊是整個字（aria-label） -->
+						<button type="button" aria-pressed={view === 'edit'} aria-label={m.editor_arrange()} data-short={m.editor_arrange_short()} onclick={() => setView('edit')}
+							><span class="long">{m.editor_arrange()}</span></button
+						>
 						<button type="button" aria-pressed={view === 'practice'} onclick={() => setView('practice')}>{m.editor_practice()}</button>
 					</div>
 				{/if}
@@ -1372,7 +1408,15 @@
 				</main>
 			{/if}
 		{:else}
-			<main class="field-host" class:viewing={session.viewing} hidden={view === 'practice'} {@attach watchFieldHostH}>
+			<main
+				class="field-host"
+				class:viewing={session.viewing}
+				hidden={view === 'practice'}
+				aria-label={m.field_view_surface()}
+				tabindex="-1"
+				bind:this={fieldHost}
+				{@attach watchFieldHostH}
+			>
 				{#if session.viewing}
 					<!-- 左上角一直寫播放頭這一刻的站位（有人往下一張走了寫要去的那張） -->
 					<div class="formation-now">{whyText(formationNowWhy(flow, playback.sec))}</div>
@@ -1500,7 +1544,14 @@
 				{/if}
 			</main>
 
-			<aside class="inspector" class:viewing={!session.editable} aria-label={m.editor_sidebar()} hidden={view === 'practice'}>
+			<aside
+				class="inspector"
+				class:viewing={!session.editable}
+				aria-label={m.editor_sidebar()}
+				hidden={view === 'practice'}
+				tabindex="-1"
+				bind:this={inspectorHost}
+			>
 				<!-- svelte-ignore a11y_no_noninteractive_tabindex (可以聚焦、用 ←→ 調的分界，WAI-ARIA 的 separator 就是這樣用) -->
 				<div
 					class="col-split"
@@ -1521,6 +1572,7 @@
 						id="tab-action"
 						aria-selected={editor.inspectorTab === 'action'}
 						aria-controls="panel-action"
+						tabindex={editor.inspectorTab === 'action' ? 0 : -1}
 						onclick={() => (editor.inspectorTab = 'action')}><Icon name="bolt" />{m.editor_skill()}</button
 					>
 					<button
@@ -1529,6 +1581,7 @@
 						id="tab-members"
 						aria-selected={editor.inspectorTab === 'members'}
 						aria-controls="panel-members"
+						tabindex={editor.inspectorTab === 'members' ? 0 : -1}
 						onclick={() => (editor.inspectorTab = 'members')}
 						><Icon name="people" />{m.editor_athletes()}<span class="count">{flow.members.length}</span></button
 					>
@@ -3276,8 +3329,8 @@
 	.skip:focus-visible {
 		translate: none;
 	}
-	/* 按「跳到時間軸」聚焦的是整塊時間軸：用跟其他東西一樣的焦點框，框在裡面（外面會被裁掉）。 */
-	.timeline-host:focus-visible {
+	/* 按略過連結聚焦的是整塊時間軸、場地、右邊欄：用跟其他東西一樣的焦點框，框在裡面（外面會被裁掉）。 */
+	:is(.timeline-host, .field-host, .inspector):focus-visible {
 		outline-offset: -2px;
 	}
 
@@ -3415,6 +3468,17 @@
 			white-space: nowrap;
 		}
 	}
+	/* 英文「8-count sheet」比「八拍表」長一倍：觸控 1180 寬（橫拿的 iPad）也只畫圖示，流程名字才看得到（B21） */
+	@media (max-width: 1180px) and (pointer: coarse) {
+		:global(html:lang(en)) :where(.editor:not(.narrow)) .tightest-hide {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+			white-space: nowrap;
+		}
+	}
 	/* 一行放得下：間距、時間那一格、重複旁邊的 A、B、✕ 收小一點（流程名字才至少露出 3 個字） */
 	@media (max-width: 1760px) {
 		:where(.editor:not(.narrow)) .topbar {
@@ -3460,6 +3524,12 @@
 	@media (max-width: 1100px), (max-width: 1180px) and (pointer: coarse) {
 		:where(.editor:not(.narrow)) .view button {
 			padding-inline: 8px;
+		}
+		:where(.editor:not(.narrow)) .view .long {
+			display: none;
+		}
+		:where(.editor:not(.narrow)) .view [data-short]::after {
+			content: attr(data-short);
 		}
 		:where(.editor:not(.narrow)) .speed {
 			padding-inline: 3px;
@@ -3820,6 +3890,15 @@
 	}
 	.home-bar > a {
 		text-decoration: none;
+	}
+	/* 英文的網站名字和「Guide (Chinese only)」長（U25）：手機上網站名字自己一行，語言、使用說明、帳號排下一行，帳號名字不被擠到只剩「▾」 */
+	@media (max-width: 600px) {
+		:global(html:lang(en)) .home-bar {
+			flex-wrap: wrap;
+		}
+		:global(html:lang(en)) .home-bar > .brand {
+			flex-basis: 100%;
+		}
 	}
 	.brand {
 		flex: 1;

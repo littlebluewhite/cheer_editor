@@ -66,7 +66,7 @@ describe('新動作表單：送出', () => {
 		expect(page.session.flow!.actions).toHaveLength(1);
 		await fireEvent.keyDown(field(name), { key: 'Enter' });
 		expect(page.session.flow!.actions).toHaveLength(2);
-		expect(screen.getByRole('button', { name: '開新的動作表單' })).toBeTruthy();
+		expect(screen.getByRole('button', { name: /^再加一個動作/ })).toBeTruthy();
 	});
 
 	it('新增後沒有選到的人：場上、泳道名字都沒選，下一次拖人不會整隊一起走', async () => {
@@ -88,7 +88,7 @@ describe('新動作表單：送出', () => {
 		await fireEvent.input(field('開始'), { target: { value: '2-1' } });
 		await fireEvent.click(screen.getByRole('button', { name: '新增動作' }));
 		expect(screen.getByLabelText('目前位置').textContent).toBe('音樂 1 3-1');
-		await fireEvent.click(screen.getByRole('button', { name: '開新的動作表單' }));
+		await fireEvent.click(screen.getByRole('button', { name: /^再加一個動作/ }));
 		expect(field('開始').value).toBe('3-1');
 	});
 });
@@ -115,10 +115,10 @@ describe('新動作表單：選到人才打開（#214）', () => {
 		expect((screen.getByRole('button', { name: '新增動作' }) as HTMLButtonElement).disabled).toBe(true);
 	});
 
-	it('選了動作按「開新的動作表單」：表單直接打開，不用再按一次', async () => {
+	it('選了動作按「再加一個動作」：表單直接打開，不用再按一次', async () => {
 		render(Page, editorPage(teamFlow()).props);
 		await fireEvent.click(document.querySelector('[data-action-id="x1"]')!);
-		await fireEvent.click(screen.getByRole('button', { name: '開新的動作表單' }));
+		await fireEvent.click(screen.getByRole('button', { name: /^再加一個動作/ }));
 		expect(field('名稱')).toBeTruthy();
 	});
 });
@@ -204,7 +204,7 @@ describe('新動作表單：打到一半的內容', () => {
 		await fireEvent.change(field('開始'));
 		await fireEvent.click(document.querySelector('[data-action-id="x1"]')!);
 		expect(field('名稱').value).toBe('Lib');
-		await fireEvent.click(screen.getByRole('button', { name: '開新的動作表單' }));
+		await fireEvent.click(screen.getByRole('button', { name: /^再加一個動作/ }));
 		expect(field('名稱').value).toBe('金字塔');
 		expect(field('開始').value).toBe('3-1');
 	});
@@ -217,11 +217,11 @@ describe('新動作表單：打到一半的內容', () => {
 		await fireEvent.click(screen.getByRole('button', { name: '新增動作' }));
 		expect(field('名稱').value).toBe('金字塔');
 		await fireEvent.click(screen.getByRole('button', { name: '復原' }));
-		expect(screen.queryByRole('button', { name: '開新的動作表單' })).toBeNull();
+		expect(screen.queryByRole('button', { name: /^再加一個動作/ })).toBeNull();
 		expect(field('名稱').value).toBe('金字塔');
 		expect(field('開始').value).toBe('3-1');
 		await fireEvent.click(screen.getByRole('button', { name: '新增動作' }));
-		await fireEvent.click(screen.getByRole('button', { name: '開新的動作表單' }));
+		await fireEvent.click(screen.getByRole('button', { name: /^再加一個動作/ }));
 		expect(field('名稱').value).toBe('');
 	});
 });
@@ -262,7 +262,7 @@ describe('復原「新增動作」：播放頭和開始回到新增前（B08）'
 		await fireEvent.keyDown(window, { key: 'z', metaKey: true });
 		expect(field('名稱').value).toBe('抬人');
 		expect(page.editor.playback.sec).toBeCloseTo(9.6);
-		await fireEvent.click(screen.getByRole('button', { name: '開新的動作表單' }));
+		await fireEvent.click(screen.getByRole('button', { name: /^再加一個動作/ }));
 		expect(field('開始').value).toBe('4-1');
 	});
 
@@ -283,7 +283,7 @@ describe('復原「新增動作」：播放頭和開始回到新增前（B08）'
 		await fireEvent.keyDown(window, { key: 'z', metaKey: true, shiftKey: true });
 		expect(page.editor.playback.sec).toBeCloseTo(3.2);
 		expect(field('名稱').value).toBe('抬人');
-		expect(screen.getByRole('button', { name: '開新的動作表單' })).toBeTruthy();
+		expect(screen.getByRole('button', { name: /^再加一個動作/ })).toBeTruthy();
 	});
 });
 
@@ -304,7 +304,7 @@ describe('接下一個動作', () => {
 		render(Page, editorPage(threeSquads()).props);
 		await fireEvent.click(document.querySelector('[data-action-id="x1"]')!);
 		await fireEvent.click(screen.getByRole('button', { name: '接下一個動作' }));
-		expect(screen.queryByRole('button', { name: '開新的動作表單' })).toBeNull();
+		expect(screen.queryByRole('button', { name: /^再加一個動作/ })).toBeNull();
 		expect(field('開始').value).toBe('2-1');
 		expect(field('名稱').value).toBe('');
 		// 清單照任務角色排：主底在上層前面

@@ -8,7 +8,7 @@ export const MAX_CHARS = {
 	memberName: 20,
 	actionName: 20,
 	formationName: 20,
-	roleName: 8,
+	roleName: 20,
 	bookmarkName: 20,
 	note: 200
 } as const;

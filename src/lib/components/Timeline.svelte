@@ -39,6 +39,7 @@
 	import { getEditor } from '#lib/editor.svelte.js';
 	import { joinText, whyText } from '#lib/reason-text.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { getEditorSession, joinNotes } from '#lib/editor-session.svelte.js';
 	import { KEYS, others } from '#lib/shortcuts.js';
 	import { below, menuKeys, popover } from '#lib/popover.svelte.js';
@@ -69,8 +70,11 @@
 	// 頁面只在有流程時畫時間軸。
 	const flow = $derived(session.flow!);
 
-	/** 左邊名字欄的寬度（px）；泳道和站位列用同一個 CSS 變數。 */
-	const LABEL_W = 148;
+	/**
+	 * 左邊名字欄的寬度（px）；泳道和站位列用同一個 CSS 變數。英文的字長（「Segments」「Insert counts」「8-counts」），
+	 * 中文的寬度放不下，「Fit width」會蓋到八拍尺（B20）：英文放寬到「段」那一格整排放得下（量出來 203px）。
+	 */
+	const LABEL_W = getLocale() === 'en' ? 204 : 148;
 	const ZOOMS = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8];
 	/** 很短的段（0.1 秒的口號段、縮到很小時）在段列上最少這麼寬，才點得到。 */
 	const SEG_MIN_W = 16;
@@ -461,6 +465,7 @@
 					<button
 						type="button"
 						class="seg {span.segment.kind}"
+						data-plays-on-space
 						class:missing
 						class:short={span.durationSec * px - 2 < SEG_MIN_W}
 						style:left={`${span.startSec * px}px`}

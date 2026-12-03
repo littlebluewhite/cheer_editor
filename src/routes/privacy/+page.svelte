@@ -17,7 +17,8 @@
 <svelte:head><title>隱私權政策 — 流程編輯器</title></svelte:head>
 
 <AccountCard wide>
-	<article class="doc">
+	<!-- 只寫繁中（ADR 0017）：英文畫面的 <html lang> 是 en，內容標成中文，螢幕報讀器才用中文唸（U124） -->
+	<article class="doc" lang="zh-Hant-TW">
 		<h1>隱私權政策</h1>
 		<p class="updated">最後更新：{UPDATED}</p>
 		<p>

@@ -15,6 +15,7 @@
 	import { Ask } from '#lib/ask.svelte.js';
 	import { reasonText, whyText } from '#lib/reason-text.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { keepNewFlowForm, takeNewFlowForm } from '#lib/local-settings.js';
 	import CharCount from './CharCount.svelte';
 	import type { Snippet } from 'svelte';
 	import { revealAlert } from './reveal';
@@ -22,12 +23,15 @@
 	/** extra：建立鈕上面多一格（登入時的「存在：雲端／這台」）。 */
 	let { oncreate, extra }: { oncreate: (flow: Flow) => void; extra?: Snippet } = $props();
 
-	let name = $state('');
+	/** 換語言（整頁重新載入）之前打好的、選好的（U64）；沒有就是空的表單。 */
+	const kept = takeNewFlowForm();
+	let name = $state(kept?.name ?? '');
 	let nameInput = $state<HTMLInputElement>();
+	let stripsInput = $state<HTMLInputElement>();
 	/** 選到的範本編號，或 'custom'。 */
-	let choice = $state<number | 'custom'>(0);
-	let customStrips = $state<number | null>(9);
-	let customLayout = $state<FieldLayout>('vertical');
+	let choice = $state<number | 'custom'>(kept && (kept.choice === 'custom' || FIELD_TEMPLATES[kept.choice]) ? kept.choice : 0);
+	let customStrips = $state<number | null>(kept ? kept.customStrips : 9);
+	let customLayout = $state<FieldLayout>(kept?.customLayout ?? 'vertical');
 	/** 建立被擋下的原因（兩格都先查過，這裡是流程核心另外擋的）。 */
 	const ask = new Ask((flow) => oncreate(flow));
 	/** 自訂條數不對（超出範圍、不是整數）：不畫預覽，馬上說原因，不用等按建立。 */
@@ -48,7 +52,9 @@
 		// 兩格各自查：都錯時兩個錯一起出現，不用按兩次才知道
 		const problem = flowNameProblem(name);
 		nameError = problem ? reasonText(said(problem)) : '';
-		if (nameError || customError) return;
+		// 被擋下：焦點跳到第一個錯的欄位，直接改（U51）
+		if (nameError) return nameInput?.focus();
+		if (customError) return stripsInput?.focus();
 		ask.send({ name: 'createFlow', args: [{ name, field }] });
 	}
 
@@ -75,6 +81,8 @@
 	}
 </script>
 
+<!-- 離開這頁（換語言整頁重新載入、重新整理）時記下打到一半的表單，回來接回去（U64） -->
+<svelte:window onpagehide={() => keepNewFlowForm({ name, choice, customStrips, customLayout })} />
 <!-- novalidate：條數對不對由流程核心判斷，不用瀏覽器內建的檢查 -->
 <!-- 改了任一欄位就告訴 Ask，收掉上次被擋的原因 -->
 <form class="new-flow" novalidate onsubmit={submit} oninput={() => ask.edited()} onchange={() => ask.edited()}>
@@ -131,6 +139,7 @@
 						aria-invalid={customError ? 'true' : undefined}
 						aria-errormessage={customError ? `${uid}-strips-error` : undefined}
 						bind:value={customStrips}
+						bind:this={stripsInput}
 					/>
 				</label>
 				<span class="layout">
