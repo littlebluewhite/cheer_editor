@@ -172,3 +172,75 @@ describe('401：帳號被停用、在別的地方登出', () => {
 		expect(screen.queryByText(/連不上伺服器/)).toBeNull();
 	});
 });
+
+// 編輯器裡（房間、傳上雲端、分享框、音樂檔）收到 401 也一樣：清掉登入狀態、說原因（B15，故事 175、§11）
+describe('401：開著流程時帳號被停用、在別的地方登出', () => {
+	const signedOut = '你已經登出了（帳號可能被停用，或在別的地方登出了）。請再登入；一直登不進去請找管理員。';
+
+	/** 林教練登入，點首頁我的流程「測試」打開（擁有者）。 */
+	async function openCloud() {
+		const fake = fakeServer({
+			users: [lin],
+			signedIn: lin.email,
+			flows: [{ id: 'c1', owner: lin.email, flow: libSample(), updatedAt: new Date(2026, 10, 7).toISOString() }]
+		});
+		const page = editorPage(null, { server: fake.server });
+		render(Page, page.props);
+		await flush();
+		await fireEvent.click(screen.getByRole('button', { name: /^測試/ }));
+		await flush();
+		return { ...fake, page };
+	}
+
+	it('房間斷了、伺服器說沒登入（被停用）：清掉登入狀態，說已經登出、找管理員，不寫「斷線」', async () => {
+		const s = await openCloud();
+		expect(s.page.editor.home.account).toBeTruthy();
+		s.network('expired');
+		// 被停用：不是滿 30 天
+		s.state.expired = false;
+		await flush();
+		await flush();
+		expect(s.page.editor.home.account).toBeNull();
+		expect(screen.getByRole('status').textContent).toBe(signedOut);
+		expect(screen.queryByText(/斷線/)).toBeNull();
+	});
+
+	it('分享框拿名單回 401：清掉登入狀態，框裡說已經登出', async () => {
+		const s = await openCloud();
+		s.server.people = httpServer().people;
+		s.server.shareLink = httpServer().shareLink;
+		stubFetch(status(401));
+		await fireEvent.click(screen.getByRole('button', { name: '分享' }));
+		await flush();
+		expect(within(screen.getByRole('dialog')).getAllByText(signedOut).length).toBeGreaterThan(0);
+		expect(s.page.editor.home.account).toBeNull();
+	});
+
+	it('放音樂、傳音樂檔回 401：清掉登入狀態，說已經登出', async () => {
+		const s = await openCloud();
+		s.server.uploadAudio = httpServer().uploadAudio;
+		stubFetch(status(401));
+		await fireEvent.click(screen.getByRole('button', { name: /^音樂 1/ }));
+		const dialog = within(screen.getByRole('dialog', { name: '音樂 1 設定' }));
+		await fireEvent.change(dialog.getByLabelText('載入音樂檔'), { target: { files: [new File([new Uint8Array([7, 2, 3])], '主歌.mp3', { type: 'audio/mpeg' })] } });
+		await flush();
+		expect(dialog.getByRole('alert').textContent).toContain(signedOut);
+		expect(s.page.editor.home.account).toBeNull();
+	});
+
+	it('傳上雲端回 401：清掉登入狀態，說已經登出，不寫連不上', async () => {
+		const fake = fakeServer({ users: [lin], signedIn: lin.email });
+		const page = editorPage(null, { server: fake.server });
+		render(Page, page.props);
+		await flush();
+		await openFile(writeFlowFile(recordedFlow(), {}));
+		fake.server.uploadFlow = httpServer().uploadFlow;
+		stubFetch(status(401));
+		await fireEvent.click(screen.getByRole('button', { name: /傳上雲端/ }));
+		await flush();
+		await flush();
+		expect(screen.getByRole('status').textContent).toBe(signedOut);
+		expect(page.editor.home.account).toBeNull();
+		expect(page.editor.file.cloudId).toBeNull();
+	});
+});

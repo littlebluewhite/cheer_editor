@@ -1249,7 +1249,11 @@
 				<!-- 「未存」的位置一直留著：出現時不把「編排｜練習」推走。斷線時瀏覽器說沒有網路就寫「沒有網路」，跟練習頁那一條一樣（#436 U148） -->
 				<span class="unsaved-slot"
 					>{#if can.status === 'offline_copy' || can.status === 'disconnected'}<span class="cloud-offline"
-							>{can.status === 'offline_copy' || !online ? `⚠ ${m.editor_offline()}` : `⚠ ${m.editor_disconnected()}`}</span
+							>{can.status === 'offline_copy' || !online
+								? `⚠ ${m.editor_offline()}`
+								: cloud?.link === 'expired'
+									? `⚠ ${m.editor_signed_out()}`
+									: `⚠ ${m.editor_disconnected()}`}</span
 						>{:else if can.status === 'saving' || can.status === 'saved'}<span class="cloud-saved"
 							>{can.status === 'saving' ? m.editor_saving() : `✓ ${m.editor_saved()}`}</span
 						>{:else if can.status === 'unsaved'}<span class="unsaved" title={m.editor_unsaved_title({ keys: both(KEYS.save) })}>{m.editor_unsaved()}</span
@@ -1434,7 +1438,7 @@
 					<div class="formation-now">{whyText(formationNowWhy(flow, playback.sec))}</div>
 					<!-- 場地框一圈黃色，右上角寫清楚：像 Notion 鎖住頁面時名字旁邊的「Locked」 -->
 					<div class="view-badge">
-						<Icon name="eye" />{#if appUpdate}<AppUpdateNote update={appUpdate} flowId={editor.file.cloudId ?? ''} />{:else}{cloud?.newVersion ? m.cloud_new_version() : cloud?.offline ? m.editor_disconnected_view() : m.editor_view_only()}{/if}
+						<Icon name="eye" />{#if appUpdate}<AppUpdateNote update={appUpdate} flowId={editor.file.cloudId ?? ''} />{:else}{cloud?.newVersion ? m.cloud_new_version() : cloud?.offline ? (cloud.link === 'expired' ? m.editor_signed_out_view() : m.editor_disconnected_view()) : m.editor_view_only()}{/if}
 					</div>
 				{/if}
 				<Field

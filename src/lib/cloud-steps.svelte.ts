@@ -176,6 +176,8 @@ export class CloudSteps {
 	onrevoked: () => void = () => {};
 	/** 擁有者刪了這支流程（#252）：流程檔接上（回首頁說原因）。 */
 	ondeleted: () => void = () => {};
+	/** 房間斷了、伺服器說我沒登入（帳號被停用、在別的地方登出、滿 30 天，B15）：流程檔接上（清掉登入狀態、說原因）。 */
+	onsignedout: () => void = () => {};
 	/** 現在有人在記的全上（#262，伺服器說的）。 */
 	runs = $state.raw<RunView[]>([]);
 	/** 我在的那次全上（開著全上表）；連上時再報。 */
@@ -451,7 +453,9 @@ export class CloudSteps {
 	 * （記的從 #unsent 送，改、刪、救回放回 #amends）。已經斷著、只是原因變了：只換原因。
 	 */
 	#lost(why: RoomDown) {
+		const signedOut = why === 'expired' && this.link !== 'expired';
 		this.link = why;
+		if (signedOut) this.onsignedout();
 		if (this.offline) return;
 		this.#ready = false;
 		this.syncing = false;
@@ -459,8 +463,8 @@ export class CloudSteps {
 		this.#batches = [];
 		this.offline = true;
 		this.#lock();
-		// 練習畫面上有記錄頁那一條說斷線，不再說改的事（#436 U148）
-		if (!this.#session.practicing()) this.#session.notice = t.cloud_offline_notice();
+		// 練習畫面上有記錄頁那一條說斷線，不再說改的事（#436 U148）；沒登入了由 onsignedout 說原因
+		if (!this.#session.practicing() && why !== 'expired') this.#session.notice = t.cloud_offline_notice();
 		this.#touch();
 	}
 

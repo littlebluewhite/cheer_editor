@@ -427,6 +427,11 @@ export class FlowFile {
 		this.#source = LOCAL;
 	}
 
+	/** 編輯器裡跟伺服器要東西被拒（B15）：401 是沒登入了（帳號被停用、在別的地方登出），跟首頁一樣清掉登入狀態。字由呼叫的地方寫。 */
+	#signOutIf401(e: unknown) {
+		if (signedOutError(e)) void this.#editor.home.signedOut();
+	}
+
 	/** 新建表單選了存在雲端：伺服器照表單的名字、場地建一支，再打開它（沒有草稿）。 */
 	async createCloud(flow: Flow) {
 		let made;
@@ -499,7 +504,10 @@ export class FlowFile {
 		const flow = saved ? withUnsent(fromServer, saved) : fromServer;
 		// 被新版擋住後換成最新的（#368）：換上的那支打招呼回答前也照樣擋住
 		const newVersion = this.cloud?.newVersion ?? false;
-		music.upload = (audioId, file) => this.#editor.adapters.server.uploadAudio(id, audioId, file);
+		music.upload = (audioId, file) => this.#editor.adapters.server.uploadAudio(id, audioId, file).catch((e: unknown) => {
+				this.#signOutIf401(e);
+				throw e;
+			});
 		this.#start(flow, 'cloud', newDraftId(), music, null, !refresh);
 		const room = server.openRoom(id);
 		const cloud = new CloudSteps(room, found.step, this.#editor.session, found.role, { flowId: id, store, saved }, !!first);
@@ -532,6 +540,11 @@ export class FlowFile {
 			const rows = cloud.unsentRows;
 			if (rows.length) this.#lost = { rows, then: deleted, deleted: this.#editor.session.flow?.name ?? '', byYou: byYou() };
 			else deleted();
+		};
+		// 伺服器說我沒登入了（B15）：跟首頁一樣清掉登入狀態，開著的這支留著（只能看、能記），提示說原因（練習頁有自己那一條）
+		cloud.onsignedout = async () => {
+			await this.#editor.home.signedOut();
+			if (this.cloud === cloud && !this.#editor.session.practicing()) this.#editor.session.notice = this.#editor.home.signedOutWhy;
 		};
 		// 從離線副本打開的：連上了就換成最新的
 		// 換上之前再問一次還開著這支（等的時候回首頁了就不換）
@@ -803,6 +816,7 @@ export class FlowFile {
 				}
 			}
 		} catch (e) {
+			this.#signOutIf401(e);
 			session.notice = cloudFailText(e, m.file_upload_unreachable());
 			if (id) void server.deleteFlow(id).catch(() => {});
 			return;
@@ -849,6 +863,7 @@ export class FlowFile {
 		try {
 			found = await adapters.server.cloudFlow(id);
 		} catch (e) {
+			this.#signOutIf401(e);
 			return void (session.notice = cloudFailText(e, m.file_download_unreachable()));
 		}
 		// 被刪了（410）、不再分享給我（404）：不是連不上（#435）
@@ -863,6 +878,7 @@ export class FlowFile {
 				if (bytes) audio[a.id] = bytes;
 			}
 		} catch (e) {
+			this.#signOutIf401(e);
 			return void (session.notice = cloudFailText(e, m.file_download_unreachable()));
 		}
 		try {

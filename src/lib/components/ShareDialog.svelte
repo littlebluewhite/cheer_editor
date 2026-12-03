@@ -10,7 +10,7 @@
 	import { ROLE_NAMES } from '#lib/role-names.js';
 	import { shareUrl } from '#lib/share-link.js';
 	import { faceLetters } from '#lib/face-letters.js';
-	import { cloudFailText, type Person, type Role, type ShareProblem } from '#lib/server-api.js';
+	import { cloudFailText, signedOutError, type Person, type Role, type ShareProblem } from '#lib/server-api.js';
 	import ConfirmList from './ConfirmList.svelte';
 	import Icon from './Icon.svelte';
 	import Modal from './Modal.svelte';
@@ -28,8 +28,11 @@
 	const uid = $props.id();
 	const editor = getEditor();
 	const server = editor.adapters.server;
-	/** 做不成時的紅字：連不上、伺服器出錯、被拒絕分開說（#435）。 */
-	const failed = (e: unknown) => cloudFailText(e, m.share_unreachable());
+	/** 做不成時的紅字：連不上、伺服器出錯、被拒絕分開說（#435）。401 是沒登入了：跟首頁一樣清掉登入狀態（B15）。 */
+	const failed = (e: unknown) => {
+		if (signedOutError(e)) void editor.home.signedOut();
+		return cloudFailText(e, m.share_unreachable());
+	};
 	/** 能分享出去的權限（擁有者不在這裡選：選單另外有「設為擁有者（移交）」）。 */
 	const GRANTS = ['editor', 'recorder', 'viewer'] as const;
 
