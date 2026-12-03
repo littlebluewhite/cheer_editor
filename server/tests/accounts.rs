@@ -1067,3 +1067,33 @@ async fn names_have_at_most_30_characters(db: sqlx::PgPool) {
             .is_err()
     );
 }
+
+#[sqlx::test]
+async fn names_longer_than_30_from_before_the_limit_are_kept(db: sqlx::PgPool) {
+    let s = Server::new(db);
+    admin_with_password(&s).await;
+    // 上限之前就取的長名字：留著不改，照樣登入、改密碼；自己改名字時才要 30 字以內
+    let long = "王".repeat(35);
+    add_user(&s, "wang@example.com", &long, Some(GOOD), false).await;
+    let cookie = cookie_pair(&s.login("wang@example.com", GOOD).await.1.unwrap());
+    assert_eq!(s.me(&cookie).await.1["name"], long.as_str());
+    assert_eq!(
+        s.change_password(GOOD, NEWER, Some(&cookie)).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(s.me(&cookie).await.1["name"], long.as_str());
+
+    let (status, _, _) = s
+        .post("/api/account/name", json!({ "name": long }), Some(&cookie))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, me, _) = s
+        .post(
+            "/api/account/name",
+            json!({ "name": "王".repeat(30) }),
+            Some(&cookie),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(me["name"], "王".repeat(30));
+}

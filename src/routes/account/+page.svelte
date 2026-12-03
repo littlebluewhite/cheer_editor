@@ -70,6 +70,10 @@
 	let busy = $state(false);
 	const count = $derived(charCount(password));
 	const nameCount = $derived(nameLength(name));
+	/** 自己動過名字那一格了。上限（30 字）之前取的長名字伺服器留著不改（server/src/accounts.rs MAX_NAME_CHARS）：
+	 *  打開頁面不說太長，改了才說；「改名字」照樣按不下去。 */
+	let nameEdited = $state(false);
+	const nameOver = $derived(nameEdited && nameCount > MAX_NAME_CHARS);
 	/** 改密碼沒改成是哪一格的錯：現在的密碼不對、新密碼太短或外洩過。寫在那一格下面，再打那一格就收掉（B44）。
 	 *  連不上、試太多次不是哪一格的錯，寫在按鈕上面。 */
 	const passwordAt = $derived(
@@ -219,11 +223,11 @@
 				<form onsubmit={changeName}>
 					<label class="field">
 						<span>{m.account_name()}</span>
-						<input required bind:value={name} oninput={() => (nameResult = null)} {...invalid(nameCount > MAX_NAME_CHARS, `${uid}-name-error`)} />
+						<input required bind:value={name} oninput={() => ((nameResult = null), (nameEdited = true))} {...invalid(nameOver, `${uid}-name-error`)} />
 					</label>
 					<p class="hint">{m.account_name_hint()}</p>
-					<p class="count" class:over={nameCount > MAX_NAME_CHARS}>{m.account_name_count({ count: nameCount, max: MAX_NAME_CHARS })}</p>
-					{#if nameCount > MAX_NAME_CHARS}<p class="error" id="{uid}-name-error" {@attach revealAlert()}>{m.account_name_too_long({ max: MAX_NAME_CHARS })}</p>{/if}
+					<p class="count" class:over={nameOver}>{m.account_name_count({ count: nameCount, max: MAX_NAME_CHARS })}</p>
+					{#if nameOver}<p class="error" id="{uid}-name-error" {@attach revealAlert()}>{m.account_name_too_long({ max: MAX_NAME_CHARS })}</p>{/if}
 					{#if nameResult === 'ok'}<p class="ok" role="status">{m.account_name_saved()}</p>{/if}
 					{#if nameResult && nameResult !== 'ok'}<p class="error" {@attach revealAlert()}>{cloudFailText(nameResult.failed, m.server_unreachable())}</p>{/if}
 					<button type="submit" class="btn" disabled={busy || !name.trim() || nameCount > MAX_NAME_CHARS}>{m.account_change_name()}</button>

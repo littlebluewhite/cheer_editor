@@ -27,6 +27,8 @@ use crate::mail::Mail;
 /// 密碼最少幾個字（看得到的字：一個中文字、一個空白、一個 emoji 都算一個）。
 pub const MIN_PASSWORD_CHARS: usize = 15;
 /// 帳號名字最多幾個字（看得到的字，跟密碼一樣算）：太長會把各頁表頭擠壞（B23）。
+/// 只擋新取的名字（改名字、管理員加人、`create-admin` 建新帳號）。上限之前就超過的名字**留著**：
+/// 照樣登入、改密碼、被分享，表頭用 … 截短；自己改名字時才要改到 30 字以內（CODING_STANDARDS「新上限要管到已經存在的資料」）。
 pub const MAX_NAME_CHARS: usize = 30;
 const INVITE_LIFETIME: Duration = Duration::hours(24);
 const RESET_LIFETIME: Duration = Duration::hours(1);
@@ -123,6 +125,20 @@ pub struct MaxNameChars;
 /// 名字（前後空白已經去掉）能不能用：不是空的、不超過 `MAX_NAME_CHARS` 個看得到的字。
 pub fn name_ok(name: &str) -> bool {
     !name.is_empty() && name.graphemes(true).count() <= MAX_NAME_CHARS
+}
+
+/// 這個人現在的帳號資料（email、名字、是不是管理員）：設好密碼登入、改好名字後回給前端的那一份。
+pub async fn me_of(db: &sqlx::PgPool, user_id: i64) -> sqlx::Result<Me> {
+    let (email, name, is_admin): (String, String, bool) =
+        sqlx::query_as("SELECT email, name, is_admin FROM users WHERE id = $1")
+            .bind(user_id)
+            .fetch_one(db)
+            .await?;
+    Ok(Me {
+        email,
+        name,
+        is_admin,
+    })
 }
 
 // ---------- 第一個管理員 ----------
@@ -310,16 +326,7 @@ pub async fn set_password(
     tx.commit().await?;
     signed_out(&state, link.user_id);
     if let Some(cookie) = cookie {
-        let (email, name, is_admin): (String, String, bool) =
-            sqlx::query_as("SELECT email, name, is_admin FROM users WHERE id = $1")
-                .bind(link.user_id)
-                .fetch_one(&state.db)
-                .await?;
-        let me = Me {
-            email,
-            name,
-            is_admin,
-        };
+        let me = me_of(&state.db, link.user_id).await?;
         return Ok(([(header::SET_COOKIE, cookie)], Json(me)).into_response());
     }
     // 重設後寄通知信：帳號被別人用了，他也會知道。密碼已經設好，寄不出去只記在 log。

@@ -85,6 +85,22 @@ describe('我的帳號頁', () => {
 		expect(button.disabled).toBe(false);
 	});
 
+	it('上限之前就超過 30 個字的名字（留著，伺服器不改）：打開頁面不標紅、不說太長；自己改了才說', async () => {
+		const long = '林'.repeat(35);
+		const fake = fakeServer({ users: [{ ...lin, name: long }], signedIn: lin.email });
+		render(Account, { server: fake.server, go: () => {}, offline: fakeOfflineStore().store, network: networkOf(fake.server) });
+		await flush();
+		const form = section('名字');
+		const name = within(form).getByLabelText('名字') as HTMLInputElement;
+		expect(name.value).toBe(long);
+		expect(within(form).queryByRole('alert')).toBeNull();
+		expect(name.getAttribute('aria-invalid')).not.toBe('true');
+		expect(within(form).getByText('35／最多 30 個字').classList.contains('over')).toBe(false);
+		await fireEvent.input(name, { target: { value: '林'.repeat(34) } });
+		expect(within(form).getByRole('alert').textContent).toBe('名字最多 30 個字。');
+		expect(name.getAttribute('aria-invalid')).toBe('true');
+	});
+
 	it('改密碼：寫「改好後，你在其他裝置都會登出」；新密碼算字數；改好說改好了，其他裝置登出、這台還登入著', async () => {
 		const { state } = await accountPage();
 		const form = section('改密碼');

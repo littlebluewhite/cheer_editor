@@ -14,7 +14,7 @@ use ts_rs::TS;
 
 use crate::AppState;
 use crate::accounts::{
-    AppError, LinkPurpose, Me, SignedIn, cleared_cookie, hash_password, name_ok, new_link,
+    AppError, LinkPurpose, SignedIn, cleared_cookie, hash_password, me_of, name_ok, new_link,
     password_mail, password_problem, signed_in, signed_out, verify_password,
 };
 use crate::lockout;
@@ -120,18 +120,12 @@ pub async fn change_name(
     if !name_ok(name) {
         return Ok(StatusCode::UNPROCESSABLE_ENTITY.into_response());
     }
-    let (email, name, is_admin): (String, String, bool) =
-        sqlx::query_as("UPDATE users SET name = $1 WHERE id = $2 RETURNING email, name, is_admin")
-            .bind(name)
-            .bind(me.user_id)
-            .fetch_one(&state.db)
-            .await?;
-    Ok(Json(Me {
-        email,
-        name,
-        is_admin,
-    })
-    .into_response())
+    sqlx::query("UPDATE users SET name = $1 WHERE id = $2")
+        .bind(name)
+        .bind(me.user_id)
+        .execute(&state.db)
+        .await?;
+    Ok(Json(me_of(&state.db, me.user_id).await?).into_response())
 }
 
 /// 改密碼：要對現在的密碼（錯了 403，算進鎖住的次數；鎖住時 429）；新密碼不收回 422。
