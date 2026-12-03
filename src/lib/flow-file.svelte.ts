@@ -172,6 +172,9 @@ export class FlowFile {
 			// 別的分頁打開、離開一支流程：首頁的「另一個分頁正在編」跟著改
 			if (message.kind === 'editing' || message.kind === 'released') {
 				const busy = message.kind === 'editing';
+				// 剛丟掉、還能復原的那支被別的分頁打開了：現在就問完（它會回答正在編，就不刪、列回清單），
+				// 不然這個分頁藏起來時當下就刪，刪掉那邊改的（codex 審查）
+				if (busy && this.#discarded?.id === message.id) void this.finishDiscard();
 				if (this.#recent.some((f) => f.id === message.id && f.busy !== busy)) {
 					this.#recent = this.#recent.map((f) => (f.id === message.id ? { ...f, busy } : f));
 				}

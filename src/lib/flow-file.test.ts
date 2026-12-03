@@ -909,6 +909,25 @@ describe('流程檔：兩個分頁（每支流程一份草稿）', () => {
 		expect(drafts.all.has('third')).toBe(false);
 		expect(tab.editor.file.discarded).toBeNull();
 	});
+
+	it('還能復原時另一個分頁打開它、改了，這個分頁才藏起來：不刪，那邊改的還在（codex 審查）', async () => {
+		const drafts = fakeDraftStore();
+		drafts.all.set('third', { bytes: writeFlowFile(audioFlow(), {}), savedAt: new Date() });
+		const tabs = fakeTabs();
+		const first = await openTab(drafts, tabs);
+		const second = await openTab(drafts, tabs);
+		const discarding = first.editor.file.discardRecent('third');
+		await vi.advanceTimersByTimeAsync(300);
+		await discarding;
+		const opening = second.editor.file.openRecent('third');
+		await vi.advanceTimersByTimeAsync(300);
+		await opening;
+		second.session.change(addChant(second.session.flow!));
+		await vi.advanceTimersByTimeAsync(1000);
+		first.editor.file.pageHidden();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(drafts.all.has('third')).toBe(true);
+	});
 });
 
 describe('流程檔：「回首頁」（選單、雲端流程的上方列、窄螢幕）', () => {
