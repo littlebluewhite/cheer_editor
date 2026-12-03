@@ -73,7 +73,7 @@ export class ActionDraft {
 	#typed = new Set<SlotField>();
 	#focused: SlotField | null = null;
 	/** 去選別的動作時收起來的新動作草稿：回到新增時拿回來。 */
-	#kept: Kept | null = null;
+	#kept = $state.raw<Kept | null>(null);
 	/** 換過大類的草稿（動作 id，新增是 ''）：換完還有人不是新大類的預設任務角色，就問要不要換（offerDefaultRoles）。 */
 	#categoryChanged = $state<string | null>(null);
 	/** 剛新增的動作、送出的草稿和新增前的播放頭：復原掉這個動作、回到新增時拿回來，播放頭也回去（B08）。 */
@@ -101,6 +101,12 @@ export class ActionDraft {
 		this.#playhead = playhead;
 		this.ask = session.changeAsk();
 		this.follow();
+	}
+
+	/** 新動作打了名字或備註還沒新增（去選別的動作時收起來的也算）：換流程、關分頁前先問（#407）。 */
+	get unsent(): boolean {
+		const d = this.#action ? this.#kept?.draft : this.#draft;
+		return !!d && (d.name.trim() !== '' || d.note.trim() !== '');
 	}
 
 	/** 選到的動作；null = 新增。 */

@@ -185,6 +185,23 @@ describe('表單裡打了字還沒送出就換流程：先提醒（B25）', () =
 		await fromMenu('新建');
 		expect(screen.getByRole('alertdialog').textContent).toContain('還沒送出');
 	});
+
+	it('新動作表單打了名字還沒新增、再去選一個已經有的動作（打的字收起來）：回首頁照樣先問（codex 審查）', async () => {
+		const page = editorPage(libSample(), { draftStore: fakeDraftStore().store });
+		render(Page, page.props);
+		await flush();
+		page.session.selectMembers(['m1']);
+		await flush();
+		const name = screen.getByLabelText('名稱') as HTMLInputElement;
+		name.focus();
+		await fireEvent.input(name, { target: { value: '高 Lib' } });
+		screen.getByRole('button', { name: '選單' }).focus();
+		page.session.selectAction(page.session.flow!.actions[0].id);
+		await flush();
+		await fromMenu('回首頁');
+		expect(screen.getByRole('alertdialog').textContent).toContain('還沒送出');
+		expect(page.session.flow).not.toBeNull();
+	});
 });
 
 describe('重新整理：首頁最上面寫剛剛在編哪支（U55）', () => {
