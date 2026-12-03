@@ -234,6 +234,14 @@ describe('流程檔：存檔', () => {
 		expect(session.notice).toBe('已分享「全國賽.zip」');
 	});
 
+	it('手機分享選單打不開、改成下載了：算存好了，提示說改成下載（B19）', async () => {
+		const { editor, session } = testEditor(newFlow('練習用'), { createSaver: savers('shareFailed').create });
+		session.change(flowOf(renameFlow(session.flow!, '全國賽')));
+		await editor.file.save();
+		expect(session.unsaved).toBe(false);
+		expect(session.notice).toBe('分享選單打不開，已改成下載「全國賽.zip」');
+	});
+
 	it('存失敗：還是沒存，提示再試一次；再按一次存檔照樣存', async () => {
 		let fail = true;
 		const { saver, saves } = fakeSaver();

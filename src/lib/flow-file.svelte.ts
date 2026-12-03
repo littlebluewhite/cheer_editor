@@ -1553,6 +1553,7 @@ export interface RecentFlow {
 function savedText(outcome: SaveOutcome, name: string, first: boolean, hadFile: boolean, touch: boolean): string {
 	if (outcome === 'saved') return m.file_saved_to({ name });
 	if (outcome === 'shared') return m.file_shared({ name });
+	if (outcome === 'shareFailed') return m.file_share_failed_downloaded({ name });
 	if (!first) return (hadFile ? m.file_downloaded_new : m.file_downloaded)({ name });
 	if (!hadFile) return m.file_downloaded_first({ name });
 	return touch ? m.file_downloaded_touch({ name }) : m.file_downloaded_desktop({ name });

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { browserFilePicker, flowFileName, safeFileBase, videoFileName } from './save';
+import { browserFilePicker, downloadFile, flowFileName, safeFileBase, videoFileName } from './save';
 
 describe('檔名', () => {
 	it('流程影片叫「流程名.mp4」，不能用的字換成「_」', () => {
@@ -28,5 +28,36 @@ describe('選流程檔（Chrome、Edge 的選檔視窗）', () => {
 		const picked = await browserFilePicker()!();
 		expect(picked?.file).toBe(file);
 		expect(showOpenFilePicker).toHaveBeenCalledWith({});
+	});
+});
+
+describe('觸控螢幕存成新檔（分享選單）', () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	/** 觸控螢幕、能分享檔案；share 照給的結果；下載就是點一個 <a download>，記下點了哪個檔名。 */
+	function phone(share: () => Promise<void>) {
+		const downloads: string[] = [];
+		vi.stubGlobal('matchMedia', () => ({ matches: true }));
+		vi.stubGlobal('navigator', { canShare: () => true, share: vi.fn(share) });
+		vi.stubGlobal('URL', { createObjectURL: () => 'blob:x', revokeObjectURL: () => {} });
+		vi.stubGlobal('document', {
+			createElement: () => {
+				const a = { href: '', download: '', click: () => downloads.push(a.download) };
+				return a;
+			}
+		});
+		return downloads;
+	}
+
+	it('分享選單打不開（瀏覽器拒絕，不是教練按取消）：改成下載，存檔不會失敗（B19）', async () => {
+		const downloads = phone(() => Promise.reject(new DOMException('Permission denied', 'NotAllowedError')));
+		expect(await downloadFile(new Uint8Array([1]), '練習用.zip')).toBe('shareFailed');
+		expect(downloads).toEqual(['練習用.zip']);
+	});
+
+	it('教練在分享選單按取消：不下載', async () => {
+		const downloads = phone(() => Promise.reject(new DOMException('Share canceled', 'AbortError')));
+		expect(await downloadFile(new Uint8Array([1]), '練習用.zip')).toBe('cancelled');
+		expect(downloads).toEqual([]);
 	});
 });

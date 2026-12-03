@@ -1714,6 +1714,7 @@
 	"file_handed_unreadable": "アプリに渡されたルーティーンファイルを読み込めませんでした。もう一度開いてみてください",
 	"file_saved_to": "「{name}」に保存しました",
 	"file_shared": "「{name}」を共有しました",
+	"file_share_failed_downloaded": "共有メニューを開けなかったので、「{name}」をダウンロードしました",
 	"file_send_failed": "送れませんでした。もう一度お試しください",
 	"file_downloaded": "「{name}」をダウンロードしました",
 	"file_downloaded_new": "新しい「{name}」をダウンロードしました",

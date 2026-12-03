@@ -6,8 +6,12 @@
 
 import { m } from '#lib/paraglide/messages.js';
 
-/** saved = 寫進檔案了；shared = 交給分享選單了；downloaded = 下載了一個新檔；cancelled = 教練在存檔對話框或分享選單按了取消。 */
-export type SaveOutcome = 'saved' | 'shared' | 'downloaded' | 'cancelled';
+/**
+ * saved = 寫進檔案了；shared = 交給分享選單了；downloaded = 下載了一個新檔；
+ * shareFailed = 分享選單打不開（瀏覽器拒絕，不是教練按取消），改成下載了一個新檔（B19）；
+ * cancelled = 教練在存檔對話框或分享選單按了取消。
+ */
+export type SaveOutcome = 'saved' | 'shared' | 'downloaded' | 'shareFailed' | 'cancelled';
 
 /** 一支流程一個：記得上次存到哪個檔，下次存回同一個。開別的流程時換一個新的。 */
 export interface FileSaver {
@@ -125,7 +129,9 @@ export async function downloadFile(bytes: Uint8Array, fileName: string): Promise
 			return 'shared';
 		} catch (e) {
 			if (e instanceof DOMException && e.name === 'AbortError') return 'cancelled';
-			throw e;
+			// 分享選單打不開（例：App 內建的瀏覽器拒絕）：改成下載，手機上記的練習紀錄才帶得走
+			download(bytes, fileName);
+			return 'shareFailed';
 		}
 	}
 	download(bytes, fileName);

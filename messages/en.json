@@ -1714,6 +1714,7 @@
 	"file_handed_unreadable": "Couldn't read the routine file handed to the app; try opening it again",
 	"file_saved_to": "Saved to “{name}”",
 	"file_shared": "Shared “{name}”",
+	"file_share_failed_downloaded": "Couldn’t open the share menu, so “{name}” was downloaded instead",
 	"file_send_failed": "Couldn't send; please try again",
 	"file_downloaded": "Downloaded “{name}”",
 	"file_downloaded_new": "Downloaded a new “{name}”",
