@@ -222,6 +222,8 @@ async function inEnglish(fn) {
 	try {
 		return await fn();
 	} finally {
+		// fn 裡用了觸控、中途失敗（等太久）時也關掉，不帶到後面的檢查
+		await clearTouch();
 		await setLocale('zh-TW');
 		await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` });
 	}
@@ -5669,10 +5671,10 @@ const selectFits = (selector) =>
 		return { 字: text, 字寬: Math.round(ctx.measureText(text).width), 放字的寬: Math.round(room) };
 	});`);
 
-await check('#434 英文畫面：「Me」選單的提示整句看得完（手機 390×844、375×667，1024 檢視模式的右邊欄）（U126）', async () => {
+await check('#434 英文畫面：「Me」選單的提示整句看得完（手機 390×844、375×667、320×640，1024 檢視模式的右邊欄）（U126）', async () => {
 	const bad = [];
 	await inEnglish(async () => {
-		for (const [w, h] of [[390, 844], [375, 667]]) {
+		for (const [w, h] of [[390, 844], [375, 667], [320, 640]]) {
 			await setTouchViewport(w, h);
 			await openSample();
 			const r = await selectFits('.phone-me select');
@@ -5775,6 +5777,36 @@ await check('#434 英文首頁（沒登入、登入）390、768 寬：「Guide (
 	}
 	await setViewport(1440, 1000);
 	return { ok: bad.length === 0, value: bad };
+});
+
+await check('#434 首頁打好流程名字、選了自訂場地，用右上角的語言選單換成 English（真的整頁重新載入）：名字和場地還在（U64）', async () => {
+	await setViewport(1440, 900);
+	await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` });
+	await waitFor(() => js(`return !!window.__svelte && !!document.querySelector('.new-flow input[value=custom]') && document.documentElement.lang !== 'en'`));
+	await sleep(300);
+	await js(`const set = (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); };
+		set(document.querySelector('.new-flow .name input'), 'Lang test');
+		document.querySelector('.new-flow input[value=custom]').click();`);
+	await sleep(200);
+	await js(`const strips = document.querySelector('.new-flow .custom input[type=number]');
+		strips.value = '7'; strips.dispatchEvent(new Event('input', { bubbles: true }));
+		document.querySelector('.new-flow input[value=horizontal]').click();`);
+	await sleep(200);
+	await js(`const pick = document.querySelector('.home-top select.language'); pick.value = 'en'; pick.dispatchEvent(new Event('change', { bubbles: true }));`);
+	let r;
+	try {
+		await waitFor(() => js(`return document.documentElement.lang === 'en' && !!window.__svelte && !!document.querySelector('.new-flow .name input')?.placeholder.match(/[a-z]/i)`), 60);
+		await sleep(300);
+		r = await js(`return { 語言: document.documentElement.lang, 名字: document.querySelector('.new-flow .name input').value,
+			自訂: document.querySelector('.new-flow input[value=custom]').checked,
+			條數: document.querySelector('.new-flow .custom input[type=number]')?.value ?? null,
+			橫放: !!document.querySelector('.new-flow input[value=horizontal]')?.checked };`);
+	} finally {
+		await js(`localStorage.setItem('PARAGLIDE_LOCALE', 'zh-TW')`);
+		await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` });
+		await sleep(500);
+	}
+	return { ok: r.名字 === 'Lang test' && r.自訂 && r.條數 === '7' && r.橫放, value: r };
 });
 
 // ---------- 鍵盤和無障礙（#432）：LAYOUT_ONLY='#432' 只跑這幾條 ----------
