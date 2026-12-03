@@ -1130,6 +1130,19 @@ describe('流程檔：「回首頁」（選單、雲端流程的上方列、窄�
 		expect(session.notice).toBe('存不進草稿（這台的空間不夠、或瀏覽器不讓存），還沒回首頁：先存檔，修改才不會不見');
 	});
 
+	it('回首頁寫草稿當場出錯（這台時鐘在 2100 年、ZIP 寫不出來）：不卡在凍住，解開、留在原處，說存不進草稿（codex 審查）', async () => {
+		const { editor, session } = await connected();
+		editor.file.create(newFlow('全國賽'));
+		await vi.advanceTimersByTimeAsync(1000);
+		vi.setSystemTime(new Date('2100-01-01T12:00:00Z'));
+		session.change(addChant(session.flow!));
+		editor.file.leaveToHome();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(editor.file.savingHome).toBe(false);
+		expect(session.flow?.segments).toHaveLength(1);
+		expect(session.notice).toBe('存不進草稿（這台的空間不夠、或瀏覽器不讓存），還沒回首頁：先存檔，修改才不會不見');
+	});
+
 	it('表單裡打了字還沒送出（加隊員、新動作）：先問；「取消」留著，「不要了」才回首頁，改過的照樣留在草稿裡（B25）', async () => {
 		const pendingInput = fakePendingInput();
 		const drafts = fakeDraftStore();

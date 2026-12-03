@@ -973,9 +973,16 @@ export class FlowFile {
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		const late = new Promise<boolean>((done) => (timer = setTimeout(() => done(false), HOME_SAVE_TIMEOUT_MS)));
 		this.#savingHome = true;
-		const ok = await Promise.race([this.#saveDraftNow(), late]);
-		clearTimeout(timer);
-		this.#savingHome = false;
+		// 寫草稿當場出錯（ZIP 寫不出來）也算寫不進去，不能一直凍住（codex 審查）
+		let ok = false;
+		try {
+			ok = await Promise.race([this.#saveDraftNow(), late]);
+		} catch {
+			ok = false;
+		} finally {
+			clearTimeout(timer);
+			this.#savingHome = false;
+		}
 		// 等的時候殼交來別的檔、換了別支：不是這次回首頁的事了
 		if (!session.flow || this.#draftId !== id) return;
 		if (ok) then();
