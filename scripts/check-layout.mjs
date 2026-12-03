@@ -6202,6 +6202,69 @@ await check('#433 1024×1366（觸控，直拿的大 iPad）：是檢視畫面�
 	return { ok: phone.ok && !!why && why.includes('請轉成橫的'), value: { 檢視畫面: phone.value, 寫: why } };
 });
 
+await check('#433 375×667（觸控）手機的檢視畫面：隔 0.9 公尺的小A、小B 圓點疊在一起，手指點在兩人中間偏小A 那邊，點到的是小A（離手指最近的人，U119）', async () => {
+	await setTouchViewport(375, 667);
+	await openPracticeFlow(NEAR_BASES);
+	const host = '.phone-field';
+	const a = await fieldPoint(host, -0.45, 2), b = await fieldPoint(host, 0.45, 2);
+	const picks = [];
+	for (const [t, want] of [[0.35, '小A'], [0.65, '小B']]) {
+		await tap(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+		picks.push({ 點在: t, 要: want, 寫: await js(`return document.querySelector('.phone-field .formation-now').textContent.trim()`) });
+	}
+	const apart = await dotsApart(host, 'm2', 'm3');
+	await clearTouch();
+	return { ok: picks.every((p) => p.寫.startsWith(p.要)), value: { 兩人隔: apart, picks } };
+});
+
+/** 動作表單「人・任務角色」每一列：名字膠囊、「在…裡」有沒有被截（字比框寬）、有沒有跑出那一列。 */
+const peopleRows = () =>
+	js(`return [...document.querySelectorAll('.action-form .squads li')].map((li) => {
+		const name = li.querySelector('.name'), tag = li.querySelector('.busy-tag'), row = li.getBoundingClientRect();
+		const cut = (el) => !!el && (el.scrollWidth > el.clientWidth + 0.5 || el.getBoundingClientRect().right > row.right + 0.5);
+		return { 名字: name.textContent.trim(), 名字被截: cut(name), 在哪裡: tag?.textContent.trim() ?? null, 在哪裡被截: cut(tag) };
+	});`);
+
+for (const touch of [false, true]) {
+	await check(`#433 1024×768${touch ? '（觸控）' : ''} 新動作表單選了全隊：「人・任務角色」裡兩個字的名字不被截成「小…」，「在『技巧·Lib』裡」整個看得到（B47）`, async () => {
+		if (touch) await setTouchViewport(1024, 768);
+		await newActionForm(1024, 768);
+		const rows = await peopleRows();
+		if (touch) await clearTouch();
+		const ok = rows.some((r) => r.在哪裡) && rows.every((r) => !r.名字被截 && !r.在哪裡被截);
+		return { ok, value: rows };
+	});
+}
+
+/**
+ * 手指點得到的範圍（U24）：sel 找到的每一個（看得到、沒停用的），從中心往左右、上下一 px 一 px 走，
+ * elementFromPoint 還是它（或它裡面的）就算它的；::before、::after 撐大的也算（getBoundingClientRect 量不到）。
+ * 回寬或高不到 min 的：名字、看起來的大小、點得到的寬×高。
+ */
+const smallHits = (sel, min = 44) =>
+	js(`const out = [];
+		for (const el of document.querySelectorAll(${JSON.stringify(sel)})) {
+			if (!el.checkVisibility() || el.disabled) continue;
+			const r = el.getBoundingClientRect();
+			const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+			const mine = (x, y) => { const t = document.elementFromPoint(x, y); return !!t && (t === el || el.contains(t)); };
+			if (!mine(cx, cy)) { out.push((el.getAttribute('aria-label') || el.textContent.trim()).slice(0, 12) + '：中心點不是它'); continue; }
+			const run = (dx, dy) => { let n = 0; while (n < 60 && mine(cx + dx * (n + 1), cy + dy * (n + 1))) n++; return n; };
+			const w = run(-1, 0) + run(1, 0) + 1, h = run(0, -1) + run(0, 1) + 1;
+			if (w < ${min} || h < ${min}) out.push((el.getAttribute('aria-label') || el.textContent.trim()).slice(0, 12) + ' ' + Math.round(r.width) + '×' + Math.round(r.height) + ' 點得到 ' + w + '×' + h);
+		}
+		return out;`);
+
+for (const [w, h] of [[1024, 768], [1180, 820], [1194, 834], [1366, 1024]]) {
+	await check(`#433 ${w}×${h}（觸控）編排：上方列、場地左欄、右邊欄、時間軸的段列和縮放鈕，每顆按鈕手指點得到的範圍至少 44×44 px（看起來的大小不變，U24）`, async () => {
+		await setTouchViewport(w, h);
+		await openSample();
+		const small = await smallHits('.topbar :is(button, .btn, select, label.toggle), .rail :is(button, .btn), .inspector :is(button, .btn), .timeline :is(.add, .add-after, .insert, .zoom-btns button)');
+		await clearTouch();
+		return { ok: small.length === 0, value: small };
+	});
+}
+
 if (pageErrors.length) {
 	console.log(`失敗  整個腳本跑完，頁面沒丟過例外`);
 	for (const e of pageErrors) console.log(`      在「${e.check}」時：${e.error.replaceAll('\n', '\n        ')}`);

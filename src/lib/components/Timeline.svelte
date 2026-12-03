@@ -869,31 +869,40 @@
 		.zoom-btns button {
 			position: relative;
 		}
-		/* 「插入八拍」夠寬，只往上下加高；跟「＋」一樣往下多一點，不超出段列 */
-		.insert::after {
-			content: '';
-			position: absolute;
-			inset: -6px 0 -10px;
-		}
-		.add-after::after {
-			content: '';
-			position: absolute;
-			inset: -7px;
-		}
+		/* 手指點得到的範圍至少 44×44（U24），看起來不變。段列最上面幾 px 被場地和時間軸的分界蓋著，
+		   所以往下多撐：蓋到重複列的上緣（段列疊在重複列上面），那裡左欄只有字。 */
+		.insert::after,
 		.add::after,
+		.add-after::after,
 		.zoom-btns button::after {
 			content: '';
 			position: absolute;
-			inset: -6px;
 		}
-		/* 段列最上面幾 px 是場地和時間軸分界的把手：「＋」點得到的範圍往下多一點，不超出段列 */
+		/* 「插入八拍」夠寬，只往上下加高 */
+		.insert::after {
+			inset: -6px 0 -21px;
+		}
+		/* 「＋」往左蓋到「插入八拍」的右邊一點（它還有 44 寬），往右不蓋到段 */
 		.add::after {
-			bottom: -10px;
+			inset: -6px -6px -21px -18px;
 		}
+		/* 段右端的「＋」：左右各蓋到段一點（它在段上面，z 1） */
 		.add-after::after {
-			inset: -8px -8px -12px;
+			inset: -8px -15px -23px;
 		}
-		/* 「符合寬度」緊貼著「＋」：它點得到的範圍不往左蓋到「＋」，往右多一點；倍數、間隔窄一點讓出縫 */
+		/* 八拍尺的放大縮小：下面是站位列（疊在八拍尺上面），所以往上多撐到重複列的左欄（只有字）。
+		   左右：「−」往左蓋到「八拍」兩個字，「＋」往左蓋到倍數，「符合寬度」往右蓋到八拍尺的開頭 */
+		.zoom-btns button::after {
+			inset: -18px -11px -6px;
+		}
+		.zoom-btns button:first-child::after {
+			left: -23px;
+			right: 0;
+		}
+		.zoom-btns button:nth-of-type(2)::after {
+			left: -14px;
+			right: -10px;
+		}
 		.lab.zoom {
 			gap: 4px;
 		}
@@ -901,11 +910,11 @@
 			min-width: 22px;
 		}
 		.zoom-btns .fit {
-			margin-left: 8px;
+			margin-left: 10px;
 		}
 		.zoom-btns .fit::after {
-			left: -2px;
-			right: -10px;
+			left: 0;
+			right: -24px;
 		}
 	}
 	.trk {

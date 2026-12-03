@@ -2593,6 +2593,22 @@
 		.mode button {
 			min-height: 32px;
 		}
+		/* 「編排｜練習」「編輯｜檢視」兩格貼在一起，點得到的範圍沒辦法往旁邊撐：每格自己至少 44 寬（U24） */
+		.topbar .view button,
+		.topbar .mode button {
+			min-width: 44px;
+		}
+		/* 播放速度是下拉選單，點得到的範圍撐不出去：自己至少 44×44，疊在旁邊按鈕撐出來的範圍上面。
+		   「⋯」離它多 1px，「⋯」往左撐出來的範圍才不被它蓋掉 */
+		.topbar .speed {
+			position: relative;
+			z-index: 1;
+			min-width: 44px;
+			min-height: 44px;
+		}
+		.topbar .more {
+			margin-left: 1px;
+		}
 	}
 
 	.transport {
@@ -2695,10 +2711,23 @@
 		border-radius: 999px;
 		border: 1px solid #36425f;
 	}
-	/* 手指：節拍器至少 32px 高 */
+	/* 手指：節拍器至少 32px 高；點得到的範圍跟按鈕一樣撐到 44px（U24，app.css 只管按鈕） */
 	@media (pointer: coarse) {
 		.toggle {
 			min-height: 32px;
+		}
+		.topbar .toggle {
+			position: relative;
+			min-width: 44px;
+		}
+		.topbar .toggle::before {
+			content: '';
+			position: absolute;
+			inset: min(0px, calc(50% - 22px));
+		}
+		/* 重複和旁邊的 A、B、✕ 之間留 5px：它們往外撐的範圍不蓋到重複 */
+		.topbar .repeat-group {
+			gap: 5px;
 		}
 	}
 	/* 節拍器、重複開著：亮的底色、深色的字，跟關著的（透明底）一眼分得出來 */
@@ -3466,8 +3495,9 @@
 			padding-inline: 5px;
 		}
 	}
-	/* 1024 寬（滑鼠、手指）和觸控的 1180 寬：「編排｜練習」、速度、「⋯」、名字那一欄左右收小 */
-	@media (max-width: 1100px), (max-width: 1180px) and (pointer: coarse) {
+	/* 1024 寬（滑鼠、手指）和觸控的 1194 寬以下（橫拿的 iPad 1180、11 吋 iPad Pro 1194）：「編排｜練習」、速度、「⋯」、名字那一欄左右收小。
+	   觸控的按鈕點得到的範圍要 44px（U24），1194 寬不收的話流程名字只剩 2 個字 */
+	@media (max-width: 1100px), (max-width: 1194px) and (pointer: coarse) {
 		:where(.editor:not(.narrow)) .view button {
 			padding-inline: 8px;
 		}
