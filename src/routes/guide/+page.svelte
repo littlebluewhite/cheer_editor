@@ -343,14 +343,14 @@
 					>
 					<figcaption>圖 2　編輯畫面的四個區域。圖 3 是真的畫面，圖 4 放大看場地和左邊欄；下面的表是每個區域裡的名稱；第 4 章每一節開頭都會說在哪個區域操作。</figcaption>
 				</figure>
-				<figure class="diagram shot wide">
-					<a href={editorShot} target="_blank" rel="noopener"
+				<figure class="diagram shot">
+					<a class="wide" href={editorShot} target="_blank" rel="noopener"
 						><img src={editorShot} style:max-width="820px" alt="真的編輯畫面，第 5 章試跑做到第 11 步（加完動作）的樣子：1 上方列、2 場地、3 右邊欄、4 時間軸，各用紅框圈起來。" /></a
 					>
 					<figcaption>圖 3　真的編輯畫面（第 5 章試跑做到第 11 步、加完動作的樣子）。① 上方列　② 場地　③ 右邊欄　④ 時間軸。<span class="wide-hint">（左右滑看整張，點圖看大圖）</span></figcaption>
 				</figure>
-				<figure class="diagram shot wide" id="rail-shot">
-					<a href={railShot} target="_blank" rel="noopener"
+				<figure class="diagram shot" id="rail-shot">
+					<a class="wide" href={railShot} target="_blank" rel="noopener"
 						><img src={railShot} style:max-width="820px" alt="場地和左邊欄，播放頭停在站位 2：1 放大縮小、2 現在站位卡（號碼、站位名稱框、站位時間框、拖人會改那一行字）、3 規則警告、4 「圖例」鈕、5 圖例、6 小美的影子和走位線。" /></a
 					>
 					<figcaption>圖 4　場地和左邊欄（播放頭停在站位 2）。① 放大縮小　② 現在站位卡（站位名稱、站位時間、拖人會改哪一張）　③ 規則警告　④ 「圖例」鈕（收起、打開圖例）　⑤ 圖例　⑥ 影子和走位線。<span class="wide-hint">（左右滑看整張，點圖看大圖）</span></figcaption>
@@ -435,8 +435,8 @@
 				<h3 class="sec">4.1 開始一支流程</h3>
 				<p class="where">在<b>首頁</b>操作。三種開始的方法，選一種：新建、開啟流程檔，或從「最近的流程」回到剛剛的流程。在編輯畫面按上方列「選單」的「新建」或「回首頁」，會回到首頁：「回首頁」把改到一半的流程留在草稿裡，不問；「新建」有還沒存的修改會先問要不要存。新建、開檔以後一律是「編排」的編輯模式，不會停在上一支流程的「練習」或檢視模式。</p>
 				{@render mini('start')}
-				<figure class="diagram shot wide">
-					<a href={homeShot} target="_blank" rel="noopener"
+				<figure class="diagram shot">
+					<a class="wide" href={homeShot} target="_blank" rel="noopener"
 						><img src={homeShot} style:max-width="820px" alt="首頁：1 新建流程（流程名字、場地、建立）、2 開啟流程檔、3 右上角的使用說明。" /></a
 					>
 					<figcaption>圖 6　首頁。① 新建流程　② 開啟流程檔　③ 使用說明。<span class="wide-hint">（左右滑看整張，點圖看大圖）</span></figcaption>
@@ -545,8 +545,8 @@
 
 				<h4 id="設定音樂段">設定音樂段</h4>
 				<p class="purpose">讓編輯器知道音樂從哪一刻開始數「1」、多快，這樣八拍尺、節拍器、動作的時間才會對到音樂。</p>
-				<figure class="diagram shot wide">
-					<a href={segmentShot} target="_blank" rel="noopener"
+				<figure class="diagram shot">
+					<a class="wide" href={segmentShot} target="_blank" rel="noopener"
 						><img src={segmentShot} style:max-width="680px" alt="音樂段的段設定：1 載入音樂檔、2 BPM、3 第一拍（秒）、4 波形（粗線是第一拍，細線是每一拍）、5 試聽按鈕、6 長度。" /></a
 					>
 					<figcaption>圖 8　音樂段的段設定。① 「載入音樂檔」　② BPM　③ 第一拍（秒）　④ 波形：橘紅粗線是第一拍，細線是每一拍，細線對準鼓點就對了　⑤ 試聽　⑥ 長度。<span class="wide-hint">（左右滑看整張，點圖看大圖）</span></figcaption>
@@ -604,8 +604,8 @@
 				<p>
 					<b>播放頭</b>是整個編輯器的「現在」：場地顯示播放頭這一刻的站位，新動作從播放頭開始，拖人改的是播放頭這一拍的站位。所以多數操作前，先把播放頭移到對的地方。
 				</p>
-				<figure class="diagram shot wide">
-					<a href={timelineShot} target="_blank" rel="noopener"
+				<figure class="diagram shot">
+					<a class="wide" href={timelineShot} target="_blank" rel="noopener"
 						><img src={timelineShot} style:max-width="760px" alt="時間軸：1 段列、2 八拍尺、3 站位列、4 泳道、5 播放頭（橘紅色直線）、6 小美泳道下緣的走位條、7 重複範圍（4-1 到 5-1）。" /></a
 					>
 					<figcaption>圖 9　時間軸。① 段列　② 八拍尺　③ 站位列　④ 泳道　⑤ 播放頭　⑥ 走位條（小美從站位 1 的位置走位到站位 2 的位置）　⑦ 重複範圍（在段列和八拍尺中間那一條，這裡拉的是 4-1 到 5-1）。<span class="wide-hint">（左右滑看整張，點圖看大圖）</span></figcaption>
@@ -704,8 +704,8 @@
 					<b>吸附：</b>放開時，隊員會自動對齊到最近的點：格的線、1/4、1/2、3/4 格。拖的時候看得到這些小點。場地放大到 ×2 以上，還會多出 1/8 格的點。<br />
 					<b>能站的範圍：</b>場地外 1 公尺以內。拖太遠就停在最遠能站的地方，提示寫「已靠到邊界」；幾個人一起拖時，整組停在第一個人碰到邊的地方，彼此的距離不變。拖到場地外時，會寫「場地外左邊 1/2 格」這樣。
 				</p>
-				<figure class="diagram shot wide">
-					<a href={dragShot} target="_blank" rel="noopener"
+				<figure class="diagram shot">
+					<a class="wide" href={dragShot} target="_blank" rel="noopener"
 						><img src={dragShot} style:max-width="820px" alt="在場地上拖小美的時候：1 正在拖的隊員，旁邊的黃色小點是吸附的點；2 左上角寫著他在第幾條、第幾格。" /></a
 					>
 					<figcaption>圖 12　拖人的時候。① 正在拖的隊員，黃色小點是吸附的點　② 他在哪：第幾條、第幾格。<span class="wide-hint">（左右滑看整張，點圖看大圖）</span></figcaption>
@@ -1113,8 +1113,8 @@
 					<p class="note app"><b>App 裡：</b>按「列印」，跳出系統的列印畫面，可以選印表機。要存成 PDF 或傳給別人，在列印畫面按「分享」。</p>
 				{/if}
 				<p class="note">手機、直拿的 iPad 上不能編，但看得到八拍表：按「選單」的「八拍表」，一樣可以選「印誰」，預設印「我」選的人，只能看、不能改。手機上一個八拍排成一張卡：上面一行是段、八拍和開始秒數，下面是動作，小站位圖在動作下面，不用左右滑。</p>
-				<figure class="diagram shot wide">
-					<a href={printShot} target="_blank" rel="noopener"
+				<figure class="diagram shot">
+					<a class="wide" href={printShot} target="_blank" rel="noopener"
 						><img src={printShot} style:max-width="820px" alt="八拍表：1 印誰、2 列印按鈕、3 第 4 個八拍那一列的動作（4-1 到 4-8・8 拍 技巧·Lib，全隊和每個人的任務角色）、4 小站位圖。" /></a
 					>
 					<figcaption>圖 17　八拍表。① 印誰　② 「列印」　③ 拍／動作：最前面粗體是動作的時間（「4-1 到 4-8・8 拍」），接著是大類·名稱，和每個人的任務角色（全隊都在就寫「全隊」，有任務角色接著列出來）　④ 小站位圖：每張都畫同一塊（所有站位裡有人站的地方合起來），下面寫站位號碼、站位名稱、第幾拍，有人走過來時寫從哪一拍出發。<span class="wide-hint">（左右滑看整張，點圖看大圖）</span></figcaption>
@@ -1154,11 +1154,11 @@
 				</ul>
 
 				<h4 id="先在動作上加環節">先在動作上加環節</h4>
-				<figure class="diagram shot wide">
+				<figure class="diagram shot">
 					<a href={rateShot} target="_blank" rel="noopener"
 						><img src={rateShot} style:max-width="360px" alt="動作表單的拍點格子和拍點小窗的環節列：1 拍點格子的環節那一條、2 環節列現有的環節（把選的拍標給它）、3 加新環節的種類、名字和加入、4 清掉、5 改環節（顏色、種類、名字）。" /></a
 					>
-					<a href={squadsShot} target="_blank" rel="noopener"
+					<a class="wide" href={squadsShot} target="_blank" rel="noopener"
 						><img src={squadsShot} style:max-width="820px" alt="場地上分組：6 每個人圓點右上角的組號小圓（組的顏色）、7 場地下面的分組浮動列，寫選了幾個人、8 組號按鈕、9 放進新的一組和移出組。" /></a
 					>
 					<figcaption>
@@ -1234,8 +1234,8 @@
 
 				<h4 id="記錄頁：記分段練">記錄頁：記分段練</h4>
 				<p class="purpose"><b>分段練</b>是從流程裡拿一個動作（或連著的幾個）出來重複練很多次。記錄頁就是給分段練用的。</p>
-				<figure class="diagram shot wide">
-					<a href={recordShot} target="_blank" rel="noopener"
+				<figure class="diagram shot">
+					<a class="wide" href={recordShot} target="_blank" rel="noopener"
 						><img src={recordShot} style:max-width="820px" alt="練習畫面的記錄頁：1 上方列的編排、練習切換、2 記錄和總表兩頁、日期、3 左邊要記的動作、4 一組一張卡（這次練整個或只練幾個環節，每個環節三顆記號按鈕）、5 這天的每一次和刪掉上一次、6 每天的成功率表。" /></a
 					>
 					<figcaption>
@@ -1272,8 +1272,8 @@
 
 				<h4 id="總表">總表</h4>
 				<p class="purpose">一眼看全部動作、每組、每個環節的成功率，找出最不穩的地方。在練習畫面左上角按「總表」。</p>
-				<figure class="diagram shot wide">
-					<a href={summaryShot} target="_blank" rel="noopener"
+				<figure class="diagram shot">
+					<a class="wide" href={summaryShot} target="_blank" rel="noopener"
 						><img src={summaryShot} style:max-width="820px" alt="練習畫面的總表：1 篩選（期間、練法、大字看）、2 記一次全上和刪掉上一次全上按鈕、3 一組一個環節的格子（顏色看比例）、4 合計那一欄、5 整次那一列、6 點格子打開的明細。" /></a
 					>
 					<figcaption>圖 21　總表。① 篩選：期間、練法、大字看　② 「＋ 記一次全上」「刪掉上一次全上」　③ 一組、一個環節的格子　④ 合計　⑤ 整次　⑥ 明細。<span class="wide-hint">（左右滑看整張，點圖看大圖）</span></figcaption>
@@ -2105,12 +2105,12 @@
 	}
 	/* 手機：表格上下排（詞在上、意思在下），不用左右滑 */
 	@media (max-width: 600px) {
-		/* 寬截圖縮到手機寬就看不清：照 680px 寬畫，在框裡左右滑（U58）；點圖照樣開大圖 */
-		.wide > a {
+		/* 寬截圖縮到手機寬就看不清：照 680px 寬畫，在框裡左右滑（U58）；點圖照樣開大圖。窄的截圖（同一張圖裡也有）照舊 */
+		.shot a.wide {
 			display: block;
 			overflow-x: auto;
 		}
-		.wide img {
+		.shot a.wide img {
 			min-width: 680px;
 		}
 		.wide-hint {

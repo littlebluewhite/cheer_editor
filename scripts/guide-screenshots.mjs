@@ -255,10 +255,12 @@ await addMembers('小美', 'F', 'top');
 await shot(
 	'members',
 	[
-		[1, `q('form.add label.names')`],
-		[2, `q('form.add .pair')`],
+		// 號碼固定放各自框的右邊（② 放在「全局角色」那行字旁邊，不蓋選單的箭頭）：讓它自己找，① 跑到框外上面、② 跑到名字框右下角，
+		// 看起來像在框名字，④ 跑到加隊員那一塊的角上（U49）
+		[1, `q('form.add label.names')`, { x: 1, y: 0.5, fixed: true }],
+		[2, `q('form.add .pair')`, { x: 1, y: 0.22, fixed: true }],
 		[3, `q('form.add button[type=submit]')`],
-		[4, `q('.members ol')`]
+		[4, `q('.members ol')`, { x: 1, y: 0.5, fixed: true }]
 	],
 	`[q('.inspector .tabs'), q('form.add')]`
 );
@@ -331,7 +333,7 @@ await shot(
 		[2, `q('.now-formation')`],
 		[3, `q('.rail .warn')`],
 		// 號碼放右邊中間：放右上角會蓋到上面 5 的框
-		[4, `q('.rail > .walk-tools')`, { x: 1, y: 0.5 }],
+		[4, `q('.rail .rail-foot .walk-tools')`, { x: 1, y: 0.5 }],
 		[5, `q('.rail .legend-box')`],
 		// 只框小美：她的走位線、線上那個影子（另外兩人沒動，影子在自己的點底下）和她的點；號碼放右邊中間，不蓋到影子
 		[6, `(() => {
@@ -546,17 +548,18 @@ await sleep(200);
 await shot(
 	'tools',
 	[
-		// 號碼放在工具列上面，不蓋到按鈕的字
-		[2, `$btn('鏡像', q('.tools-bar'))`, { x: 0.5, y: -0.9 }],
-		[1, `q('.tools-bar .nth')`, { x: 0.5, y: -0.9 }],
-		// 號碼固定放框左邊：讓它自己找，會跑到「平均分開」的框上面，看起來像在框 4
-		[3, `[$btn('對齊 ▾', q('.tools-bar')), q('.menu[aria-label="對齊"]')]`, { x: 0, y: 0.6, fixed: true }],
-		[4, `$btn('平均分開', q('.tools-bar'))`, { x: 0.5, y: -0.9 }]
+		// 1、2 固定放在按鈕正下方（工具列在場地左上，上面緊貼著上方列，#430）：讓它自己找，2 會被擠到小選單旁邊、跟 3 黏在一起
+		[2, `$btn('鏡像', q('.tools-bar'))`, { x: 0.5, y: 1.7, fixed: true }],
+		[1, `q('.tools-bar .nth')`, { x: 0.5, y: 1.7, fixed: true }],
+		// 號碼固定放框右邊：讓它自己找，會跑到「平均分開」的框上面，看起來像在框 4；放左邊又跟「鏡像」下面的 2 黏在一起
+		[3, `[$btn('對齊 ▾', q('.tools-bar')), q('.menu[aria-label="對齊"]')]`, { x: 1, y: 0.6, fixed: true }],
+		// 4 的下面是對齊的小選單：放右上角
+		[4, `$btn('平均分開', q('.tools-bar'))`, { x: 1, y: 0, fixed: true }]
 	],
 	`(() => {
 		const bar = q('.tools-bar').getBoundingClientRect();
 		const menu = q('.menu[aria-label="對齊"]').getBoundingClientRect();
-		return { getBoundingClientRect: () => ({ left: bar.left - 40, top: bar.top - 40, right: bar.right + 40, bottom: menu.bottom + 12 }) };
+		return { getBoundingClientRect: () => ({ left: bar.left - 12, top: bar.top - 16, right: bar.right + 24, bottom: menu.bottom + 12 }) };
 	})()`
 );
 await js(esc);

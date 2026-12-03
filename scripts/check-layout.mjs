@@ -6494,6 +6494,9 @@ await check('#440 390×844（手機）使用說明：寬截圖左右滑得動、
 			const a = img.closest('a');
 			return { 圖: img.src.split('/').pop().split('?')[0], 寬: Math.round(img.getBoundingClientRect().width), 滑得動: a.scrollWidth > a.clientWidth + 1 };
 		});
+		// 窄的截圖（同一張圖裡也有，例：環節和分組）不跟著放大
+		const narrow = [...document.querySelectorAll('.shot img')].filter((img) => img.naturalWidth < 1360)
+			.map((img) => ({ 圖: img.src.split('/').pop().split('?')[0], 寬: Math.round(img.getBoundingClientRect().width) })).filter((x) => x.寬 > 361);
 		// 小目錄：每一行最前面那一項的前面不能有「・」
 		const atLineStart = [];
 		for (const nav of document.querySelectorAll('.mini-toc')) {
@@ -6527,11 +6530,11 @@ await check('#440 390×844（手機）使用說明：寬截圖左右滑得動、
 		}
 		const b = btn.getBoundingClientRect();
 		const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
-		return { 寬圖: wide, 頁寬: document.scrollingElement.scrollWidth, 畫面寬: innerWidth, 行首的點: atLineStart, 被回目錄蓋到: covered.slice(0, 6),
+		return { 寬圖: wide, 被放大的窄圖: narrow, 頁寬: document.scrollingElement.scrollWidth, 畫面寬: innerWidth, 行首的點: atLineStart, 被回目錄蓋到: covered.slice(0, 6),
 			頁首高: Math.round(document.querySelector('.head').getBoundingClientRect().height),
 			回目錄點得到: !!hit && btn.contains(hit) };`);
 	await clearTouch();
-	const ok = r.寬圖.length >= 8 && r.寬圖.every((w) => w.寬 >= 640 && w.滑得動) && r.頁寬 <= r.畫面寬 && r.行首的點.length === 0 &&
+	const ok = r.寬圖.length >= 8 && r.寬圖.every((w) => w.寬 >= 640 && w.滑得動) && r.被放大的窄圖.length === 0 && r.頁寬 <= r.畫面寬 && r.行首的點.length === 0 &&
 		r.被回目錄蓋到.length === 0 && r.回目錄點得到 && r.頁首高 <= 50;
 	return { ok, value: r };
 });
