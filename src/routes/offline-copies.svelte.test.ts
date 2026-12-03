@@ -7,6 +7,7 @@ import { loadSegmentAudio, writeFlowFile, type StoredAttempt } from '#lib/core';
 import { NARROW_SCREEN } from '#lib/editor-layout.js';
 import { localDate } from '#lib/local-date.js';
 import type { UnsentRecords } from '#lib/offline-store.js';
+import type { Me } from '#lib/server-api.js';
 import { editorPage, fakeDraftStore, fakeOfflineStore, fakeServer, flush, type FakeCloudFlow } from '#lib/test-fakes.js';
 import { flowOf, libSample } from '#lib/test-flows.js';
 import Page from './+page.svelte';
@@ -222,6 +223,23 @@ describe('斷網打開離線副本', () => {
 		expect(screen.getByRole('button', { name: /^音樂 1/ }).textContent).not.toContain('找不到音樂');
 		await fireEvent.click(screen.getByRole('button', { name: '播放' }));
 		expect(o.page.editor.playback.playing).toBe(true);
+	});
+
+	it('這台記著的登入的人是修好 #442 之前存的（沒有 id）：斷網打開，修好之前存的那份接著記，兩次都在、不蓋掉', async () => {
+		const s = await openedTwo();
+		const here = s.offline.signedInHere()!;
+		await s.offline.store.saveSignedInHere({ ...here, me: { email: lin.email, name: lin.name, isAdmin: false } as Me });
+		await s.offline.store.saveUnsent(unsentOf('c2', '王教練的流程', 1));
+		const o = await reloadOffline(s);
+		await openFromHome('王教練的流程');
+		const practice = screen.getByRole('button', { name: '練習' });
+		await fireEvent.pointerDown(practice);
+		await fireEvent.click(practice);
+		const card = within(screen.getByRole('region', { name: '第 1 組 小美' }));
+		await fireEvent.click(screen.getByRole('button', { name: '第 1 組 小美 上法 成功' }));
+		await fireEvent.click(card.getByRole('button', { name: '存這一次' }));
+		await settle();
+		expect(o.offline.of('c2')!.records).toHaveLength(2);
 	});
 
 	it('練習頁只有記錄頁那一條（沒有網路），沒有灰條（#436 U148），能記（沒傳的存在這台）；連上網路換成最新的、傳上去', async () => {

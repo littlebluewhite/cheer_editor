@@ -518,9 +518,14 @@ export class FlowFile {
 		// App 打開時先開離線副本（first）：不等音樂解碼好，先畫場地（#379）
 		const music = first ? this.#editor.musicLater(audio).music : await this.#editor.readMusic(audio);
 		// 讀完音樂才讀這台存著的：等的時候別的分頁記的也拿到
-		// 只拿打開的人記的（#442）：別人記的不混進來、不替他傳
-		const owner = await this.#editor.home.myId();
-		const stored = (await myUnsent(store, owner)).find((u) => u.flowId === id);
+		// 只拿打開的人記的（#442）：別人記的不混進來、不替他傳。App 打開時先開離線副本（first）不等伺服器：
+		// 用這台記著的登入的人（離線副本跟它一起存、一起清）。不知道是誰（這台記著的是修好之前存的、沒有 id）：
+		// 拿修好之前存的那份（沒記是誰）接著記，不歸給誰，免得存的時候蓋掉它
+		const owner = first ? ((await store.signedInHere())?.me.id ?? null) : await this.#editor.home.myId();
+		const stored =
+			owner === null
+				? (await store.unsent()).find((u) => u.flowId === id && u.owner === undefined)
+				: (await myUnsent(store, owner)).find((u) => u.flowId === id);
 		if (!still()) return;
 		// 換成最新的（同一支）：沒傳的照開著的那支現在的，等音樂時記的、改的不會丟；這台存著的（別的分頁記的）也合進來
 		const old = this.#source;
