@@ -111,7 +111,7 @@ export function moveGroup(flow: Flow, sec: number, moves: Record<string, Positio
 /**
  * 跟 moveGroup 一樣，但改完會有人走太快（原本不會）時先問（選人工具列的「跟第 N 張一樣」，U37）：
  * 這一拍離前一張或後一張站位太近，來不及走過去。看每一段走位（往後帶到的後面幾張也會變），
- * 列出誰、多快、至少要幾拍；確定（confirmed）才放。本來就走太快的那一段不算。
+ * 列出位置有改的人裡誰、多快、至少要幾拍；確定（confirmed）才放。本來就走太快的那一段不算。
  */
 export function placeGroup(
 	flow: Flow,
@@ -121,9 +121,12 @@ export function placeGroup(
 ): CommandResult<MoveResult> {
 	const r = moveGroup(flow, sec, moves);
 	if (r.kind !== 'ok' || answered(o)) return r;
+	// 只看位置真的有改的人：插站位會把別人本來就太快的那段切成兩段，他沒動不能怪他
+	const before = groupPositions(flow, sec, Object.keys(moves));
+	const moved = new Set(Object.keys(moves).filter((id) => !samePos(before[id], moves[id])));
 	const was = new Set(fastWalks(flow).map(([f, w]) => `${f} ${w.memberId}`));
 	const fast = fastWalks(r.flow)
-		.filter(([f, w]) => !was.has(`${f} ${w.memberId}`))
+		.filter(([f, w]) => moved.has(w.memberId) && !was.has(`${f} ${w.memberId}`))
 		.map(([, w]) => w);
 	if (!fast.length) return r;
 	const items = r.flow.members.flatMap((m): Why[] => {

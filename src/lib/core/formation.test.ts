@@ -891,6 +891,18 @@ describe('一組人移到新位置，會讓人走太快時先問（跟第 N 張�
 		expect(placeGroup(flow, 20, moves)).toEqual(moveGroup(flow, 20, moves));
 	});
 
+	it('插在別人本來就走太快的那段中間、只放小B：不怪小A（小A 的位置沒改）', () => {
+		// 小A 19.6 秒出發、20 秒到站位 2，本來就太快；在 19.8 秒（走到一半）插一張，只挪小B 一點點
+		const flow = okFlow(
+			setWalks(walking(), 'f2', { [A]: { depart: { segmentId: 's1', at: 98 }, arrive: { segmentId: 's1', at: 100 } } })
+		);
+		const moves = { [B]: [-2, 0.5] as [number, number] };
+		const placed = moveGroup(flow, 19.8, moves);
+		if (placed.kind !== 'ok') throw new Error(placed.message);
+		expect(placed.inserted).toBe(true);
+		expect(placeGroup(flow, 19.8, moves)).toEqual(placed);
+	});
+
 	it('往後帶到後面的站位、後面那段才變太快也先問（不只看播放頭前後兩段）', () => {
 		// 小B 在站位 1–3 都站 [-2, 0]；站位 4 在 31.6 秒（站位 3 後兩拍），小B 在 [-4, 0]。
 		// 在站位 1 把小B 放到 [4, 0]：往後帶到站位 2、3，站位 3→4 變成 1.6 秒走 8 公尺。
