@@ -928,6 +928,22 @@ describe('流程檔：兩個分頁（每支流程一份草稿）', () => {
 		await vi.advanceTimersByTimeAsync(0);
 		expect(drafts.all.has('third')).toBe(true);
 	});
+
+	it('還能復原時聽到別的分頁說正在編它：不再問一次，馬上不丟、列回清單（沒等到回答也不刪）（codex 審查）', async () => {
+		const drafts = fakeDraftStore();
+		drafts.all.set('third', { bytes: writeFlowFile(audioFlow(), {}), savedAt: new Date() });
+		const tabs = fakeTabs();
+		const first = await openTab(drafts, tabs);
+		const discarding = first.editor.file.discardRecent('third');
+		await vi.advanceTimersByTimeAsync(300);
+		await discarding;
+		// 別的分頁說正在編它，之後的問就等不到回答（例：這個分頁已經換到別的頁面）
+		tabs().post({ kind: 'editing', id: 'third' });
+		expect(first.editor.file.discarded).toBeNull();
+		await vi.advanceTimersByTimeAsync(300);
+		expect(drafts.all.has('third')).toBe(true);
+		expect(first.editor.file.recent).toMatchObject([{ id: 'third' }]);
+	});
 });
 
 describe('流程檔：「回首頁」（選單、雲端流程的上方列、窄螢幕）', () => {
@@ -970,6 +986,49 @@ describe('流程檔：「回首頁」（選單、雲端流程的上方列、窄�
 		fail(new Error('QuotaExceededError'));
 		await vi.advanceTimersByTimeAsync(0);
 		expect(session.flow?.segments.map((s) => s.kind)).toEqual(['music', 'chant']);
+	});
+
+	it('回首頁等草稿寫好時，表單裡打了字還沒送出：寫好了也先問，不直接回首頁（codex 審查）', async () => {
+		const pendingInput = fakePendingInput();
+		const drafts = fakeDraftStore();
+		const { editor, session } = testEditor(null, { draftStore: drafts.store, pendingInput });
+		editor.file.connect();
+		await vi.advanceTimersByTimeAsync(0);
+		editor.file.create(newFlow('全國賽'));
+		await vi.advanceTimersByTimeAsync(1000);
+		const save = drafts.store.save;
+		let saved = () => {};
+		drafts.store.save = (...args) => new Promise((done) => (saved = () => void save(...args).then(done)));
+		session.change(addChant(session.flow!));
+		editor.file.leaveToHome();
+		pendingInput.unsentForm = true;
+		saved();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(session.flow!.name).toBe('全國賽');
+		expect(editor.file.askingTyped).toBe(true);
+	});
+
+	it('回首頁等草稿寫好時，欄位裡打了字（送得出去）：送出、再寫一次草稿才回首頁，打的字在草稿裡（codex 審查）', async () => {
+		const pendingInput = fakePendingInput();
+		const drafts = fakeDraftStore();
+		const { editor, session } = testEditor(null, { draftStore: drafts.store, pendingInput });
+		editor.file.connect();
+		await vi.advanceTimersByTimeAsync(0);
+		editor.file.create(newFlow('全國賽'));
+		await vi.advanceTimersByTimeAsync(1000);
+		const save = drafts.store.save;
+		let saved = () => {};
+		drafts.store.save = (...args) => new Promise((done) => (saved = () => void save(...args).then(done)));
+		session.change(addChant(session.flow!));
+		editor.file.leaveToHome();
+		drafts.store.save = save;
+		pendingInput.pending = true;
+		pendingInput.onflush = () => session.change(addChant(session.flow!));
+		saved();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(session.flow).toBeNull();
+		await editor.file.openRecent(editor.file.recent[0].id);
+		expect(session.flow!.segments.map((s) => s.kind)).toEqual(['chant', 'chant']);
 	});
 
 	it('表單裡打了字還沒送出（加隊員、新動作）：先問；「取消」留著，「不要了」才回首頁，改過的照樣留在草稿裡（B25）', async () => {

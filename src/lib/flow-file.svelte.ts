@@ -172,9 +172,14 @@ export class FlowFile {
 			// 別的分頁打開、離開一支流程：首頁的「另一個分頁正在編」跟著改
 			if (message.kind === 'editing' || message.kind === 'released') {
 				const busy = message.kind === 'editing';
-				// 剛丟掉、還能復原的那支被別的分頁打開了：現在就問完（它會回答正在編，就不刪、列回清單），
-				// 不然這個分頁藏起來時當下就刪，刪掉那邊改的（codex 審查）
-				if (busy && this.#discarded?.id === message.id) void this.finishDiscard();
+				// 剛丟掉、還能復原的那支被別的分頁打開了：馬上不丟、列回清單，不再問（這個分頁換頁了就等不到回答，
+				// 會當作沒人在編而刪掉）；不然藏起來時當下就刪，刪掉那邊改的（codex 審查）
+				const d = this.#discarded;
+				if (busy && d?.id === message.id) {
+					this.#discarded = null;
+					this.#draftsChanged();
+					if (!this.#editor.session.flow) this.#editor.session.notice = m.home_drop_busy({ name: d.name });
+				}
 				if (this.#recent.some((f) => f.id === message.id && f.busy !== busy)) {
 					this.#recent = this.#recent.map((f) => (f.id === message.id ? { ...f, busy } : f));
 				}
@@ -940,8 +945,12 @@ export class FlowFile {
 					const flow = session.flow;
 					return void saving.then((ok) => {
 						if (session.flow !== flow) return;
-						if (ok) then();
-						else session.notice = m.file_draft_home_failed();
+						if (!ok) return void (session.notice = m.file_draft_home_failed());
+						// 等的時候又打了字（剛剛問過、按了不要了就不再問）：跟按回首頁一樣再看一次，送出的字改了流程就再寫一次草稿
+						const again = discard ? null : this.#losing(how);
+						if (again) this.#ask({ ...again, then: go });
+						else if (session.flow !== flow) go(false);
+						else then();
 					});
 				}
 			}
