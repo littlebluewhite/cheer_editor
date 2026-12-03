@@ -1054,10 +1054,12 @@
 		gap: 6px;
 		align-items: center;
 	}
+	/* 名字後面的「在…裡」放不下就換到下一行，名字不被擠成「小…」（B47）；名字自己比整格還寬才截 */
 	.who {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
-		gap: 6px;
+		gap: 2px 6px;
 		min-width: 0;
 	}
 	/* 點名字選人（Shift＋點選好幾個）：看起來跟原本的名字一樣，選到的框起來 */
