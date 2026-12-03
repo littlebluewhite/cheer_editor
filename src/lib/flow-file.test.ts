@@ -921,11 +921,36 @@ describe('流程檔：「回首頁」（選單、雲端流程的上方列、窄�
 		session.change(addChant(session.flow!));
 		editor.file.leaveToHome();
 		expect(editor.file.asking).toBe(false);
-		expect(session.flow).toBeNull();
 		await vi.advanceTimersByTimeAsync(0);
+		expect(session.flow).toBeNull();
 		expect(editor.file.recent).toMatchObject([{ name: '練習用', unsaved: true }]);
 		await editor.file.openRecent(editor.file.recent[0].id);
 		expect(session.flow!.segments.map((s) => s.kind)).toEqual(['music', 'chant']);
+	});
+
+	it('回首頁存草稿失敗時不關掉流程：改過的還在，說存不進草稿（codex 審查）', async () => {
+		const { editor, session, drafts } = await connected();
+		editor.file.create(newFlow('全國賽'));
+		await vi.advanceTimersByTimeAsync(1000);
+		drafts.store.save = () => Promise.reject(new Error('QuotaExceededError'));
+		session.change(addChant(session.flow!));
+		editor.file.leaveToHome();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(session.flow?.segments.map((s) => s.kind)).toEqual(['chant']);
+		expect(session.notice).toBe('存不進草稿（這台的空間不夠、或瀏覽器不讓存），還沒回首頁：先存檔，修改才不會不見');
+	});
+
+	it('回首頁時同樣的修改還在寫草稿、後來寫失敗：也不關掉流程（codex 審查）', async () => {
+		const { editor, session, drafts } = await connected();
+		await editor.file.open(zip(audioFlow(), { a1: new Uint8Array([7, 7]) }));
+		let fail = (_: Error) => {};
+		drafts.store.save = () => new Promise((_, reject) => (fail = reject));
+		session.change(addChant(session.flow!));
+		await vi.advanceTimersByTimeAsync(0);
+		editor.file.leaveToHome();
+		fail(new Error('QuotaExceededError'));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(session.flow?.segments.map((s) => s.kind)).toEqual(['music', 'chant']);
 	});
 
 	it('表單裡打了字還沒送出（加隊員、新動作）：先問；「取消」留著，「不要了」才回首頁，改過的照樣留在草稿裡（B25）', async () => {
@@ -949,8 +974,8 @@ describe('流程檔：「回首頁」（選單、雲端流程的上方列、窄�
 
 		editor.file.leaveToHome();
 		await editor.file.answer('discard');
-		expect(session.flow).toBeNull();
 		await vi.advanceTimersByTimeAsync(0);
+		expect(session.flow).toBeNull();
 		expect(editor.file.recent).toMatchObject([{ name: '全國賽', unsaved: true }]);
 	});
 

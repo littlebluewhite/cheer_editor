@@ -1720,6 +1720,7 @@
 	"file_download_gone": "雲端上已經沒有這支流程（被刪了，或不再分享給你），沒下載",
 	"file_unanswered": "還有問題沒回答：先回答了再存檔",
 	"file_draft_unreadable": "這份草稿讀不出來",
+	"file_draft_home_failed": "存不進草稿（這台的空間不夠、或瀏覽器不讓存），還沒回首頁：先存檔，修改才不會不見",
 	"file_handed_unreadable": "讀不到交給 App 的流程檔，再打開一次試試",
 	"file_saved_to": "已存到「{name}」",
 	"file_shared": "已分享「{name}」",
