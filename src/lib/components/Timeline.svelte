@@ -417,9 +417,11 @@
 		const fixed = toSec(e);
 		// 手指一滑就是拉範圍（ADR 0005），容易誤觸：拉出來了就說一聲、說怎麼取消（U122）。滑鼠拖是故意的，不說
 		const touch = e.pointerType === 'touch';
+		// 比存著的那個（rangeAt）：range 每讀一次都是新的物件，沒動也不會相等
+		const was = playback.rangeAt;
 		const done = () => {
 			const r = playback.range;
-			if (!touch || r === range || r?.b == null) return;
+			if (!touch || playback.rangeAt === was || r?.b == null) return;
 			session.notice = m.timeline_loop_touch_made({ a: whyText(positionWhy(flow, r.a)), b: whyText(positionWhy(flow, r.b)) });
 		};
 		followPointer(e, (ev) => playback.setRange(fixed, toSec(ev)), done, done);

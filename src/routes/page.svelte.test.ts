@@ -1800,6 +1800,20 @@ describe('播放', () => {
 		expect(notice()).toBe(before);
 	});
 
+	it('已經有重複範圍時，手指在重複那一條上只點一下（沒滑）：範圍不變，不說「拉出了重複範圍」（U122）', async () => {
+		await sample();
+		const strip = document.querySelector('[data-repeat-strip]')!;
+		const notice = () => screen.queryByRole('status')?.textContent ?? '';
+		await fireEvent.pointerDown(strip, { clientX: 3.3 * 16, button: 0, pointerId: 1, pointerType: 'mouse' });
+		await fireEvent.pointerMove(window, { clientX: 6.3 * 16, pointerId: 1, pointerType: 'mouse' });
+		await fireEvent.pointerUp(window, { clientX: 6.3 * 16, pointerId: 1, pointerType: 'mouse' });
+		const band = document.querySelector<HTMLElement>('[data-repeat-range]')!.style.cssText;
+		await fireEvent.pointerDown(strip, { clientX: 12.3 * 16, button: 0, pointerId: 2, pointerType: 'touch' });
+		await fireEvent.pointerUp(window, { clientX: 12.3 * 16, pointerId: 2, pointerType: 'touch' });
+		expect(document.querySelector<HTMLElement>('[data-repeat-range]')!.style.cssText).toBe(band);
+		expect(notice()).not.toContain('拉出了重複範圍');
+	});
+
 	it('拖 B 的把手：按在把手中間、只上下移，B 不會跑掉（照手指移了多少算，不照手指在哪）', async () => {
 		await sample();
 		const strip = document.querySelector('[data-repeat-strip]')!;
