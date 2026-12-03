@@ -114,6 +114,11 @@ export class FlowFile {
 	 * （finishDiscard）。沒有是 null。
 	 */
 	#discarded = $state.raw<{ id: string; name: string } | null>(null);
+	/**
+	 * 丟掉後聽到別的分頁正在編、列回清單的那支（草稿 id）：列回來就標正在編，不等再問一次（那邊可能睡著了不回答，
+	 * 不標就能丟、刪掉那邊的，codex 審查）。那邊說不編了才拿掉。
+	 */
+	#keptBusy: string | null = null;
 	/** 網頁版重新整理前這個分頁在編的本機流程（草稿 id，U55）：首頁最上面寫「剛剛在編」。打開了流程就不寫了（''）。 */
 	#resumeId = $state('');
 	/** 停手 1 秒後存草稿的計時器。 */
@@ -179,9 +184,11 @@ export class FlowFile {
 				const d = this.#discarded;
 				if (busy && d?.id === message.id) {
 					this.#discarded = null;
+					this.#keptBusy = d.id;
 					this.#draftsChanged();
 					if (!this.#editor.session.flow) this.#editor.session.notice = m.home_drop_busy({ name: d.name });
 				}
+				if (!busy && this.#keptBusy === message.id) this.#keptBusy = null;
 				if (this.#recent.some((f) => f.id === message.id && f.busy !== busy)) {
 					this.#recent = this.#recent.map((f) => (f.id === message.id ? { ...f, busy } : f));
 				}
@@ -942,25 +949,34 @@ export class FlowFile {
 			if (discard && how !== 'home' && session.unsaved && this.ownsDraft) void this.#dropDraft(this.#draftId);
 			// 還在讀草稿（打開時）也照寫改過沒存的：草稿 id 是這支自己的，蓋不到別支；不寫回首頁就丟了（codex 審查）
 			else if (this.#draftChecked || (how === 'home' && session.unsaved)) {
-				const saving = this.#saveDraftNow();
-				// 回首頁不問（U10）：改過沒存的只留在草稿裡，寫不進去就不關掉、說一聲（codex 審查）
-				if (how === 'home' && session.unsaved && this.#source.kind === 'local') {
-					const flow = session.flow;
-					return void saving.then((ok) => {
-						if (session.flow !== flow) return;
-						if (!ok) return void (session.notice = m.file_draft_home_failed());
-						// 等的時候又打了字（剛剛問過、按了不要了就不再問）：跟按回首頁一樣再看一次，送出的字改了流程就再寫一次草稿
-						const again = discard ? null : this.#losing(how);
-						if (again) this.#ask({ ...again, then: go });
-						else if (session.flow !== flow) go(false);
-						else then();
-					});
-				}
+				// 回首頁不問（U10）：改過沒存的只留在草稿裡，等寫進去才走（codex 審查）
+				if (how === 'home' && session.unsaved && this.#source.kind === 'local') return void this.#homeAfterDraft(then, discard);
+				void this.#saveDraftNow();
 			}
 			then();
 		};
 		if (asking) this.#ask({ ...asking, then: go });
 		else go(false);
+	}
+
+	/**
+	 * 回首頁時改過沒存的：寫草稿，寫好了才回首頁（then）；寫不進去就不關掉、說一聲。
+	 * 等的時候流程又變了（打了字、改回原樣、送出了欄位的字）：跟按回首頁一樣再看一次、再寫，直到寫完時跟開始寫時一樣（codex 審查）。
+	 * discarded：剛剛問過表單打的字、按了不要了：那些不再問（欄位裡送得出去的字照樣送出）。
+	 */
+	async #homeAfterDraft(then: () => void, discarded: boolean) {
+		const session = this.#editor.session;
+		const id = this.#draftId;
+		for (;;) {
+			const flow = session.flow;
+			const ok = await this.#saveDraftNow();
+			// 等的時候換了別支、回首頁了：不是這次回首頁的事了
+			if (!session.flow || this.#draftId !== id) return;
+			if (!ok) return void (session.notice = m.file_draft_home_failed());
+			const again = this.#losing('home');
+			if (again && !discarded) return this.#ask({ ...again, then: () => void this.#homeAfterDraft(then, true) });
+			if (session.flow === flow) return then();
+		}
 	}
 
 	/**
@@ -1357,7 +1373,7 @@ export class FlowFile {
 					name: flow.name,
 					savedAt: d.savedAt,
 					unsaved: !draftUnchanged(d.id, d.bytes, flow),
-					busy: false,
+					busy: d.id === this.#keptBusy,
 					members: flow.members.length,
 					seconds: totalSeconds(flow)
 				});
