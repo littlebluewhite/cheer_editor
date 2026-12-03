@@ -1054,11 +1054,11 @@
 			<!-- 圖例在「圖例」鈕上面：左欄很矮（時間軸拖到最大）時，捲到底最下面那一行工具一定看得到、點得到 -->
 			<div class="legend-box" id={legendId} hidden={!legendOpen}>
 				<div class="walk-tools" aria-hidden="true">
-					<!-- 門檻寫短（m/s），時間軸拉高時左欄還捲得到；滑鼠移上去寫完整的。 -->
+					<!-- 白話寫（U53）、寫短，時間軸拉高時左欄還捲得到；每秒幾公尺在滑鼠移上去的說明。 -->
 					<span title={t.field_view_tiring_hint({ tiring: TIRING_MPS, fast: TOO_FAST_MPS })}
-						><i class="tiring"></i>{t.field_view_tiring({ n: TIRING_MPS })}</span
+						><i class="tiring"></i>{t.field_view_tiring()}</span
 					>
-					<span title={t.field_view_too_fast_hint({ n: TOO_FAST_MPS })}><i class="fast"></i>{t.field_view_too_fast({ n: TOO_FAST_MPS })}</span>
+					<span title={t.field_view_too_fast_hint({ n: TOO_FAST_MPS })}><i class="fast"></i>{t.field_view_too_fast()}</span>
 					<span title={t.field_view_clash_hint()}><b class="clash-mark">✕</b>{t.field_view_clash_legend()}</span>
 				</div>
 				<div class="legend" aria-hidden="true">

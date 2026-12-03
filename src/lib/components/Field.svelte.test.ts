@@ -636,10 +636,11 @@ describe('撞位', () => {
 		expect(posOf(session, 'm2')[0]).toBeCloseTo(1.3716, 4);
 	});
 
-	it('圖例寫出走位速度的門檻：很喘、走太快各是每秒幾公尺', () => {
+	it('圖例用白話寫走位速度（U53）：很喘是跑很趕、走太快是跑不到；每秒幾公尺寫在滑鼠移上去的說明', () => {
 		renderEditing(members, { m1: [0, 0], m2: [2, 0] });
-		expect(screen.getByText('很喘 >2.5 m/s').title).toMatch(/每秒超過 2\.5 公尺/);
-		expect(screen.getByText('走太快 >4 m/s').title).toMatch(/每秒超過 4 公尺/);
+		expect(screen.getByText('很喘（跑很趕）').title).toMatch(/每秒超過 2\.5 公尺/);
+		expect(screen.getByText('走太快（跑不到）').title).toMatch(/每秒超過 4 公尺/);
+		expect(document.querySelector('.legend-box')!.textContent).not.toContain('m/s');
 	});
 
 	it('沒給撞位就不畫', () => {

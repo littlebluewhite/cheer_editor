@@ -599,7 +599,7 @@ for (const [w, h, touch] of [[1024, 768], [1180, 820, true], [1024, 768, true]])
 		});`);
 		await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
 		if (touch) await clearTouch();
-		const want = touch ? ['開啟流程檔', '新建', '流程設定', '使用說明'] : ['開啟流程檔', '新建', '輸出影片', '流程設定', '使用說明'];
+		const want = touch ? ['開啟流程檔', '新建', '回首頁', '流程設定', '名詞對照表', '使用說明'] : ['開啟流程檔', '新建', '回首頁', '輸出影片', '流程設定', '名詞對照表', '使用說明'];
 		const ok = corners.ok && items.map((i) => i.項).join() === want.join() && items.every((i) => i.點得到 && i.在畫面裡 && i.字整個看得到 && (!touch || i.高 >= 40));
 		return { ok, value: { ...corners.value, 項目: items } };
 	});
@@ -6453,6 +6453,87 @@ await check('#433 844×390（觸控，手機橫拿）首頁：右上的語言、
 		return { 按鈕下緣: Math.round(top.bottom), 提示上緣: note ? Math.round(note.top) : null, 按鈕左緣: Math.round(top.left), 提示右緣: note ? Math.round(note.right) : null };`);
 	await clearTouch();
 	return { ok: v.提示上緣 !== null && (v.提示上緣 >= v.按鈕下緣 || v.提示右緣 <= v.按鈕左緣), value: v };
+});
+
+// ---------- #440 使用說明 ----------
+
+await check('#440 重複開「使用說明」（首頁兩次、編輯器的選單一次）都用同一個分頁（U60）', async () => {
+	await setViewport(1440, 1000);
+	const pages = async () => (await (await fetch(`http://127.0.0.1:${CDP}/json`)).json()).filter((t) => t.type === 'page');
+	const before = (await pages()).length;
+	await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` });
+	await waitFor(() => js(`return !!window.__svelte && !!document.querySelector('a.home-guide')`), 30).catch(() => {});
+	await sleep(300);
+	const counts = [];
+	for (let i = 0; i < 2; i++) {
+		const r = await rectOf('a.home-guide');
+		await click(r.x, r.y);
+		await sleep(800);
+		counts.push((await pages()).length - before);
+	}
+	await openSample();
+	await js(`document.querySelector('.topbar .menu').click()`);
+	await waitFor(() => js(`return !!document.querySelector('.menu-pop')`));
+	const r = await js(`const a = ${menuItem('使用說明')}; const b = a.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 };`);
+	await click(r.x, r.y);
+	await sleep(800);
+	counts.push((await pages()).length - before);
+	// 開出來的說明分頁關掉，不留給後面的檢查
+	for (const t of (await pages()).slice(1)) if (t.url.includes('/guide')) await fetch(`http://127.0.0.1:${CDP}/json/close/${t.id}`);
+	return { ok: counts.every((n) => n === 1), value: { 每次按完多了幾個分頁: counts } };
+});
+
+await check('#440 390×844（手機）使用說明：寬截圖左右滑得動、不縮成一小張；小目錄的「・」不在行首；「回目錄」不蓋到內文（U58）', async () => {
+	await setTouchViewport(390, 844);
+	await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/guide?from=editor` });
+	await waitFor(() => js(`return !!document.querySelector('#words table') && !!document.querySelector('.mini-toc')`));
+	await sleep(300);
+	const r = await js(`
+		// 原圖（2 倍）寬 1360 以上的算寬圖
+		const wide = [...document.querySelectorAll('.shot img')].filter((img) => img.naturalWidth >= 1360).map((img) => {
+			const a = img.closest('a');
+			return { 圖: img.src.split('/').pop().split('?')[0], 寬: Math.round(img.getBoundingClientRect().width), 滑得動: a.scrollWidth > a.clientWidth + 1 };
+		});
+		// 小目錄：每一行最前面那一項的前面不能有「・」
+		const atLineStart = [];
+		for (const nav of document.querySelectorAll('.mini-toc')) {
+			let lastTop = null;
+			for (const el of nav.children) {
+				const top = Math.round(el.getBoundingClientRect().top);
+				if (lastTop !== null && top > lastTop + 4 && el.tagName === 'A' && !['none', 'normal'].includes(getComputedStyle(el, '::before').content))
+					atLineStart.push(el.textContent);
+				lastTop = top;
+			}
+		}
+		// 回目錄：捲到幾個地方，鈕的範圍裡不能有內文的字
+		const covered = [];
+		const btn = document.querySelector('.to-toc');
+		for (const id of ['playback', 'formations', 'keys', 'cold-read']) {
+			document.getElementById(id).scrollIntoView();
+			window.scrollBy(0, 200);
+			await new Promise((r) => setTimeout(r, 100));
+			const b = btn.getBoundingClientRect();
+			if (!b.width) continue;
+			// 黏在上面的頁首底下的字本來就被頁首蓋住，不算
+			const headBottom = document.querySelector('.head').getBoundingClientRect().bottom;
+			const walker = document.createTreeWalker(document.querySelector('main'), NodeFilter.SHOW_TEXT);
+			for (let t; (t = walker.nextNode()); ) {
+				if (!t.data.trim()) continue;
+				const range = document.createRange();
+				range.selectNodeContents(t);
+				for (const x of range.getClientRects())
+					if (x.width && x.top >= headBottom && x.left < b.right && x.right > b.left && x.top < b.bottom && x.bottom > b.top) covered.push(id + '：' + t.data.trim().slice(0, 12));
+			}
+		}
+		const b = btn.getBoundingClientRect();
+		const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+		return { 寬圖: wide, 頁寬: document.scrollingElement.scrollWidth, 畫面寬: innerWidth, 行首的點: atLineStart, 被回目錄蓋到: covered.slice(0, 6),
+			頁首高: Math.round(document.querySelector('.head').getBoundingClientRect().height),
+			回目錄點得到: !!hit && btn.contains(hit) };`);
+	await clearTouch();
+	const ok = r.寬圖.length >= 8 && r.寬圖.every((w) => w.寬 >= 640 && w.滑得動) && r.頁寬 <= r.畫面寬 && r.行首的點.length === 0 &&
+		r.被回目錄蓋到.length === 0 && r.回目錄點得到 && r.頁首高 <= 50;
+	return { ok, value: r };
 });
 
 if (pageErrors.length) {

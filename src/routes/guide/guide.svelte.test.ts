@@ -437,7 +437,7 @@ describe('上方列：永遠一行，不常按的五樣在「選單」裡（#281
 		const top = row('上方列');
 		expect(top).toContain('左邊是「選單」、流程名字、「編排」「練習」切換');
 		expect(top).toContain('右邊是「編輯｜檢視」切換、「復原」「重做」「八拍表」「存檔」');
-		expect(row('選單')).toContain('「開啟流程檔」「新建」「回首頁」「輸出影片」「流程設定」「使用說明」');
+		expect(row('選單')).toContain('「開啟流程檔」「新建」「回首頁」「輸出影片」「流程設定」「名詞對照表」「使用說明」');
 		const map = [...document.querySelectorAll('img')].find((img) => img.alt.startsWith('編輯畫面的四個區域'))!;
 		for (const words of ['選單', '流程名字', '編排｜練習', '播放區', '編輯｜檢視', '復原', '重做', '八拍表', '存檔']) {
 			expect(map.alt, words).toContain(words);
@@ -563,5 +563,71 @@ describe('App 的做法（#398）', () => {
 			expect(el.textContent!.replace(/\s+/g, '').length).toBeLessThanOrEqual(250);
 			for (const a of el.querySelectorAll('a[href^="#"]')) expect(document.getElementById(decodeURIComponent(a.getAttribute('href')!.slice(1)))).not.toBeNull();
 		}
+	});
+});
+
+describe('使用說明改正（#440）', () => {
+	/** 4.11 快捷鍵表：每一列的 [按鍵, 做什麼]。 */
+	const keyRows = () =>
+		[...document.querySelectorAll('#keys tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent!.trim()));
+	const keyRow = (keys: string) => keyRows().find(([k]) => k === keys);
+
+	it('4.11 快捷鍵表跟鍵盤做的一樣：空白鍵在前、Shift＋← → 跳八拍的 1、/ 找書籤、選了好幾個人方向鍵移整組、選單 ↑ ↓（B33）', () => {
+		render(Guide);
+		const rows = keyRows();
+		expect(rows[0][0]).toBe('空白鍵');
+		expect(rows[1][0]).toBe('Shift＋空白鍵');
+		const arrows = keyRow('← →（Shift＋← →）')![1];
+		expect(arrows).toContain('Shift＋← → 跳到上一個、下一個八拍的 1');
+		expect(arrows).not.toContain('（一個八拍）');
+		expect(arrows).toContain('場上選了 2 個人以上時，方向鍵（↑ ↓ ← →）移這整組');
+		expect(keyRow('/')?.[1]).toContain('找書籤');
+		expect(keyRow('↑ ↓（在「選單」「⋯」小窗裡）')?.[1]).toContain('換項');
+		// 勾選框（「⋯」小窗裡的、上方列的節拍器）空白鍵都是勾；勾選框不吃 Enter
+		const where = document.querySelector('#keys .where')!.textContent!;
+		expect(where).toContain('「⋯」小窗裡的勾選框和上方列的節拍器都一樣');
+		expect(where).not.toContain('跟 Enter 一樣');
+		// Tab 停到的人：照名單號碼走、外圈是虛線；滑鼠點一下只選他
+		const tabRow = rows.find(([k]) => k.startsWith('Tab 停到場上的人'))![1];
+		expect(tabRow).toContain('照名單號碼');
+		expect(tabRow).toContain('虛線');
+		expect(tabRow).toContain('用滑鼠點的人只是選到');
+	});
+
+	it('位置、順序跟畫面一樣：站位時間在左邊欄上面的「現在站位」卡片裡，流程設定是名字、場地、規則警告、標記、自訂任務角色（U49）', () => {
+		render(Guide);
+		const step10 = document.querySelectorAll('#cold-read ol.trial > li')[9].textContent!;
+		expect(step10).toContain('左邊欄上面「現在站位」卡片裡的「站位時間」框');
+		expect(step10).not.toContain('靠下面');
+		const items = [...document.querySelectorAll('#settings > ul > li > b:first-child')].map((b) => b.textContent);
+		expect(items).toEqual(['流程名字：', '場地（調整場地）：', '規則警告（只提醒，不擋）：', '標記：', '自訂任務角色：']);
+	});
+
+	it('「自己考一下」的題目列沒有連結，點哪裡都是展開答案；節號連結在答案裡（U56）', () => {
+		render(Guide);
+		const quiz = [...document.querySelectorAll('.quiz details')];
+		expect(quiz.length).toBe(6);
+		for (const d of quiz) {
+			expect(d.querySelector('summary a'), d.querySelector('summary')!.textContent!).toBeNull();
+			expect(d.querySelector('summary ~ * a[href^="#"]'), d.querySelector('summary')!.textContent!).not.toBeNull();
+		}
+		expect(document.querySelector('.quiz')!.previousElementSibling!.textContent).not.toContain('括號');
+	});
+
+	it('看不到寫給維護者的冷讀測試段落（U57）', () => {
+		render(Guide);
+		expect(document.body.textContent).not.toContain('冷讀');
+		expect(document.body.textContent).not.toContain('維護');
+	});
+
+	it('左邊目錄只列章和節，常被問到的小節另外列一區（U59）', () => {
+		render(Guide);
+		const toc = screen.getByRole('navigation', { name: '目錄' });
+		const main = [...toc.querySelectorAll('ol.chapters a')].map((a) => a.textContent!);
+		expect(main.length).toBe(18);
+		for (const label of main) expect(label, label).toMatch(/^[1-5](\.[0-9]+)? /);
+		const faq = screen.getByRole('list', { name: '常被問到' });
+		expect(toc.contains(faq)).toBe(true);
+		expect([...faq.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['#另存新檔', '#手機開流程檔']);
 	});
 });

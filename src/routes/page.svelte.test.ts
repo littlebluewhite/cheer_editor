@@ -183,11 +183,12 @@ describe('段、八拍尺、上方列', () => {
 		expect(screen.queryByText('還沒有口號段')).toBeNull();
 	});
 
-	it('首頁和上方列的選單裡都有「使用說明」，開在新分頁（編輯畫面留著，還沒存的修改不會不見）', async () => {
+	it('首頁和上方列的選單裡都有「使用說明」，開在新分頁（編輯畫面留著，還沒存的修改不會不見）；每次都是同一個說明分頁（U60）', async () => {
 		render(Page, editorPage().props);
 		const check = (link: HTMLElement) => {
 			expect(link.getAttribute('href')).toMatch(/\/guide\?from=editor$/);
-			expect((link as HTMLAnchorElement).target).toBe('_blank');
+			expect((link as HTMLAnchorElement).target).toBe('cheer-guide');
+			expect((link as HTMLAnchorElement).rel).not.toContain('noopener');
 		};
 		check(screen.getByRole('link', { name: '使用說明' }));
 		await fireEvent.input(screen.getByLabelText('流程名字'), { target: { value: '全國賽' } });

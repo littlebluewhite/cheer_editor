@@ -1,4 +1,4 @@
-// 上方列的「選單」（#279）：不常按的五樣（開啟流程檔、新建｜輸出影片、流程設定｜使用說明）收在最左邊的小窗裡。
+// 上方列的「選單」（#279）：不常按的（開啟流程檔、新建｜輸出影片、流程設定｜名詞對照表、使用說明）收在最左邊的小窗裡。
 // 窄不窄、是不是觸控螢幕是媒體查詢：jsdom 沒有 matchMedia，換一個假的。
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
@@ -41,14 +41,14 @@ describe('上方列的「選單」', () => {
 		expect(bar.queryByRole('link', { name: /使用說明/ })).toBeNull();
 	});
 
-	it('點「選單」出現六樣、分三組；報讀軟體讀得出會打開小窗、開著還是關著', async () => {
+	it('點「選單」出現七樣、分三組；報讀軟體讀得出會打開小窗、開著還是關著', async () => {
 		await withSample();
 		expect(menuButton().getAttribute('aria-haspopup')).toBe('dialog');
 		expect(menuButton().getAttribute('aria-expanded')).toBe('false');
 		expect(menuPop()).toBeNull();
 		await fireEvent.click(menuButton());
 		expect(menuButton().getAttribute('aria-expanded')).toBe('true');
-		expect(menuItems()).toEqual(['開啟流程檔', '新建', '回首頁', '｜', '輸出影片', '流程設定', '｜', '使用說明']);
+		expect(menuItems()).toEqual(['開啟流程檔', '新建', '回首頁', '｜', '輸出影片', '流程設定', '｜', '名詞對照表', '使用說明']);
 	});
 
 	it('點外面、再點一次「選單」、按 Esc 都會關；Esc 關的時候選到的動作還在，焦點回到「選單」', async () => {
@@ -77,7 +77,7 @@ describe('上方列的「選單」', () => {
 		await withSample();
 		await fireEvent.click(menuButton());
 		const items = [...menuPop()!.querySelectorAll<HTMLElement>('button, a')];
-		expect(items).toHaveLength(6);
+		expect(items).toHaveLength(7);
 		for (const el of items) {
 			expect(el.tabIndex).toBe(0);
 			expect(menuButton().compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -95,6 +95,25 @@ describe('上方列的「選單」', () => {
 		await flush();
 		expect(screen.queryByRole('dialog')).toBeNull();
 		expect(document.activeElement).toBe(menuButton());
+	});
+
+	it('名詞對照表（U53）：不用先到「動作」分頁，選單裡就有；點了小窗關掉、打開名詞對照表，關掉後焦點回到「選單」', async () => {
+		await withSample();
+		await fromMenu('名詞對照表');
+		expect(menuPop()).toBeNull();
+		const dialog = screen.getByRole('dialog', { name: '名詞對照表' });
+		expect(within(dialog).getByRole('heading', { name: '名詞對照表：任務角色' })).toBeTruthy();
+		await fireEvent.keyDown(dialog, { key: 'Escape' });
+		await flush();
+		expect(screen.queryByRole('dialog')).toBeNull();
+		expect(document.activeElement).toBe(menuButton());
+	});
+
+	it('名詞對照表在檢視模式不出現（裡面能加、改、刪自訂任務角色；檢視模式的右邊欄也沒有它）', async () => {
+		await withSample();
+		await fireEvent.click(screen.getByRole('button', { name: '檢視' }));
+		await fireEvent.click(menuButton());
+		expect(menuItems()).not.toContain('名詞對照表');
 	});
 
 	it('輸出影片：在播的先停，打開輸出影片；關掉後焦點回到「選單」', async () => {
@@ -116,11 +135,13 @@ describe('上方列的「選單」', () => {
 		expect(screen.getByRole('button', { name: '建立' })).toBeTruthy();
 	});
 
-	it('使用說明：開在新分頁的連結，點了小窗關掉', async () => {
+	it('使用說明：開在同一個說明分頁（cheer-guide）的連結，點了小窗關掉', async () => {
 		await withSample();
 		const link = (await menuItem('使用說明')) as HTMLAnchorElement;
 		expect(link.getAttribute('href')).toMatch(/\/guide\?from=editor$/);
-		expect(link.target).toBe('_blank');
+		// 有名字的分頁：再按一次用同一個分頁，不再多開（U60）；noopener 會讓瀏覽器找不到那個分頁
+		expect(link.target).toBe('cheer-guide');
+		expect(link.rel).not.toContain('noopener');
 		link.addEventListener('click', (e) => e.preventDefault());
 		await fireEvent.click(link);
 		expect(menuPop()).toBeNull();
@@ -198,7 +219,7 @@ describe('選單裡每一項照原本的規則', () => {
 		vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: coarse)' }));
 		await withSample();
 		await fireEvent.click(menuButton());
-		expect(menuItems()).toEqual(['開啟流程檔', '新建', '回首頁', '｜', '流程設定', '｜', '使用說明']);
+		expect(menuItems()).toEqual(['開啟流程檔', '新建', '回首頁', '｜', '流程設定', '｜', '名詞對照表', '使用說明']);
 	});
 
 	it('練習：只有開啟流程檔、新建、回首頁、使用說明', async () => {

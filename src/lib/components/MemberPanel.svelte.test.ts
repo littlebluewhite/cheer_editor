@@ -46,6 +46,12 @@ async function fillNew(names: string, gender: string, role: string) {
 }
 
 describe('隊員名單', () => {
+	it('名單上面的說明解釋「泳道」是時間軸上每人一行（U53）', async () => {
+		setup();
+		await fillNew('小A', 'F', 'base');
+		expect(document.querySelector('.hint')!.textContent).toContain('泳道（時間軸上每人一行）');
+	});
+
 	it('加一個隊員：名字、性別、全局角色', async () => {
 		const session = setup();
 		await fillNew('小A', 'F', 'base');

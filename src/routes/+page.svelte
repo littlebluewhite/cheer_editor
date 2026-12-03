@@ -29,6 +29,7 @@
 	import { both, KEYS } from '#lib/shortcuts.js';
 	import { flushSync, onMount, tick, untrack, type ComponentProps } from 'svelte';
 	import { resolve } from '$app/paths';
+	import { editorGuideHref, GUIDE_TARGET } from '#lib/guide-link.js';
 	import { loadFlowSetting, MAX_LATENCY_MS, saveFlowSetting } from '#lib/local-settings.js';
 	import { sharedAudioContext } from '#lib/audio/decode.js';
 	import { SPEEDS } from '#lib/playback.svelte.js';
@@ -66,6 +67,7 @@
 	import RuleSummary from '#lib/components/RuleSummary.svelte';
 	import Field, { fullView } from '#lib/components/Field.svelte';
 	import FlowSettings from '#lib/components/FlowSettings.svelte';
+	import RoleGlossary from '#lib/components/RoleGlossary.svelte';
 	import FormationEditor from '#lib/components/FormationEditor.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import LanguagePicker from '#lib/components/LanguagePicker.svelte';
@@ -123,8 +125,8 @@
 	// ⌘Z 前後送出沒送出的字：用編輯器 module 收著的 adapter。
 	const { pendingInput } = editor.adapters;
 
-	/** 使用說明開在新分頁：編輯畫面留著，還沒存的修改不會因為看說明而不見。 */
-	const guideHref = `${resolve('/guide')}?from=editor`;
+	/** 使用說明開在新分頁（每次同一個，U60）：編輯畫面留著，還沒存的修改不會因為看說明而不見。 */
+	const guideHref = editorGuideHref();
 
 	const flow = $derived(session.flow);
 	/** 音樂還在載入（回上次那支先畫場地、音樂之後才好，#379）：播放鍵按不下去。 */
@@ -202,6 +204,8 @@
 	/** 「放入音樂」選好的檔：剛建好的段設定打開就載入（U07）；打開別段時不帶。 */
 	let openSegmentFile = $state.raw<File | null>(null);
 	let settingsOpen = $state(false);
+	/** 從「選單」打開的名詞對照表（U53：第一次用的人在上方列就找得到，不用先到「動作」分頁）。 */
+	let glossaryOpen = $state(false);
 	/** 雲端流程的分享對話框開著。 */
 	let shareOpen = $state(false);
 	/** 點規則警告打開流程設定時，焦點要放的那一格（關掉時收掉）。 */
@@ -640,6 +644,7 @@
 		tappedId = null;
 		openSegmentId = null;
 		settingsOpen = false;
+		glossaryOpen = false;
 		printOpen = false;
 		shareOpen = false;
 		// 一律回到「編排・編輯」，不沿用上一支的練習分頁、檢視模式（窄螢幕、只能看的照樣只能看）
@@ -1219,7 +1224,11 @@
 							{/if}
 						{/if}
 						<hr />
-						<a href={guideHref} target="_blank" rel="noopener" onclick={() => fromMenu(() => {})}><Icon name="help" />{m.editor_guide()}</a>
+						<!-- 名詞對照表能加、改、刪自訂任務角色：只在能編的時候有（檢視模式的右邊欄也沒有它） -->
+						{#if !narrow && view === 'edit' && session.editable}
+							<button type="button" onclick={() => fromMenu(() => (glossaryOpen = true))}><Icon name="glossary" />{m.roles_view_glossary()}</button>
+						{/if}
+						<a href={guideHref} target={GUIDE_TARGET} onclick={() => fromMenu(() => {})}><Icon name="help" />{m.editor_guide()}</a>
 					</div>
 				{/if}
 				{#if can.openFile.ok}
@@ -1675,6 +1684,9 @@
 			}}
 		/>
 	{/if}
+	{#if glossaryOpen}
+		<RoleGlossary onclose={() => (glossaryOpen = false)} />
+	{/if}
 	{#if videoOpen}
 		<VideoExport
 			{flow}
@@ -1831,7 +1843,7 @@
 			<header class="home-bar">
 				<span class="brand">{m.app_name()}</span>
 				<LanguagePicker />
-				<a class="btn ghost" href={guideHref} target="_blank" rel="noopener"><Icon name="help" />{m.editor_guide()}</a>
+				<a class="btn ghost" href={guideHref} target={GUIDE_TARGET}><Icon name="help" />{m.editor_guide()}</a>
 				<AccountMenu me={account} onlogout={logout} />
 			</header>
 			<div class="home-lists">
@@ -1951,7 +1963,7 @@
 			{@render resumeBar()}
 			<div class="home-top">
 				<LanguagePicker />
-				<a class="btn home-guide" href={guideHref} target="_blank" rel="noopener"><Icon name="help" />{m.editor_guide()}</a>
+				<a class="btn home-guide" href={guideHref} target={GUIDE_TARGET}><Icon name="help" />{m.editor_guide()}</a>
 				{#if account === null && !OLD_SITE}
 					<a class="btn" href={resolve('/login')}>{m.home_login()}</a>
 				{/if}
