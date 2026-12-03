@@ -12,7 +12,7 @@ import {
 	type NewAttempt
 } from '#lib/core';
 import { flowOf, pyramidSample } from '#lib/test-flows.js';
-import { editorPage, openFile, practiceFlow, flush } from '#lib/test-fakes.js';
+import { editorPage, fakeDraftStore, fromMenu, openFile, practiceFlow, flush } from '#lib/test-fakes.js';
 import { localDate } from '#lib/local-date.js';
 import Page from './+page.svelte';
 
@@ -615,6 +615,25 @@ describe('練習：總表', () => {
 			expect(screen.getByRole('button', { name: '編排' }).getAttribute('aria-pressed')).toBe('true');
 			await toPractice();
 			expect(screen.queryByRole('region', { name: '記一次全上' })).toBeNull();
+		});
+
+		it('全上表改過格子就從選單回首頁：不問（#407），點過的格子照「存這次全上」存進流程、留在草稿裡，不會不見（codex 審查）', async () => {
+			const drafts = fakeDraftStore();
+			render(Page, editorPage(summaryFlow(), { draftStore: drafts.store }).props);
+			await toPractice();
+			await fireEvent.change(screen.getByLabelText('日期'), { target: { value: '2026-11-04' } });
+			await fireEvent.click(screen.getByRole('button', { name: '總表' }));
+			await fireEvent.click(screen.getByRole('button', { name: '＋ 記一次全上' }));
+			await tapSlot('第 2 組 小芳', '下法', 2);
+			await fromMenu('回首頁');
+			await flush();
+			expect(screen.queryByRole('alertdialog')).toBeNull();
+			expect(screen.queryByRole('region', { name: '記一次全上' })).toBeNull();
+			const draft = readFlowFile(drafts.latest()!);
+			if (draft.kind !== 'ok') throw new Error(draft.message);
+			const lib = draft.flow.actions.find((a) => a.name === 'Lib')!;
+			const runs = lib.successRate!.records.filter((r) => r.practice === 'runThrough' && r.runThroughId !== 'r1');
+			expect(runs.map((r) => r.who)).toContain('g2');
 		});
 
 		it('沒改過格子：切頁不問', async () => {

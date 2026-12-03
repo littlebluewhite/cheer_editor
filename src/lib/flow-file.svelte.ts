@@ -950,6 +950,8 @@ export class FlowFile {
 		const asking = this.#losing(how);
 		const go = (discard: boolean) => {
 			const session = this.#editor.session;
+			// 回首頁不問（#407）：全上表改過的格子只在表上，先照「存這次全上」存進流程，跟著寫進草稿（codex 審查）
+			if (how === 'home' && this.#source.kind === 'local') session.practiceKeep?.();
 			if (discard && how !== 'home' && session.unsaved && this.ownsDraft) void this.#dropDraft(this.#draftId);
 			// 還在讀草稿（打開時）也照寫改過沒存的：草稿 id 是這支自己的，蓋不到別支；不寫回首頁就丟了（codex 審查）
 			else if (this.#draftChecked || (how === 'home' && session.unsaved)) {

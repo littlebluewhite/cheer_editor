@@ -140,7 +140,7 @@
 	/** 確定丟掉之後要去的地方（切頁時先問）；按取消問的是 null。 */
 	let leaving: (() => void) | null = null;
 
-	// 改過格子：切頁（記錄、總表、編排）跟按取消一樣先問，丟掉才切過去。
+	// 改過格子：切頁（記錄、總表、編排）跟按取消一樣先問，丟掉才切過去；回首頁不問，照「存這次全上」存（practiceKeep）。
 	$effect(() => {
 		if (!dirty) return;
 		const guard = (go: () => void) => {
@@ -148,8 +148,10 @@
 			confirming = true;
 		};
 		session.practiceLeave = guard;
+		session.practiceKeep = save;
 		return () => {
 			if (session.practiceLeave === guard) session.practiceLeave = null;
+			if (session.practiceKeep === save) session.practiceKeep = null;
 		};
 	});
 
