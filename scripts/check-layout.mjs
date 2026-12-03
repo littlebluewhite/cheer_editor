@@ -1725,7 +1725,8 @@ await check('390×844（觸控）練習記錄頁有 12 個動作：選動作是�
 	const inView = (y) => y !== null && y >= 0 && y < 844 - 100;
 	return { ok: inView(first) && inView(last) && name === '小美', value: { 第一張卡的上緣: first, 選了跳11後: last, 卡: name } };
 });
-await check('390×844（觸控）：有未存的修改（練習記了一次）按選單裡的「回首頁」，「還沒存」對話框按鈕點得到', async () => {
+// 回首頁不問（#407，U10）：記的留在草稿，首頁最近的流程寫「還沒存」。「還沒存」對話框在手機上還會出現的是選單的「開啟」選了別的檔
+await check('390×844（觸控）：有未存的修改（練習記了一次）從選單「開啟」別的檔，「還沒存」對話框按鈕點得到；按「回首頁」不問，最近的流程寫「還沒存」', async () => {
 	await setTouchViewport(390, 844);
 	await openPracticeFlow();
 	await js(`[...document.querySelectorAll('.topbar .view button')].find((b) => b.textContent.trim() === '練習').click()`);
@@ -1733,7 +1734,15 @@ await check('390×844（觸控）：有未存的修改（練習記了一次）�
 	const recorded = await recordOnce();
 	await js(`[...document.querySelectorAll('.topbar .view button')].find((b) => b.textContent.trim() === '編排').click()`);
 	await sleep(300);
-	if (!(await tapFromMenu('回首頁'))) return { ok: false, value: '選單裡的「回首頁」點不到' };
+	// 選單的「開啟」選了別的檔（選檔欄位直接放檔，跟 openPracticeFlow 一樣）
+	await js(`const { libSample } = await import('/src/lib/test-flows.ts');
+		const { writeFlowFile } = await import('/src/lib/core/index.ts');
+		const input = document.querySelector('.topbar input.menu-file');
+		const dt = new DataTransfer();
+		dt.items.add(new File([writeFlowFile(libSample(), {})], '別支.zip', { type: 'application/zip' }));
+		input.files = dt.files;
+		input.dispatchEvent(new Event('change', { bubbles: true }));`);
+	await waitFor(() => js(`return !!document.querySelector('.discard-box')`), 20).catch(() => {});
 	const res = await js(`const box = document.querySelector('.discard-box');
 		if (!box) return { 打開了: false };
 		const buttons = [...box.querySelectorAll('button')].map((b) => {
@@ -1742,10 +1751,18 @@ await check('390×844（觸控）：有未存的修改（練習記了一次）�
 			return { 名字: b.textContent.trim(), 點得到: !!top && b.contains(top), 在畫面裡: r.left >= 0 && r.right <= innerWidth };
 		});
 		return { 打開了: true, buttons };`);
-	// 回首頁，後面的檢查從乾淨的頁面開始
-	await js(`[...document.querySelectorAll('.discard-box button')].find((b) => b.textContent.trim() === '不存了，繼續')?.click()`);
+	// 取消：留在這支，再按「回首頁」
+	await js(`[...document.querySelectorAll('.discard-box button')].find((b) => b.textContent.trim() === '取消')?.click()`);
 	await sleep(300);
-	return { ok: recorded && res.打開了 && res.buttons.length === 3 && res.buttons.every((b) => b.點得到 && b.在畫面裡), value: { 記了一次: recorded, ...res } };
+	const canceled = await js(`return !document.querySelector('.discard-box') && !!document.querySelector('.phone-view')`);
+	if (!(await tapFromMenu('回首頁'))) return { ok: false, value: '選單裡的「回首頁」點不到' };
+	await waitFor(() => js(`return !!document.querySelector('.recent li') || !!document.querySelector('.discard-box')`), 20).catch(() => {});
+	const home = await js(`const { libSample } = await import('/src/lib/test-flows.ts');
+		const name = libSample().name;
+		const li = [...document.querySelectorAll('.recent li')].find((l) => l.querySelector('.recent-name')?.textContent.trim() === name);
+		return { 問了: !!document.querySelector('.discard-box'), 最近的流程: li ? li.querySelector('.recent-meta').textContent.trim() : null };`);
+	const ok = recorded && res.打開了 && res.buttons.length === 3 && res.buttons.every((b) => b.點得到 && b.在畫面裡) && canceled && !home.問了 && !!home.最近的流程?.includes('還沒存');
+	return { ok, value: { 記了一次: recorded, 開啟別的檔: res, 取消後留著: canceled, 回首頁: home } };
 });
 await check('390×844（觸控）檢視畫面：點播放鈕，播放頭會走', async () => {
 	await setTouchViewport(390, 844);
