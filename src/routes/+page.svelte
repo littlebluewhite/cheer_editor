@@ -1988,7 +1988,7 @@
 	{#if deletingCloud}
 		{@const f = deletingCloud}
 		<!-- 首頁「⋯」的刪掉（#436）：跟分享框的刪掉同一句 -->
-		<Modal label={m.share_delete_confirm({ flow: f.name })} class="discard-box" onclose={() => (deletingCloud = null)}>
+		<Modal label={m.share_delete_confirm({ flow: f.name })} class="discard-box sheet" onclose={() => (deletingCloud = null)}>
 			{#snippet children()}
 				<ConfirmList
 					message={m.share_delete_confirm({ flow: f.name })}
@@ -2010,7 +2010,7 @@
 		{@const { text: edited, twin } = recentEdited(f)}
 		{@const which = twin ? m.home_quoted_when({ name: f.name, when: edited }) : m.home_quoted({ name: f.name })}
 		{@const message = f.unsaved ? m.home_discard_unsaved({ which }) : m.home_discard_saved({ which })}
-		<Modal label={message} class="discard-box" onclose={() => (discarding = null)}>
+		<Modal label={message} class="discard-box sheet" onclose={() => (discarding = null)}>
 			{#snippet children()}
 				<ConfirmList
 					{message}
@@ -3366,6 +3366,19 @@
 		box-shadow: var(--shadow-pop);
 		border-radius: 10px;
 	}
+	/* 手機的首頁：「丟掉」「刪掉」的確認框貼在畫面下面（手指附近），不用伸到最上面按（U45） */
+	@media (max-width: 760px), (max-height: 599px) {
+		:global(.backdrop:has(> .discard-box.sheet)) {
+			align-items: flex-end;
+			padding: 0;
+		}
+		:global(.discard-box.sheet) {
+			width: 100%;
+			max-width: 560px;
+			border-radius: 12px 12px 0 0;
+			padding-bottom: max(16px, env(safe-area-inset-bottom));
+		}
+	}
 	/* 傳上雲端時音樂檔太大的框 */
 	.too-big-actions {
 		display: flex;
@@ -3630,6 +3643,12 @@
 		margin: 0 auto;
 		padding: max(48px, 10dvh) 32px 48px;
 	}
+	/* 矮的畫面（手機橫拿）：上面留給右上角那排（語言、使用說明、登入），不壓到右欄的提示（B46） */
+	@media (max-height: 599px) {
+		.home {
+			padding-top: 72px;
+		}
+	}
 	.home-top {
 		position: absolute;
 		top: 16px;
@@ -3832,6 +3851,17 @@
 	.recent-drop {
 		color: var(--muted);
 		font-size: 12px;
+	}
+	/* 手指：「丟掉」看起來不變，點得到的範圍撐到 44×44（U45）；往左只蓋到它和打開那一列中間的空隙 */
+	@media (pointer: coarse) {
+		.recent-drop {
+			position: relative;
+		}
+		.recent-drop::before {
+			content: '';
+			position: absolute;
+			inset: min(0px, calc(50% - 22px));
+		}
 	}
 	.recent-note {
 		color: var(--muted);

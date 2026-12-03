@@ -6265,6 +6265,43 @@ for (const [w, h] of [[1024, 768], [1180, 820], [1194, 834], [1366, 1024]]) {
 	});
 }
 
+await check('#433 390×844（觸控）首頁「最近的流程」：「丟掉」手指點得到的範圍至少 44×44 px；按了確認框貼在畫面下方（手指附近），按鈕點得到（U45）', async () => {
+	await setTouchViewport(390, 844);
+	await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` });
+	await waitFor(() => js(`return !!window.__svelte`));
+	// 直接在 IndexedDB 放 2 份草稿（跟「首頁有 5 支最近的流程」那條一樣），重新整理
+	await js(`const c = await import('/src/lib/core/index.ts');
+		const db = await new Promise((r, j) => { const q = indexedDB.open('cheer-editor', 1);
+			q.onupgradeneeded = () => q.result.createObjectStore('draft'); q.onsuccess = () => r(q.result); q.onerror = () => j(q.error); });
+		const tx = db.transaction('draft', 'readwrite');
+		tx.objectStore('draft').clear();
+		for (let i = 0; i < 2; i++) tx.objectStore('draft').put({ bytes: c.writeFlowFile(c.createFlow({ name: '第' + i + '支', field: { strips: 9, layout: 'vertical' } }).flow, {}), savedAt: Date.now() - i * 60000 }, 'layout-' + i);
+		await new Promise((r) => (tx.oncomplete = r));
+		db.close();`);
+	await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` });
+	await waitFor(() => js(`return !!window.__svelte && document.querySelectorAll('.recent li').length === 2`), 30).catch(() => {});
+	const small = await smallHits('.recent-drop');
+	const drop = await rectOf('.recent li .recent-drop');
+	await tap(drop.x, drop.y);
+	const box = await js(`const d = document.querySelector('.discard-box'); if (!d) return null; const r = d.getBoundingClientRect();
+		const hit = (el) => { const b = el.getBoundingClientRect(); const t = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !!t && el.contains(t); };
+		return { 上: Math.round(r.top), 下: Math.round(r.bottom), 畫面高: innerHeight, 按鈕點得到: [...d.querySelectorAll('button')].every(hit) };`);
+	await js(`await new Promise((r) => { const q = indexedDB.deleteDatabase('cheer-editor'); q.onsuccess = q.onerror = q.onblocked = r; });`);
+	await clearTouch();
+	const ok = small.length === 0 && !!box && box.下 >= box.畫面高 - 24 && box.上 > box.畫面高 / 2 && box.按鈕點得到;
+	return { ok, value: { 點得到太小的: small, 確認框: box } };
+});
+
+await check('#433 844×390（觸控，手機橫拿）首頁：右上的語言、使用說明、登入不壓到「檢視模式・只能看」的提示（B46）', async () => {
+	await setTouchViewport(844, 390);
+	await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` });
+	await waitFor(() => js(`return !!window.__svelte && !!document.querySelector('.home-view-only')`), 30).catch(() => {});
+	const v = await js(`const top = document.querySelector('.home-top').getBoundingClientRect(), note = document.querySelector('.home-view-only')?.getBoundingClientRect();
+		return { 按鈕下緣: Math.round(top.bottom), 提示上緣: note ? Math.round(note.top) : null, 按鈕左緣: Math.round(top.left), 提示右緣: note ? Math.round(note.right) : null };`);
+	await clearTouch();
+	return { ok: v.提示上緣 !== null && (v.提示上緣 >= v.按鈕下緣 || v.提示右緣 <= v.按鈕左緣), value: v };
+});
+
 if (pageErrors.length) {
 	console.log(`失敗  整個腳本跑完，頁面沒丟過例外`);
 	for (const e of pageErrors) console.log(`      在「${e.check}」時：${e.error.replaceAll('\n', '\n        ')}`);
