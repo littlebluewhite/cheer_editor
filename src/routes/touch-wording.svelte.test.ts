@@ -40,6 +40,25 @@ describe('播放列「⋯」的起播點說明', () => {
 	});
 });
 
+describe('窄螢幕的首頁：為什麼不能新建', () => {
+	const note = () => document.querySelector('.home-view-only')?.textContent ?? '';
+
+	it('縮小的電腦視窗（滑鼠）：已經在電腦上，不叫人「請用電腦」，叫人把視窗放大', async () => {
+		device({ narrow: true });
+		render(Page, editorPage(null).props);
+		await flush();
+		expect(note()).not.toContain('請用電腦');
+		expect(note()).toContain('把視窗放大');
+	});
+
+	it('手機（觸控）：照舊請用電腦，或把 iPad 轉成橫的', async () => {
+		device({ touch: true, narrow: true });
+		render(Page, editorPage(null).props);
+		await flush();
+		expect(note()).toContain('請用電腦，或把 iPad 轉成橫的');
+	});
+});
+
 describe('練習：還沒有要記的動作', () => {
 	/** 範例流程拿掉動作：沒有環節可以記。 */
 	const noActions = () => ({ ...libSample(), actions: [] });

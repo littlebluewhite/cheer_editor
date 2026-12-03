@@ -1742,7 +1742,8 @@
 	{#snippet startForm()}
 		{#if narrow}
 			<!-- 窄螢幕不能編：不放新建，最大的是「開啟流程檔」（docs/adr/0005-ipad-touch.md） -->
-			<p class="home-view-only"><Icon name="eye" />{m.home_view_only()}</p>
+			<!-- 滑鼠（縮小的電腦視窗）：人已經在電腦上，不叫人用電腦，叫人放大視窗（U34） -->
+			<p class="home-view-only"><Icon name="eye" />{touchScreen ? m.home_view_only() : m.home_view_only_desktop()}</p>
 		{:else}
 			<NewFlowForm oncreate={created} extra={account ? whereField : undefined} />
 		{/if}

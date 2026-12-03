@@ -1272,6 +1272,7 @@
 	"editor_recover": "救回修改",
 	"home_last_edited": "最後改 {time}",
 	"home_view_only": "檢視模式・只能看：這個畫面太小，不能新建、編輯。請用電腦，或把 iPad 轉成橫的。",
+	"home_view_only_desktop": "檢視模式・只能看：視窗太小，不能新建、編輯。把視窗放大就能編。",
 	"home_have_file": "已經有流程檔？",
 	"home_save_to": "存在",
 	"home_cloud": "雲端",

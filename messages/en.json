@@ -1272,6 +1272,7 @@
 	"editor_recover": "Recover changes",
 	"home_last_edited": "Edited {time}",
 	"home_view_only": "View mode · read only: this screen is too small to create or edit. Use a computer, or turn your iPad sideways.",
+	"home_view_only_desktop": "View mode · read only: this window is too small to create or edit. Make the window bigger to edit.",
 	"home_have_file": "Already have a routine file?",
 	"home_save_to": "Save to",
 	"home_cloud": "Cloud",

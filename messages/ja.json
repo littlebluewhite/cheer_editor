@@ -1272,6 +1272,7 @@
 	"editor_recover": "変更を復元",
 	"home_last_edited": "最終更新 {time}",
 	"home_view_only": "閲覧モード・見るだけ：この画面は小さすぎて新規作成・編集できません。パソコンを使うか、iPad を横向きにしてください。",
+	"home_view_only_desktop": "閲覧モード・見るだけ：ウィンドウが小さすぎて新規作成・編集できません。ウィンドウを大きくすると編集できます。",
 	"home_have_file": "ルーティーンファイルをお持ちですか？",
 	"home_save_to": "保存先",
 	"home_cloud": "クラウド",
