@@ -3683,33 +3683,45 @@ const fieldCount = (selector) =>
 		probe.remove();
 		return { value: i.value, count: c.textContent, color: getComputedStyle(c).color, fail, chars: [...new Intl.Segmenter().segment(i.value)].length };`);
 /** 真的按 Tab 離開欄位。 */
-await check('字數上限（B20）：貼上、輸入法打超過上限，停在上限、計數變紅；按 Tab 離開後字還在', async () => {
+// 會切字的是備註；名字類的欄位不切字，離開時擋下來說原因（#403 §3）
+await check('字數上限（B20）：備註貼上、輸入法打超過上限，停在上限、計數變紅；按 Tab 離開後字還在。動作名稱打超過不切、計數變紅，離開時擋下來說原因', async () => {
 	await setViewport(1440, 900);
 	await openSample();
 	await js(`document.querySelector('[data-action-id]').click()`);
 	await sleep(300);
-	const sel = 'input[aria-label="名稱"]';
+	const sel = 'textarea[aria-label="備註"]';
 	const at = await rectOf(sel);
 	await click(at.x, at.y);
 	await js(`document.querySelector(${JSON.stringify(sel)}).select()`);
-	await send('Input.insertText', { text: '一二三四五六七八九十'.repeat(3) });
+	await send('Input.insertText', { text: '一二三四五六七八九十'.repeat(21) });
 	await sleep(200);
 	const pasted = await fieldCount(sel);
 	await press('Tab');
 	const left = await fieldCount(sel);
 	await js(`const i = document.querySelector(${JSON.stringify(sel)}); i.focus(); i.select();`);
-	const ime = '字'.repeat(25);
+	const ime = '字'.repeat(205);
 	await send('Input.imeSetComposition', { text: ime, selectionStart: ime.length, selectionEnd: ime.length });
 	await send('Input.insertText', { text: ime });
 	await sleep(200);
 	const composed = await fieldCount(sel);
 	await press('Tab');
 	const composedLeft = await fieldCount(sel);
+	// 動作名稱：不切字，離開時退回原本的名字、寫原因
+	const name = 'input[aria-label="名稱"]';
+	await js(`const i = document.querySelector(${JSON.stringify(name)}); i.focus(); i.select();`);
+	await send('Input.insertText', { text: '一二三四五六七八九十'.repeat(3) });
+	await sleep(200);
+	const longName = await fieldCount(name);
+	await press('Tab');
+	await sleep(200);
+	const nameLeft = { ...(await fieldCount(name)), 原因: await js(`return document.body.textContent.includes('動作名稱最多 20 個字')`) };
 	const ok =
-		pasted.chars === 20 && pasted.count === '20/20' && pasted.color === pasted.fail &&
-		left.chars === 20 && left.count === '20/20' &&
-		composed.value === '字'.repeat(20) && composed.count === '20/20' && composedLeft.value === '字'.repeat(20);
-	return { ok, value: { 貼上: pasted, 離開後: left, 輸入法: composed, 輸入法離開後: composedLeft } };
+		pasted.chars === 200 && pasted.count === '200/200' && pasted.color === pasted.fail &&
+		left.chars === 200 && left.count === '200/200' &&
+		composed.value === '字'.repeat(200) && composed.count === '200/200' && composedLeft.value === '字'.repeat(200) &&
+		longName.chars === 30 && longName.count === '30/20' && longName.color === longName.fail &&
+		nameLeft.chars <= 20 && nameLeft.原因;
+	return { ok, value: { 貼上: pasted, 離開後: left, 輸入法: composed, 輸入法離開後: composedLeft, 名稱打太長: longName, 名稱離開後: nameLeft } };
 });
 
 await check('名字被退回（B28）：流程名字清成空白再離開，字數寫的是欄位裡留下來的字', async () => {
