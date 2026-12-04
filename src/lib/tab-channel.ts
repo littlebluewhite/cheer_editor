@@ -22,7 +22,7 @@ export interface TabChannel {
 
 /** 用草稿 id 取名的鎖：拿著的分頁就是正在編那支流程。分頁關了、被系統收掉，鎖自己放開。 */
 export interface TabLocks {
-	/** 拿這支的鎖，不等（ifAvailable）：拿到回放開它的函式；別的分頁拿著回 null。 */
+	/** 拿這支的鎖，不等（ifAvailable）：拿到回放開它的函式；別的分頁拿著回 null，瀏覽器拒絕則 reject。 */
 	take(id: string): Promise<(() => void) | null>;
 	/** 現在被拿著的是哪幾支（草稿 id）。 */
 	held(): Promise<Set<string>>;
@@ -41,15 +41,14 @@ function browserLocks(): TabLocks | null {
 	if (!locks) return null;
 	return {
 		take: (id) =>
-			new Promise((resolve) => {
+			new Promise((resolve, reject) => {
 				locks
 					.request(LOCK + id, { ifAvailable: true }, (lock) => {
 						if (!lock) return resolve(null);
 						// 拿著直到叫放開
 						return new Promise<void>((release) => resolve(() => release()));
 					})
-					// 鎖用不了（瀏覽器拒絕）：當作拿到了，不擋（不然每一支都說另一個分頁正在編）
-					.catch(() => resolve(() => {}));
+					.catch(reject);
 			}),
 		async held() {
 			const { held = [] } = await locks.query();

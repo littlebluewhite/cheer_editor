@@ -243,6 +243,24 @@ describe('首頁：丟掉草稿可以復原（U63、U62）', () => {
 
 	const toast = () => screen.getByText(/^已丟掉/).closest('.toast') as HTMLElement;
 
+	it.each(['第一次', '最後一次'])('%s取鎖被拒：首頁顯示沒有丟掉，還能開原草稿', async (when) => {
+		const drafts = fakeDraftStore(writeFlowFile(audioFlow(), {}));
+		const tabs = fakeTabs({ locks: true });
+		home(drafts.store, tabs);
+		await flush();
+		if (when === '最後一次') {
+			await discard('練習用');
+			await screen.findByText(/^已丟掉/);
+		}
+		tabs.opened[0].locks!.take = () => Promise.reject(new DOMException('blocked', 'InvalidStateError'));
+		if (when === '第一次') await discard('練習用');
+		else await fireEvent.click(within(toast()).getByRole('button', { name: '收起提示' }));
+		expect(await screen.findByText('「練習用」的草稿刪不掉，沒有丟掉')).toBeTruthy();
+		expect(await screen.findByRole('button', { name: /^練習用/ })).toBeTruthy();
+		expect(screen.queryByRole('button', { name: '復原' })).toBeNull();
+		expect(await drafts.store.load('current')).not.toBeNull();
+	});
+
 	it('丟掉：那一列馬上拿掉，下面浮出「已丟掉…・復原」，焦點移到下一列；草稿先留著，按復原就回來', async () => {
 		const { drafts } = await three();
 		await discard('縣賽');

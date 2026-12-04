@@ -395,10 +395,7 @@
 		const rows = editor.file.recent;
 		const at = rows.findIndex((g) => g.id === id);
 		const next = (rows[at + 1] ?? rows[at - 1])?.id;
-		if ((await editor.file.discardRecent(id)) === 'busy') {
-			session.notice = m.home_drop_busy({ name });
-			return;
-		}
+		if ((await editor.file.discardRecent(id)) !== 'dropped') return;
 		const run = () => {
 			undoDiscard = null;
 			session.notice = '';
