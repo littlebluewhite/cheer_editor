@@ -192,8 +192,10 @@ async fn a_step_changes_the_flow_and_counts_one_more(db: sqlx::PgPool) {
     let lin = s.signed_in("lin@example.com", "林教練").await;
     let id = s.create(&lin, "全國賽").await;
 
+    // ready 帶這條連線的使用者 id（#447）：分頁比對打開它的人，換人了就只能看
+    let (_, me, _) = s.send("GET", "/api/me", None, Some(&lin)).await;
     let (mut room, first) = s.join(&lin, &id).await;
-    assert_eq!(first, json!({ "kind": "ready", "step": 0 }));
+    assert_eq!(first, json!({ "kind": "ready", "step": 0, "me": me["id"] }));
 
     let reply = step(&mut room, "step0000001", 0, json!([rename("全國賽決賽")])).await;
     assert_eq!(
@@ -214,7 +216,7 @@ async fn a_step_changes_the_flow_and_counts_one_more(db: sqlx::PgPool) {
     let reply = step(&mut room, "step0000002", 1, json!([add])).await;
     assert_eq!(reply["step"], 2);
     let (_, again) = s.join(&lin, &id).await;
-    assert_eq!(again, json!({ "kind": "ready", "step": 2 }));
+    assert_eq!(again, json!({ "kind": "ready", "step": 2, "me": me["id"] }));
     assert_eq!(s.get(&lin, &id).await["flow"]["members"][0]["name"], "小A");
 }
 

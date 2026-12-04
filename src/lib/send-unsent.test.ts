@@ -32,6 +32,19 @@ describe('傳這台沒傳的紀錄', () => {
 		expect(offline.of('c1', 1)).toBeNull();
 	});
 
+	it('連上房間時伺服器說這條連線是別人（#447：首頁以為是林教練，瀏覽器已經換王教練登入）：不傳，留在這台', async () => {
+		const fake = fakeServer({
+			users: [lin, wang],
+			signedIn: wang.email,
+			flows: [{ id: 'c1', owner: wang.email, flow: libSample(), updatedAt: '2026-11-07T00:00:00Z', people: { [lin.email]: 'recorder' } }]
+		});
+		const lins: UnsentRecords = { flowId: 'c1', owner: 1, flowName: '區賽', records: [recorded('tlin000000001')], amends: [], dropped: [] };
+		const offline = fakeOfflineStore({ unsent: [lins] });
+		await sendUnsent(fake.server, offline.store, 1);
+		expect(fake.state.flows[0].records ?? []).toEqual([]);
+		expect(offline.of('c1', 1)).toEqual(lins);
+	});
+
 	it('不知道登入的是誰（#442）：什麼都不傳', async () => {
 		const fake = fakeServer({
 			users: [lin],

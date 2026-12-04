@@ -48,8 +48,8 @@
 		{ key: 'record', label: t.practice_page_record() },
 		{ key: 'summary', label: t.practice_page_summary() }
 	] as const);
-	/** 不能記（雲端流程的檢視者）只有總表。 */
-	const PAGES = $derived(session.practice.cannotRecord ? ALL_PAGES.filter((p) => p.key === 'summary') : ALL_PAGES);
+	/** 不能記（雲端流程的檢視者）只有總表。換別人登入了（#447）照舊兩頁：開著的全上表、點過的格子留在畫面上。 */
+	const PAGES = $derived(session.practice.cannotRecord && !cloud?.switched ? ALL_PAGES.filter((p) => p.key === 'summary') : ALL_PAGES);
 	/** 在哪一頁：放在 session，切到編排再回來還是這一頁（不能記的只有總表）。 */
 	const page = $derived(PAGES.some((p) => p.key === session.view.practicePage) ? session.view.practicePage : PAGES[0].key);
 	/** 沒存進去的紀錄（雲端流程）。 */
@@ -91,10 +91,12 @@
 			{/if}
 		</div>
 	</header>
-	{#if cloud && (!session.practice.cannotRecord || unsent)}
+	{#if cloud && (!session.practice.cannotRecord || unsent || cloud.switched)}
 		<!-- 連線狀態那一條一直佔一格（#417，U144）：斷網、連回來、傳完收掉時，下面的 ✓△✗ 不上下跳 -->
 		<div class="status-slot">
-		{#if cloud.newVersion}
+		{#if cloud.switched}
+			<p class="bar bad" role="status">{t.cloud_switched()}</p>
+		{:else if cloud.newVersion}
 			{@const why = unsent ? (unsent === 1 ? t.practice_new_version_unsent_one : t.practice_new_version_unsent)({ n: unsent }) : t.practice_new_version()}
 			<p class="bar warn" role="status">
 				{#if appUpdate}<AppUpdateNote update={appUpdate} flowId={getEditor().file.cloudId ?? ''} text={why} />{:else}{why}{/if}
