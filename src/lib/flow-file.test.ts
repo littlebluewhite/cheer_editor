@@ -1053,6 +1053,29 @@ describe('流程檔：「回首頁」（選單、雲端流程的上方列、窄�
 		expect(readFlowFile(d.bytes)).toMatchObject({ kind: 'ok', flow: { segments: [{}, {}, {}] } });
 	});
 
+	it('音樂還在寫時又排了兩次存檔、音樂寫失敗：只連音樂重寫一次，重寫好了就回首頁（#446）', async () => {
+		const { editor, session, drafts } = await connected();
+		await editor.file.open(zip(audioFlow(), { a1: new Uint8Array([7, 7]) }));
+		const held = musicWriteHeld(drafts);
+		// 第一次改連音樂寫（擋著）；之後停手 1 秒存一次、回首頁再存一次，都只寫流程、排在音樂後面
+		session.change(addChant(session.flow!));
+		await vi.advanceTimersByTimeAsync(0);
+		session.change(addChant(session.flow!));
+		await vi.advanceTimersByTimeAsync(1000);
+		session.change(addChant(session.flow!));
+		editor.file.leaveToHome();
+		await vi.advanceTimersByTimeAsync(0);
+		let musicWrites = 0;
+		held.fail((id, bytes, music) => {
+			if (music) musicWrites += 1;
+			return held.save(id, bytes, music);
+		});
+		await vi.advanceTimersByTimeAsync(0);
+		expect(musicWrites).toBe(1);
+		expect(session.flow).toBeNull();
+		expect(session.notice).not.toMatch(/存不進草稿/);
+	});
+
 	it('回首頁時音樂寫失敗、連音樂再寫一次也失敗：不關掉流程，說存不進草稿（codex 審查）', async () => {
 		const { editor, session, drafts } = await connected();
 		await editor.file.open(zip(audioFlow(), { a1: new Uint8Array([7, 7]) }));
