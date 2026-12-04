@@ -249,10 +249,13 @@
 	const defaultBpmLoaded = $derived(openedAudioId === null && !!music?.audioId && !!audio && music.bpm === DEFAULT_BPM);
 	/** 換音樂比的是哪一首：打開時的那首；打開時還沒有音樂，就是這次第一次載入的那首；照音樂長度算過，就是算的那首。 */
 	let baseAudioId = $state(openedAudioId);
+	/** 照音樂長度算之前的那段 → 那時比的是哪一首：段變回它（算的那步被復原了），比的也退回去（#446）。 */
+	const beforeFit = new WeakMap<object, typeof openedAudioId>();
 	$effect(() => {
 		if (!baseAudioId && music?.audioId) baseAudioId = music.audioId;
+		if (music && beforeFit.has(music)) baseAudioId = beforeFit.get(music);
 		// 照新的音樂算過：那首就算原本的，換回舊的那首照樣問（#446）
-		if (music?.audioId && music.fitBpm !== undefined) baseAudioId = music.audioId;
+		else if (music?.audioId && music.fitBpm !== undefined) baseAudioId = music.audioId;
 	});
 	/** 本來就有音樂、這次換了一首（載入或選用已載入的），還沒照新的音樂算過：問要不要重算 BPM 和長度（U06）。 */
 	const audioChanged = $derived(
@@ -285,7 +288,10 @@
 	function fitToAudio(at: Spot) {
 		errorAt = at;
 		const lengths = editor.music.lengths;
+		const before = music;
+		const base = baseAudioId;
 		ask.send({ name: 'fitSegmentToAudio', args: [segmentId, lengths] }, {
+			done: () => before && beforeFit.set(before, base),
 			cancel: () => (fieldsKey += 1)
 		});
 	}

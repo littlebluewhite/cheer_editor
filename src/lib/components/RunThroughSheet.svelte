@@ -10,7 +10,7 @@
 	// 一欄第一次點記號時告訴伺服器；只存自己記的欄；存好、取消就離開表。
 	import { actionWhy, MARKS, phaseWhy, type Action, type Mark, type Phase } from '#lib/core';
 	import { getEditor } from '#lib/editor.svelte.js';
-	import { getEditorSession } from '#lib/editor-session.svelte.js';
+	import { getEditorSession, type PracticeLeave } from '#lib/editor-session.svelte.js';
 	import { whyText } from '#lib/reason-text.js';
 	import { runKey, runKeyLabel, runKeys, runNumber } from '#lib/run-keys.js';
 	import { m as t } from '#lib/paraglide/messages.js';
@@ -139,12 +139,17 @@
 
 	/** 確定丟掉之後要去的地方（切頁時先問）；按取消問的是 null。 */
 	let leaving: (() => void) | null = null;
+	/** 按「繼續記」時告訴問的那邊（開檔等答案才放開鎖，#444）。 */
+	let staying: (() => void) | null = null;
 
 	// 改過格子：切頁（記錄、總表、編排）跟按取消一樣先問，丟掉才切過去。
 	$effect(() => {
 		if (!dirty) return;
-		const guard = (go: () => void) => {
+		const guard: PracticeLeave = (go, stay) => {
+			// 又問了一次（換了要去的地方）：上一個問的不會走了，當作繼續記
+			staying?.();
 			leaving = go;
+			staying = stay ?? null;
 			confirming = true;
 		};
 		session.practiceLeave = guard;
@@ -155,6 +160,7 @@
 
 	function discard() {
 		const go = leaving;
+		staying = null;
 		onclose(false);
 		go?.();
 	}
@@ -280,6 +286,8 @@
 				oncancel={() => {
 					confirming = false;
 					leaving = null;
+					staying?.();
+					staying = null;
 				}}
 			/>
 		{:else}

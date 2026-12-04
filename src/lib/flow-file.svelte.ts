@@ -29,7 +29,7 @@ import {
 } from '#lib/core';
 import { reasonText, whyText } from '#lib/reason-text.js';
 import { CloudSteps, withUnsent } from '#lib/cloud-steps.svelte.js';
-import { joinNotes, joinSentences } from '#lib/editor-session.svelte.js';
+import { joinNotes, joinSentences, type PracticeLeave } from '#lib/editor-session.svelte.js';
 import { musicKey, withMusic, type Draft, type DraftInfo, type DraftMusic } from '#lib/file/draft.js';
 import { flowFileName, type FileSaver, type PickedFile, type SaveOutcome } from '#lib/file/save.js';
 import type { Editor } from '#lib/editor.svelte.js';
@@ -82,6 +82,8 @@ export class FlowFile {
 	#asking = $state.raw<Asking | null>(null);
 	/** 等「還沒存」那題問完（答了、收掉、換成別題）的：殼交來的檔排隊開，前一個還在問就不拿下一個（#384 審查）。 */
 	#askedWaiters: (() => void)[] = [];
+	/** 離開這支前交給全上表問的那題（#445）還沒答：答了才放開開檔拿著的鎖（#444）。 */
+	#gridAsking = false;
 	/** 開檔時那個檔有改過沒存的草稿：等教練回答救回修改、用檔案、取消（answerDraft）。 */
 	#draftAsk = $state.raw<(DraftAsk & { resolve: (choice: DraftChoice) => void }) | null>(null);
 	/** 說「有段找不到音樂」的那則提示（開檔、存檔時給的）。 */
@@ -361,7 +363,7 @@ export class FlowFile {
 		try {
 			await this.#openHeld(bytes, fileName, saver, draftId, ...rest);
 		} finally {
-			// 開好了就一直拿著這支的鎖；沒開成（打不開、取消）放開。還在問要不要丟掉現在的：問完才放，問的時候別的分頁開不了（#444）
+			// 開好了就一直拿著這支的鎖；沒開成（打不開、取消）放開。還在問要不要丟掉現在的（全上表那題也算，#445）：問完才放，問的時候別的分頁開不了（#444）
 			void this.#asked().then(() => this.#letGo(draftId));
 		}
 	}
@@ -991,9 +993,23 @@ export class FlowFile {
 	 * 全上表改過格子（session.practiceLeave，不在草稿裡）：回首頁也先問那一句，丟掉才往下（新建、開檔接著問存不存，#445）；
 	 * asked：答應丟掉的那張，表還沒收掉也不再問。
 	 */
-	#leave(how: Leave, then: () => void, asked: ((go: () => void) => void) | null = null) {
+	#leave(how: Leave, then: () => void, asked: PracticeLeave | null = null) {
 		const grid = this.#editor.session.practiceLeave;
-		if (grid && grid !== asked) return grid(() => this.#leave(how, then, grid));
+		if (grid && grid !== asked) {
+			// 表問的時候開檔拿著的鎖不放（#444）：答了才放，丟掉的接著問存不存、換流程，都還拿著
+			this.#gridAsking = true;
+			return grid(
+				() => {
+					this.#gridAsking = false;
+					this.#leave(how, then, grid);
+					this.#wake();
+				},
+				() => {
+					this.#gridAsking = false;
+					this.#wake();
+				}
+			);
+		}
 		const asking = this.#losing(how);
 		const go = (discard: boolean) => {
 			const session = this.#editor.session;
@@ -1165,12 +1181,17 @@ export class FlowFile {
 	/** 換上（或收掉）「還沒存」那題：在等上一題問完的接著做。 */
 	#ask(next: Asking | null) {
 		this.#asking = next;
+		this.#wake();
+	}
+
+	/** 叫醒在等問完的：各自再看一次還有沒有在問。 */
+	#wake() {
 		for (const done of this.#askedWaiters.splice(0)) done();
 	}
 
-	/** 「還沒存」那題問完了（沒在問就是現在）。 */
-	#asked(): Promise<void> {
-		return this.#asking ? new Promise((done) => this.#askedWaiters.push(done)) : Promise.resolve();
+	/** 「還沒存」那題、全上表那題（#445）都問完了（沒在問就是現在）。 */
+	async #asked(): Promise<void> {
+		while (this.#asking || this.#gridAsking) await new Promise<void>((done) => this.#askedWaiters.push(done));
 	}
 
 	/** 開檔時那個檔有改過沒存的草稿：問教練的那支流程（名字、草稿什麼時候存的）。沒在問是 null。 */
@@ -1544,7 +1565,7 @@ export class FlowFile {
 		// 瀏覽器有鎖：先放開上一支的再說不編了（別的分頁聽到就去看鎖），拿這支的拿到離開它為止（#444）
 		if (this.#announced) this.#letGo(this.#announced);
 		if (this.#announced) this.#channel?.post({ kind: 'released', id: this.#announced });
-		if (id && this.#channel?.locks) void this.#claim(id).then(() => this.#letGo(id));
+		if (id && this.#channel?.locks) void this.#claim(id).then((held) => (held ? this.#letGo(id) : this.#taken(id)));
 		if (id) this.#channel?.post({ kind: 'editing', id });
 		this.#announced = id;
 	}
@@ -1563,14 +1584,16 @@ export class FlowFile {
 	 */
 	async pageShown() {
 		const id = this.#editor.session.flow ? this.#draftId : null;
-		if (id && this.#source.kind === 'local' && this.#channel?.locks && !(await this.#claim(id))) {
-			if (this.#editor.session.flow && id === this.#draftId) {
-				this.#editor.session.open(null);
-				this.#editor.session.notice = m.file_other_tab();
-			}
-			return;
-		}
+		if (id && this.#source.kind === 'local' && this.#channel?.locks && !(await this.#claim(id))) return this.#taken(id);
 		this.#announce();
+	}
+
+	/** 這支（草稿 id）的鎖在別的分頁手上：還開著它就回首頁、說另一個分頁正在編，不跟那邊一起編（#444）。 */
+	#taken(id: string) {
+		if (this.#editor.session.flow && id === this.#draftId) {
+			this.#editor.session.open(null);
+			this.#editor.session.notice = m.file_other_tab();
+		}
 	}
 
 	/**

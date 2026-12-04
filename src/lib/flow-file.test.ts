@@ -1087,6 +1087,66 @@ describe('流程檔：兩個分頁（每支流程一份草稿）', () => {
 			expect(b.session.flow?.name).toBe('練習用');
 		});
 
+		it('分頁 A 全上表改過格子、開檔時正在問格子：B 開同一個檔被擋；A 按「繼續記」，B 打得開（#445）', async () => {
+			const drafts = fakeDraftStore();
+			const tabs = fakeTabs({ locks: true });
+			const file = () => zip(audioFlow());
+			const a = await openTab(drafts, tabs);
+			a.editor.file.create(newFlow('全國賽'));
+			let stay: (() => void) | undefined;
+			a.session.practiceLeave = (_go, keep) => void (stay = keep);
+			await a.editor.file.open(file());
+			await vi.advanceTimersByTimeAsync(0);
+			const b = await openTab(drafts, tabs);
+			await b.editor.file.open(file());
+			expect(b.editor.file.openError).toBe('打不開「練習用.zip」：另一個分頁正在編這支流程');
+
+			stay!();
+			await vi.advanceTimersByTimeAsync(0);
+			await b.editor.file.open(file());
+			expect(b.session.flow?.name).toBe('練習用');
+			expect(a.session.flow?.name).toBe('全國賽');
+		});
+
+		it('分頁 A 全上表改過格子、開檔時正在問格子：按「丟掉」，A 開好了、一直拿著鎖，B 開同一個檔被擋（#445）', async () => {
+			const drafts = fakeDraftStore();
+			const tabs = fakeTabs({ locks: true });
+			const file = () => zip(audioFlow());
+			const a = await openTab(drafts, tabs);
+			a.editor.file.create(newFlow('全國賽'));
+			let discard: (() => void) | undefined;
+			a.session.practiceLeave = (go) => void (discard = go);
+			await a.editor.file.open(file());
+			await vi.advanceTimersByTimeAsync(0);
+			const b = await openTab(drafts, tabs);
+			await b.editor.file.open(file());
+			expect(b.editor.file.openError).toBe('打不開「練習用.zip」：另一個分頁正在編這支流程');
+
+			a.session.practiceLeave = null;
+			discard!();
+			await vi.advanceTimersByTimeAsync(0);
+			expect(a.session.flow?.name).toBe('練習用');
+			await b.editor.file.open(file());
+			expect(b.session.flow).toBeNull();
+			expect(b.editor.file.openError).toBe('打不開「練習用.zip」：另一個分頁正在編這支流程');
+		});
+
+		it('換上的這支，鎖卻在別的分頁手上：回首頁、說另一個分頁正在編，不跟那邊一起編（#444）', async () => {
+			const drafts = fakeDraftStore();
+			const tabs = fakeTabs({ locks: true });
+			const a = await openTab(drafts, tabs);
+			a.editor.file.create(newFlow('全國賽'));
+			await vi.advanceTimersByTimeAsync(1000);
+			const id = [...drafts.all.keys()][0];
+			// 鎖放掉了（例：Safari 進上一頁快取），還沒 pageShown 就有改動、又說正在編這支
+			a.editor.file.pageClosed();
+			tabs.hold(id);
+			a.session.change(addChant(a.session.flow!));
+			await vi.advanceTimersByTimeAsync(0);
+			expect(a.session.flow).toBeNull();
+			expect(a.session.notice).toBe('另一個分頁正在編這支流程');
+		});
+
 		it('從上一頁快取回來、沒人打開這支：照樣編，又拿著鎖', async () => {
 			const drafts = fakeDraftStore();
 			const tabs = fakeTabs({ locks: true });

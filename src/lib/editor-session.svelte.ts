@@ -69,6 +69,9 @@ export interface SessionPlayback {
  *  動作表單的草稿靠它分「復原掉剛新增的動作」和「剛新增的動作被刪掉」，不用猜（N20）。 */
 export type UpdateReason = 'open' | 'change' | 'record' | 'undo' | 'redo' | 'select';
 
+/** 離開前全上表先問的那題（session.practiceLeave）：丟掉叫 go，繼續記叫 stay。 */
+export type PracticeLeave = (go: () => void, stay?: () => void) => void;
+
 /**
  * 為什麼換上流程（#swap 的參數）：打開（open）、改（change）、記（record）、被退回（rejected）、別人改的（remote）、
  * 換成伺服器做出來的樣子（settle）、復原（undo）、重做（redo）。帶著只有那條路知道的（提示的字、是不是雲端的一步）。
@@ -187,9 +190,10 @@ export class EditorSession {
 	readonly drill = new DrillAttempts((text) => (this.notice = text));
 	/**
 	 * 練習畫面切頁（記錄、總表、編排）、離開這支流程（回首頁、新建、開檔，#445）之前要先問的：全上表改過格子時由它接上，
-	 * 問了、教練選丟掉才 go()。沒有就直接切。不存進流程檔；有它就算有沒存的東西（hasUnsavedWork）。
+	 * 問了、教練選丟掉才 go()，選繼續記叫 stay()（有給的話：開檔等答案才放開鎖，#444）。沒有就直接切。
+	 * 不存進流程檔；有它就算有沒存的東西（hasUnsavedWork）。
 	 */
-	practiceLeave: ((go: () => void) => void) | null = $state.raw(null);
+	practiceLeave: PracticeLeave | null = $state.raw(null);
 
 	/** 離開練習畫面的這一頁：有要先問的就交給它，沒有就直接 go()。 */
 	leavePracticePage(go: () => void) {

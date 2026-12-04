@@ -69,7 +69,7 @@ import { reasonText, whyText } from '#lib/reason-text.js';
 import { Flash } from '#lib/flash.svelte.js';
 import { ALL_ALLOWED, type AlreadyRecorded, type DroppedRecord, type PracticeRights } from '#lib/practice-rights.js';
 import { mergeUnsent, type AmendRequest, type OfflineStore, type UnsentRecords } from '#lib/offline-store.js';
-import type { CloudRecord, FlowRoom, Present, Role, RoomDown, RoomMessage, RoomRequest, RunView, SentBack } from '#lib/server-api.js';
+import { readyMe, type CloudRecord, type FlowRoom, type Present, type Role, type RoomDown, type RoomMessage, type RoomRequest, type RunView, type SentBack } from '#lib/server-api.js';
 import { runKey, runKeyLabel } from '#lib/run-keys.js';
 
 /** 還沒被伺服器收的一步：送的、這一步改了什麼（提示用）、做的時候看到第幾步、改之前、改之後的流程。 */
@@ -492,7 +492,7 @@ export class CloudSteps {
 	#lost(why: RoomDown) {
 		this.#early = null;
 		// 換人了：只有本人連回來（ready 的 id 對了）才不算；之後斷網、換上來的人登出都還是換人了
-		if (why === 'switched' || this.switched) return this.#switch(false);
+		if (why === 'switched' || this.switched) return this.#switch();
 		const signedOut = why === 'expired' && this.link !== 'expired';
 		this.link = why;
 		if (signedOut) this.onsignedout();
@@ -510,10 +510,8 @@ export class CloudSteps {
 
 	/**
 	 * 換別人登入了（#447）：不能改、不能記、什麼都不送；送出去還沒回答的紀錄留著（跟斷線一樣），這台存的不清（不叫 onsignedout）。
-	 * hangUp：這條連線是換上來的人的，掛掉（房間不自己再連，本人回來時「現在再試」、分頁回到前面才連）；
-	 * 已經是換人了、又用換上來的人連上（例：網路斷了又回來）也一樣掛掉。
 	 */
-	#switch(hangUp: boolean) {
+	#switch() {
 		this.#early = null;
 		if (!this.switched) {
 			this.link = 'switched';
@@ -527,7 +525,15 @@ export class CloudSteps {
 			this.#touch();
 			this.onswitched();
 		}
-		if (hangUp) this.#room.hangUp();
+	}
+
+	/**
+	 * 連上了、連著的是換上來的人（#447）：換人了，這條連線掛掉（房間不自己再連，本人回來時「現在再試」、分頁回到前面才連）；
+	 * 已經是換人了、又用換上來的人連上（例：網路斷了又回來）也一樣掛掉。
+	 */
+	#switchedHangUp() {
+		this.#switch();
+		this.#room.hangUp();
 	}
 
 	/**
@@ -540,7 +546,7 @@ export class CloudSteps {
 		if (this.#closed || here === undefined || this.#me === undefined) return;
 		if (here === this.#me) {
 			if (this.switched) this.#room.retry();
-		} else if (this.offline) this.#switch(false);
+		} else if (this.offline) this.#switch();
 		else this.#room.hangUp();
 	}
 
@@ -565,9 +571,9 @@ export class CloudSteps {
 		// 換人了：只聽本人連回來的 ready
 		if (this.switched && m.kind !== 'ready') return;
 		if (m.kind === 'ready') {
-			// 換人了（#447）：這條連線是別人的，ready 之前聽到的都不套，什麼都不送。舊的伺服器不帶 id：不比
-			const me = (m as { me?: number }).me;
-			if (me !== undefined && this.#me !== undefined && me !== this.#me) return this.#switch(true);
+			// 換人了（#447）：這條連線是別人的，ready 之前聽到的都不套，什麼都不送
+			const me = readyMe(m);
+			if (me !== undefined && this.#me !== undefined && me !== this.#me) return this.#switchedHangUp();
 			if (this.#me === undefined && me !== undefined) this.#room.me = this.#me = me;
 			if (this.switched) this.onswitched();
 			this.link = 'online';

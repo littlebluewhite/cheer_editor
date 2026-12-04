@@ -13,7 +13,7 @@ import {
 	type NewAttempt
 } from '#lib/core';
 import { flowOf, pyramidSample } from '#lib/test-flows.js';
-import { editorPage, fromMenu, openFile, practiceFlow, flush } from '#lib/test-fakes.js';
+import { editorPage, fakeTabs, fromMenu, openFile, practiceFlow, flush, testEditor } from '#lib/test-fakes.js';
 import { localDate } from '#lib/local-date.js';
 import Page from './+page.svelte';
 
@@ -421,8 +421,8 @@ describe('練習：總表', () => {
 	}
 
 	/** 開 summaryFlow()、切到練習、日期改成 2026-11-04、切到總表。 */
-	async function summary() {
-		const page = editorPage(summaryFlow());
+	async function summary(adapters: Parameters<typeof editorPage>[1] = {}) {
+		const page = editorPage(summaryFlow(), adapters);
 		render(Page, page.props);
 		await toPractice();
 		await fireEvent.change(screen.getByLabelText('日期'), { target: { value: '2026-11-04' } });
@@ -680,6 +680,26 @@ describe('練習：總表', () => {
 				await fireEvent.click(within(screen.getByRole('dialog', { name: /還沒存/ })).getByRole('button', { name: '不存了，繼續' }));
 				await flush();
 				expect(page.session.flow).not.toBe(before);
+			});
+
+			it('開別的流程檔、正在問格子：另一個分頁開同一個檔被擋；「繼續記」後打得開（#444）', async () => {
+				const tabs = fakeTabs({ locks: true });
+				await summary({ openTabChannel: tabs });
+				await tapped();
+				const bytes = writeFlowFile(practiceFlow(), {});
+				const file = () => new File([bytes as Uint8Array<ArrayBuffer>], '練習用.zip');
+				await openFile(bytes);
+				expect(gridAsk().getByText('改過的格子還沒存，要丟掉嗎？')).toBeTruthy();
+				const other = testEditor(null, { openTabChannel: tabs });
+				other.editor.file.connect();
+				await flush();
+				await other.editor.file.open(file());
+				expect(other.editor.file.openError).toBe('打不開「練習用.zip」：另一個分頁正在編這支流程');
+
+				await fireEvent.click(gridAsk().getByRole('button', { name: '繼續記' }));
+				await flush();
+				await other.editor.file.open(file());
+				expect(other.session.flow?.name).toBe('練習用');
 			});
 
 			it('沒改過格子：回首頁照舊不問', async () => {
