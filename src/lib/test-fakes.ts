@@ -100,12 +100,12 @@ export function fakeSaver(outcome: SaveOutcome = 'saved') {
  * writes：每次存草稿寫了什麼（照順序；music 沒給是音樂沒變、沒重寫）。
  */
 export function fakeDraftStore(initial: Uint8Array | null = null, savedAt: Date | null = new Date()) {
-	const all = new Map<string, { bytes: Uint8Array; music?: DraftMusic; savedAt: Date | null }>();
+	const all = new Map<string, { bytes: Uint8Array; music?: DraftMusic; savedAt: Date | null; discard?: string }>();
 	const writes: { id: string; bytes: Uint8Array; music?: DraftMusic }[] = [];
 	if (initial) all.set('current', { bytes: initial, savedAt });
 	const store: DraftStore = {
 		async list() {
-			return [...all].map(([id, d]) => ({ id, savedAt: d.savedAt }));
+			return [...all].map(([id, d]) => ({ id, savedAt: d.savedAt, discard: d.discard }));
 		},
 		async load(id) {
 			const d = all.get(id);
@@ -116,6 +116,21 @@ export function fakeDraftStore(initial: Uint8Array | null = null, savedAt: Date 
 			const kept = music ?? all.get(id)?.music ?? {};
 			all.delete(id);
 			all.set(id, { bytes, music: kept, savedAt: new Date() });
+		},
+		discards: {
+			async mark(id, token) {
+				const d = all.get(id);
+				if (!d) return false;
+				d.discard = token;
+				return true;
+			},
+			async settle(id, token, remove) {
+				const d = all.get(id);
+				if (!d || d.discard !== token) return false;
+				if (remove) all.delete(id);
+				else delete d.discard;
+				return true;
+			}
 		},
 		async clear(id) {
 			all.delete(id);

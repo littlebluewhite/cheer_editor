@@ -11,6 +11,8 @@ export interface DraftInfo {
 	id: string;
 	/** 什麼時候存的；舊版編輯器存的草稿沒有記，是 null。 */
 	savedAt: Date | null;
+	/** 網頁版這份草稿待刪的操作代號；任何版本的編輯器重新存草稿時都會換掉整筆。 */
+	discard?: string;
 }
 
 /** 另外存的音樂檔：流程檔 zip 裡的路徑（例：audio/a1.mp3）→ 位元組。 */
@@ -37,6 +39,11 @@ export interface DraftStore {
 	save(id: string, bytes: Uint8Array, music?: DraftMusic): Promise<void>;
 	/** 清掉這支流程的草稿。 */
 	clear(id: string): Promise<void>;
+	/** 網頁版的待刪標記。結束時只動同一次標記的草稿；音樂與草稿一起刪。 */
+	discards?: {
+		mark(id: string, token: string): Promise<boolean>;
+		settle(id: string, token: string, remove: boolean): Promise<boolean>;
+	};
 }
 
 /** 草稿的流程檔放回另外存的音樂：沒有另外存的就是原本的位元組（跟檔案一樣的草稿，算出來的草稿 id 不變）。 */
@@ -90,7 +97,7 @@ export function createIndexedDbDraftStore(): DraftStore {
 					const cursor = req.result;
 					if (!cursor) return;
 					const d = typeof cursor.key === 'string' && !cursor.key.startsWith(MUSIC) ? toDraft(cursor.key, cursor.value) : null;
-					if (d) found.push({ id: d.id, savedAt: d.savedAt });
+					if (d) found.push({ id: d.id, savedAt: d.savedAt, discard: cursor.value.discard });
 					cursor.continue();
 				};
 				return () => undefined;
@@ -114,6 +121,10 @@ export function createIndexedDbDraftStore(): DraftStore {
 				return () => undefined;
 			});
 		},
+		discards: {
+			mark: (id, token) => changeDiscard(id, token, 'mark'),
+			settle: (id, token, remove) => changeDiscard(id, token, remove ? 'remove' : 'keep')
+		},
 		async clear(id) {
 			await run('readwrite', (s) => {
 				s.delete(id);
@@ -122,6 +133,30 @@ export function createIndexedDbDraftStore(): DraftStore {
 			});
 		}
 	};
+}
+
+/** 在同一個交易比對標記和改草稿；就算沒有拿鎖的舊分頁剛寫入，也不會刪到新版或它的音樂。 */
+function changeDiscard(id: string, token: string, action: 'mark' | 'remove' | 'keep'): Promise<boolean> {
+	return run('readwrite', (store) => {
+		const request = store.get(id);
+		let matched = false;
+		request.onsuccess = () => {
+			const value = request.result;
+			if (!value || (action !== 'mark' && value.discard !== token)) return;
+			matched = true;
+			if (action === 'remove') {
+				store.delete(id);
+				store.delete(MUSIC + id);
+			} else {
+				// 最舊的草稿只存 Uint8Array，包成舊版也開得了的格式，保留原本未知的時間。
+				const row = value instanceof Uint8Array ? { bytes: value } : value;
+				if (action === 'mark') row.discard = token;
+				else delete row.discard;
+				store.put(row, id);
+			}
+		};
+		return () => matched;
+	}, false);
 }
 
 /** 存著的值讀成草稿：舊版編輯器只存位元組，之前的版本整包存（沒有另外存的音樂）；不是草稿是 null。 */
@@ -173,17 +208,17 @@ function forget(closed: IDBDatabase) {
  * 開一個交易做事（op 發 request，回傳交易寫完後怎麼拿結果），等交易寫完（不只是 request 成功）才算數。
  * 連線已經開好時，交易在呼叫當下就開好、送出（不先等別的非同步步驟）。
  */
-function run<T>(mode: IDBTransactionMode, op: (store: IDBObjectStore) => () => T): Promise<T> {
-	return db ? inTransaction(db, mode, op) : openDb().then((opened) => inTransaction(opened, mode, op));
+function run<T>(mode: IDBTransactionMode, op: (store: IDBObjectStore) => () => T, commitNow = true): Promise<T> {
+	return db ? inTransaction(db, mode, op, commitNow) : openDb().then((opened) => inTransaction(opened, mode, op, commitNow));
 }
 
-function inTransaction<T>(opened: IDBDatabase, mode: IDBTransactionMode, op: (store: IDBObjectStore) => () => T): Promise<T> {
+function inTransaction<T>(opened: IDBDatabase, mode: IDBTransactionMode, op: (store: IDBObjectStore) => () => T, commitNow: boolean): Promise<T> {
 	return new Promise((resolve, reject) => {
 		const tx = opened.transaction(STORE, mode);
 		const result = op(tx.objectStore(STORE));
 		tx.oncomplete = () => resolve(result());
 		tx.onerror = tx.onabort = () => reject(tx.error);
 		// 寫的交易一開始就發完 request，馬上送出；讀的（list 的游標）還要繼續發 request，不能先送出
-		if (mode === 'readwrite') tx.commit?.();
+		if (mode === 'readwrite' && commitNow) tx.commit?.();
 	});
 }

@@ -1,8 +1,17 @@
 // 真的分頁頻道（BroadcastChannel，Node 也有）：兩個分頁開的頻道互相聽得到。
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { browserTabChannel } from '#lib/tab-channel.js';
 
 describe('分頁頻道：BroadcastChannel', () => {
+	it('瀏覽器拒絕取鎖時回報失敗，呼叫端可以保留草稿', async () => {
+		const error = new DOMException('blocked', 'InvalidStateError');
+		vi.stubGlobal('navigator', { locks: { request: () => Promise.reject(error) } });
+		onTestFinished(() => { vi.unstubAllGlobals(); });
+		const channel = browserTabChannel()!();
+		onTestFinished(() => channel.close());
+		await expect(channel.locks!.take('f1')).rejects.toBe(error);
+	});
+
 	it('送給別的分頁，別的分頁收得到、回得來；自己送的自己收不到', async () => {
 		const open = browserTabChannel()!;
 		const [mine, other] = [open(), open()];
