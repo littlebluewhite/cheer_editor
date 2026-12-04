@@ -29,7 +29,8 @@ export const LOCAL: FlowSource = Object.freeze({ kind: 'local' });
  * 能、不能的原因：
  * local 本機流程；cloud 雲端流程（每一步都存了：沒有開檔、新建、存檔，不寫「這台」）；offline_copy 離線副本（同雲端流程）；
  * link_only 用分享連結看的（沒有權限）；owner_or_editor、recorder_or_viewer 雲端流程的權限；signed_out 沒登入；
- * disconnected 斷線了；new_version 有新版（要重新整理）；practice_rights 練習的權限說不能記（原因在 session.practice.cannotRecord）。
+ * disconnected 斷線了；new_version 有新版（要重新整理）；practice_rights 練習的權限說不能記（原因在 session.practice.cannotRecord）；
+ * switched 這台換別人登入了（#447，只能看）。
  */
 export type CanWhy =
 	| 'local'
@@ -41,7 +42,8 @@ export type CanWhy =
 	| 'signed_out'
 	| 'disconnected'
 	| 'new_version'
-	| 'practice_rights';
+	| 'practice_rights'
+	| 'switched';
 
 /** 一項能不能做，和為什麼。 */
 export interface Can {
@@ -134,7 +136,8 @@ export function whatCanDo(source: FlowSource, signedIn: boolean, unsaved: boolea
 		upload: not,
 		// 有新版不能下載（#368）：會把新內容標成舊的格式版本
 		download: steps.newVersion ? no('new_version') : role,
-		share: yes(kind),
+		// 換別人登入了（#447）：只能看；分享對話框用的是換上來的人的登入，不能讓他在這裡改權限、刪流程
+		share: steps.switched ? no('switched') : yes(kind),
 		practice: yes(kind),
 		record: record(kind),
 		here: not,

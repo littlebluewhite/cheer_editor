@@ -1717,7 +1717,8 @@
 				: undefined}
 		/>
 	{/if}
-	{#if shareOpen && editor.file.cloudId}
+	<!-- 開著時換別人登入了（#447）：不能分享了，開著的也關掉 -->
+	{#if shareOpen && editor.file.cloudId && can.share.ok}
 		<ShareDialog flowId={editor.file.cloudId} flowName={flow.name} onclose={() => (shareOpen = false)} />
 	{/if}
 	{#if printOpen}

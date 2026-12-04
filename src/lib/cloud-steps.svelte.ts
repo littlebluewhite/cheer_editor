@@ -538,7 +538,7 @@ export class CloudSteps {
 
 	/**
 	 * 分頁回到前面、App 回到前景（#447）：看這台記著的登入的是誰（不用連房間，斷網、已登出的分頁也看得到）。
-	 * 是別人：斷著就是換人了；連著就掛掉，讓房間問伺服器「我是誰」（這台記的可能是舊的，例：別的分頁首頁寫的），換人了它會說。
+	 * 是別人：斷著、有新版（房間關了，掛掉也不會問）就是換人了；連著就掛掉，讓房間問伺服器「我是誰」（這台記的可能是舊的，例：別的分頁首頁寫的），換人了它會說。
 	 * 是打開的人、這個分頁是換人了的：再連一次（連上了照舊能改、能記）。
 	 */
 	async #lookWhoIsHere() {
@@ -546,7 +546,7 @@ export class CloudSteps {
 		if (this.#closed || here === undefined || this.#me === undefined) return;
 		if (here === this.#me) {
 			if (this.switched) this.#room.retry();
-		} else if (this.offline) this.#switch();
+		} else if (this.offline || this.newVersion) this.#switch();
 		else this.#room.hangUp();
 	}
 

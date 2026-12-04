@@ -539,6 +539,82 @@ describe('開著的分頁換別人登入了（#447）：只能看，什麼都不
 		expect(stored(s).some((r) => r.attempt.marks.p1 === '△')).toBe(true);
 	});
 
+	it('換人時全上表開著：格子、「這個沒做」、拿哪幾組都按不了（陳教練點的不會算成林教練記的），點過的格子還看得到；林教練回來又能按', async () => {
+		const s = await openWith('editor');
+		await fireEvent.click(screen.getByRole('button', { name: '＋ 記一次全上' }));
+		await settle();
+		const sheet = () => within(screen.getByRole('region', { name: '記一次全上' }));
+		const slot = () => sheet().getAllByRole('button', { name: /^第 1 組 小美 上法 / })[0] as HTMLButtonElement;
+		const notDone = () => sheet().getAllByRole('button', { name: '這個沒做' })[0] as HTMLButtonElement;
+		const picks = () => within(sheet().getByRole('group', { name: '我記哪幾組' })).getAllByRole('button') as HTMLButtonElement[];
+		const frozen = () => [slot(), notDone(), ...picks()].map((b) => b.disabled);
+		await fireEvent.click(slot());
+		expect(slot().textContent).toBe('△');
+		expect(frozen().some(Boolean)).toBe(false);
+		await chenSignsIn(s);
+		document.dispatchEvent(new Event('visibilitychange'));
+		await settle();
+		expect(bars()).toEqual([SWITCHED]);
+
+		expect(slot().textContent).toBe('△');
+		expect(frozen().every(Boolean)).toBe(true);
+
+		s.state.signedIn = lin.email;
+		await s.offline.store.saveSignedInHere({ me: { id: 1, email: lin.email, name: lin.name, isAdmin: false }, cloudIds: ['c1'] });
+		document.dispatchEvent(new Event('visibilitychange'));
+		await settle();
+		expect(frozen().some(Boolean)).toBe(false);
+	});
+
+	it('有新版（房間關了、不再連）的分頁：陳教練登入、回到分頁也變成換人了，不能記', async () => {
+		const s = await openWith('editor');
+		s.network('offline');
+		await settle();
+		s.state.fingerprint = 'newer-core';
+		s.network('online');
+		await settle();
+		expect(s.page.editor.file.cloud!.newVersion).toBe(true);
+		await recordOne();
+		expect(s.offline.of('c1', 1)!.records.length).toBe(1);
+
+		await chenSignsIn(s);
+		document.dispatchEvent(new Event('visibilitychange'));
+		await settle();
+		expect(bars()).toEqual([SWITCHED]);
+		await cannotRecord(s);
+		expect(s.offline.of('c1', 1)!.records.length).toBe(1);
+	});
+
+	it('換成王教練（擁有者）登入：分享按鈕不見，開著的分享對話框關掉（不能改權限、刪流程）', async () => {
+		const s = await openWith();
+		await fireEvent.click(screen.getByRole('button', { name: '分享' }));
+		await settle();
+		expect(screen.getByRole('dialog')).toBeTruthy();
+		s.state.signedIn = wang.email;
+		await s.offline.store.saveSignedInHere({ me: { id: 2, email: wang.email, name: wang.name, isAdmin: false }, cloudIds: ['c1'] });
+		document.dispatchEvent(new Event('visibilitychange'));
+		await settle();
+		expect(bars()).toEqual([SWITCHED]);
+
+		expect(screen.queryByRole('dialog')).toBeNull();
+		expect(screen.queryByRole('button', { name: '分享' })).toBeNull();
+	});
+
+	it('林教練有「沒存進去」的：換陳教練登入後「知道了」按不了，林教練那份不清', async () => {
+		const row = { id: 'tc10000000001', date: localDate(), action: '技巧·Lib', who: '第 1 組 小美', marks: '✓··', runThrough: false };
+		const lins: UnsentRecords = { ...unsentOf('c1', '測試', 1), owner: 1, dropped: [row] };
+		const s = await openWith('editor', fakeOfflineStore({ unsent: [lins] }));
+		expect(document.querySelector('.practice .dropped')).not.toBeNull();
+		await chenSignsIn(s);
+		document.dispatchEvent(new Event('visibilitychange'));
+		await settle();
+		expect(bars()).toEqual([SWITCHED]);
+
+		const gotIt = within(document.querySelector<HTMLElement>('.practice .dropped')!).getByRole('button', { name: '知道了' }) as HTMLButtonElement;
+		expect(gotIt.disabled).toBe(true);
+		expect(s.offline.of('c1', 1)!.dropped).toEqual([row]);
+	});
+
 	it('不知道是誰打開的（「我是誰」沒給 id，修好 #442 之前那種）：第一次連上是林教練，換成陳教練才擋；紀錄照舊記在沒記是誰的那份', async () => {
 		const flow: FakeCloudFlow = { ...wangsFlow(), people: { [lin.email]: 'recorder', [chen.email]: 'editor' } };
 		const fake = fakeServer({ users: [lin, wang, chen], signedIn: lin.email, flows: [flow] });
