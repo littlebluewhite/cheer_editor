@@ -423,12 +423,9 @@
 		return { text: m.home_last_edited({ time: draftTime(f.savedAt, sameMinute) }), twin: twins.length > 0 };
 	}
 
-	/** 切到編排或練習。練習時不放音樂，先停下來；編排裡還沒回答的確認當作取消（練習畫面看不到它，U110）。 */
+	/** 切到編排或練習時繼續播放。編排裡還沒回答的確認當作取消（練習畫面看不到它，U110）。 */
 	function setView(next: 'edit' | 'practice') {
-		if (next === 'practice') {
-			playback.pause();
-			session.cancelQuestion();
-		}
+		if (next === 'practice') session.cancelQuestion();
 		tappedId = null;
 		// 全上表改過格子：先問（session.practiceLeave），丟掉才切
 		if (next === 'edit' && view === 'practice') session.leavePracticePage(() => (view = next));
@@ -949,30 +946,18 @@
 			/>
 		{/snippet}
 		{#snippet transport()}
-			<div class="transport" hidden={view === 'practice'}>
-				<button
-					type="button"
-					class="play"
-					data-plays-on-space
-					bind:this={playButton}
-					class:on={playback.playing}
-					class:loading={musicLoading}
-					aria-label={playback.playing ? m.editor_pause() : musicLoading ? m.editor_music_loading() : m.editor_play()}
-					title={musicLoading ? m.editor_music_loading() : flow.segments.length ? m.editor_play_title() : m.editor_add_segment_first()}
-					disabled={(!flow.segments.length && !playback.playing) || musicLoading}
-					onclick={() => playback.toggle()}><Icon name={playback.playing ? 'pause' : 'play'} size={18} /></button
+			{#snippet board()}
+				<span class="pos" aria-label={m.editor_position()}
+					>{#if position}<span class="pos-seg">{position.segment}</span
+						>{#if position.at}{' '}<span class="pos-at">{position.at}</span>{/if}{:else}<span class="pos-seg">{m.editor_no_segments()}</span>{/if}</span
 				>
-				{#snippet board()}
-					<span class="pos" aria-label={m.editor_position()}
-						>{#if position}<span class="pos-seg">{position.segment}</span
-							>{#if position.at}{' '}<span class="pos-at">{position.at}</span>{/if}{:else}<span class="pos-seg">{m.editor_no_segments()}</span>{/if}</span
-					>
-					{#if playback.waitSeconds}
-						<span class="clock countdown" id="repeat-countdown" role="timer">{m.editor_back_to_a_in({ seconds: playback.waitSeconds })}</span>
-					{:else}
-						<span class="clock">{clockText(playback.sec)} <i>/ {clockText(totalSeconds(flow))}</i></span>
-					{/if}
-				{/snippet}
+				{#if playback.waitSeconds}
+					<span class="clock countdown" id="repeat-countdown" role="timer">{m.editor_back_to_a_in({ seconds: playback.waitSeconds })}</span>
+				{:else}
+					<span class="clock">{clockText(playback.sec)} <i>/ {clockText(totalSeconds(flow))}</i></span>
+				{/if}
+			{/snippet}
+			{#snippet arrangeControls()}
 				{#snippet repeatPause()}
 					<label class="repeat-pause">
 						{m.editor_pause_after_b()}
@@ -1155,6 +1140,27 @@
 						<p class="more-hint">{touchScreen ? m.editor_return_on_stop_hint_touch() : m.editor_return_on_stop_hint()}</p>
 					</div>
 				{/if}
+			{/snippet}
+			{@const playLabel = playback.playing ? m.editor_pause() : musicLoading ? m.editor_music_loading() : m.editor_play()}
+			{@const playHint = view === 'practice' ? playLabel : m.editor_play_title()}
+			<div class="transport">
+				<button
+					type="button"
+					class="play"
+					data-plays-on-space
+					bind:this={playButton}
+					class:on={playback.playing}
+					class:loading={musicLoading}
+					aria-label={playLabel}
+					title={musicLoading ? m.editor_music_loading() : flow.segments.length ? playHint : m.editor_add_segment_first()}
+					disabled={(!flow.segments.length && !playback.playing) || musicLoading}
+					onclick={() => playback.toggle()}><Icon name={playback.playing ? 'pause' : 'play'} size={18} /></button
+				>
+				{#if view === 'practice'}
+					<div class="board">{@render board()}</div>
+				{:else}
+					{@render arrangeControls()}
+				{/if}
 			</div>
 		{/snippet}
 		<!-- 進編輯器時焦點放在這裡（U51）：螢幕報讀器念出在編哪一支；畫面上看不到（流程名字在上方列） -->
@@ -1329,11 +1335,12 @@
 				{/if}
 			</div>
 
-			<!-- 窄螢幕的上方列只有一排：播放區放在手機檢視畫面的場地下面，右邊的按鈕都收在選單裡 -->
-			{#if !narrow}
-			<!-- 播放區：在上方列中間 -->
-			{@render transport()}
+			<!-- 編排時手機播放區在場地下面；練習的播放鍵留在上方，記全上時也按得到。 -->
+			{#if !narrow || view === 'practice'}
+				{@render transport()}
+			{/if}
 
+			{#if !narrow}
 			<div class="actions">
 				<!-- 練習時沒有復原、重做：復原只退編排的修改，在練習畫面看不到退了什麼，還可能弄掉紀錄 -->
 				{#if view === 'edit'}
@@ -2450,8 +2457,7 @@
 			max-height: none;
 		}
 	}
-	.editor > [hidden],
-	.topbar > [hidden] {
+	.editor > [hidden] {
 		display: none;
 	}
 	.practice-host {
@@ -3043,7 +3049,7 @@
 	}
 
 	.actions {
-		/* 一定在最右邊那一欄（練習時播放區藏起來，也不會跑到中間） */
+		/* 一定在最右邊那一欄 */
 		grid-column: -2 / -1;
 		display: flex;
 		align-items: center;
@@ -3678,13 +3684,22 @@
 		}
 	}
 
-	/* ---------- 窄螢幕（手機檢視畫面、練習）：上方列只有一排 ----------
+	/* ---------- 窄螢幕（手機檢視畫面、練習）的上方列 ----------
 	   選單（只畫圖示）、流程名字、「編排｜練習」；其他按鈕都收在選單裡，場地才有地方畫大。
-	   播放區不在上方列裡（在場地下面）。 */
+	   編排的播放區在場地下面。 */
 	.editor.narrow .topbar {
 		grid-template-columns: minmax(0, 1fr);
 		gap: 8px;
 		padding: 6px 12px;
+	}
+	.narrow .topbar .transport {
+		justify-content: center;
+	}
+	/* 寬度夠時放回同一排，橫拿手機才有高度看完整張記錄卡。 */
+	@media (min-width: 600px) {
+		.editor.narrow.practicing .topbar {
+			grid-template-columns: minmax(0, 1fr) auto;
+		}
 	}
 	.editor.narrow .title {
 		align-items: center;

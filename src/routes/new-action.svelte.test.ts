@@ -25,6 +25,7 @@ describe('新動作表單：播放中', () => {
 	it('在開始欄打 3-1：播放頭再走幾拍，欄位還是 3-1', async () => {
 		const engine = createFakeEngine();
 		render(Page, editorPage(teamFlow(), { createEngine: () => engine }).props);
+		await fireEvent.click(screen.getByLabelText('節拍器'));
 		await fireEvent.click(screen.getByRole('button', { name: '＋ 新動作' }));
 		await fireEvent.click(screen.getByRole('button', { name: '播放' }));
 		engine.audible = engine.clicks[0].when + 0.4;
@@ -41,6 +42,7 @@ describe('新動作表單：播放中', () => {
 	it('只是點進開始欄：有焦點時也不跟著播放頭變；離開欄位後再跟著走', async () => {
 		const engine = createFakeEngine();
 		render(Page, editorPage(teamFlow(), { createEngine: () => engine }).props);
+		await fireEvent.click(screen.getByLabelText('節拍器'));
 		await fireEvent.click(screen.getByRole('button', { name: '＋ 新動作' }));
 		await fireEvent.click(screen.getByRole('button', { name: '播放' }));
 		field('開始').focus();

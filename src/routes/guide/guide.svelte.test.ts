@@ -204,11 +204,11 @@ describe('使用說明', () => {
 		has('離線副本', ['離線副本', '5 支', '離線可開', '⚠ 沒有網路', '登出', '草稿']);
 	});
 
-	it('說明跟畫面一樣：練習時播放鍵那一區也藏起來、場上的人按空白鍵是播放、拍點格子一直有環節列', () => {
+	it('說明跟畫面一樣：練習時可以控制播放、場上的人按空白鍵是播放、拍點格子一直有環節列', () => {
 		render(Guide);
 		const row = (word: string) =>
 			[...document.querySelectorAll('#words tr')].find((tr) => tr.querySelector('td b')?.textContent === word)!.textContent!;
-		expect(row('上方列')).toContain('練習時沒有播放區');
+		expect(row('上方列')).toContain('練習時播放區只留播放鍵和目前位置');
 		expect(row('拍點格子')).toContain('環節列');
 		const keys = document.getElementById('keys')!.textContent!;
 		expect(keys).toContain('Tab 停到場上的人，再按 Enter');

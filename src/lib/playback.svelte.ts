@@ -65,7 +65,7 @@ export class Playback implements SessionPlayback {
 
 	#at = $state(0);
 	#playing = $state(false);
-	#metronome = $state(true);
+	#metronome = $state(false);
 	/** 播放速度：1、0.75、0.5（音高不變）。不進流程檔。 */
 	#rate = $state(1);
 	/** 重複：開著就一直播重複範圍。要有完整的重複範圍才開得了。不進流程檔。 */

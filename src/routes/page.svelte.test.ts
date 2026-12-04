@@ -622,6 +622,7 @@ describe('動作', () => {
 	it('播放到拍點上：場地左上角大字寫現在的步驟、拍子和走到第幾拍，下面預告下一個', async () => {
 		const engine = createFakeEngine();
 		await withAction(engine);
+		await fireEvent.click(screen.getByLabelText('節拍器'));
 		const grid = within(screen.getByRole('group', { name: '拍點' }));
 		const more = async (n: number) => {
 			for (let i = 0; i < n; i++) await fireEvent.click(grid.getByRole('button', { name: '多選一拍' }));
@@ -761,6 +762,7 @@ describe('站位與走位', () => {
 	it('播放中一開始拖人就先暫停，播放頭停到最近的整拍：新站位插在整拍上，不插在半拍', async () => {
 		const engine = createFakeEngine();
 		await setup(engine);
+		await fireEvent.click(screen.getByLabelText('節拍器'));
 		await fireEvent.click(screen.getByRole('button', { name: '播放' }));
 		// 播到 8.3 秒：3-5& 和 3-6（8.4 秒）中間
 		engine.audible = engine.clicks[0].when + 8.3;
@@ -780,6 +782,7 @@ describe('站位與走位', () => {
 	it('播放中框選了幾個人按方向鍵：跟拖人一樣先暫停、停到整拍，整組移、新站位插在整拍上（#415）', async () => {
 		const engine = createFakeEngine();
 		await setup(engine);
+		await fireEvent.click(screen.getByLabelText('節拍器'));
 		const svg = document.querySelector('svg.field')!;
 		await fireEvent.pointerDown(svg, { clientX: -5000, clientY: -5000, button: 0 });
 		await fireEvent.pointerMove(svg, { clientX: 5000, clientY: 5000 });
@@ -1645,6 +1648,7 @@ describe('播放', () => {
 		await addSegment('＋音樂段');
 		await addSegment('＋口號段');
 		await addSegment('＋音樂段');
+		await fireEvent.click(screen.getByLabelText('節拍器'));
 		return engine;
 	}
 
