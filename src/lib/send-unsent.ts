@@ -6,7 +6,7 @@
 
 import { CORE_FINGERPRINT } from '#lib/core-fingerprint.js';
 import { unsentFlows, type OfflineStore, type UnsentRecords } from '#lib/offline-store.js';
-import type { CloudRecord, FlowRoom, ServerAdapter } from '#lib/server-api.js';
+import { readyMe, type CloudRecord, type FlowRoom, type ServerAdapter } from '#lib/server-api.js';
 
 /** 這台這個使用者（owner）每支流程還沒傳的都試著傳一次；傳不上去的留在這台。別人記的不傳（#442）。 */
 export async function sendUnsent(server: Pick<ServerAdapter, 'openRoom'>, store: OfflineStore, owner: number | null): Promise<void> {
@@ -73,8 +73,7 @@ function sendFlow(room: FlowRoom, u: UnsentRecords, owner: number | null): Promi
 		};
 		room.onmessage = (m) => {
 			if (m.kind === 'ready') {
-				// 舊的伺服器不帶 id：不比
-				const me = (m as { me?: number }).me;
+				const me = readyMe(m);
 				if (me !== undefined && me !== owner) return finish();
 				if (u.records.length) {
 					waiting.push('record');

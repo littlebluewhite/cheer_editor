@@ -91,6 +91,9 @@ export interface FlowRoom {
 	hangUp(): void;
 }
 
+/** 房間的 ready 帶的是誰連上的（使用者 id，#447）；舊的伺服器不帶 id：undefined，不比。 */
+export const readyMe = (m: RoomMessage): number | undefined => (m as { me?: number }).me;
+
 /** 傳上雲端的流程（flow.json 的內容，不含音樂）最多幾個 byte：跟伺服器的 UPLOAD_LIMIT（server/src/lib.rs）一樣。 */
 export const MAX_CLOUD_FLOW_BYTES = 16 * 1024 * 1024;
 
