@@ -4,6 +4,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import {
+	addSegment,
 	readFlowFile,
 	recordAttempt,
 	writeFlowFile,
@@ -12,7 +13,7 @@ import {
 	type NewAttempt
 } from '#lib/core';
 import { flowOf, pyramidSample } from '#lib/test-flows.js';
-import { editorPage, openFile, practiceFlow, flush } from '#lib/test-fakes.js';
+import { editorPage, fromMenu, openFile, practiceFlow, flush } from '#lib/test-fakes.js';
 import { localDate } from '#lib/local-date.js';
 import Page from './+page.svelte';
 
@@ -421,10 +422,12 @@ describe('練習：總表', () => {
 
 	/** 開 summaryFlow()、切到練習、日期改成 2026-11-04、切到總表。 */
 	async function summary() {
-		render(Page, editorPage(summaryFlow()).props);
+		const page = editorPage(summaryFlow());
+		render(Page, page.props);
 		await toPractice();
 		await fireEvent.change(screen.getByLabelText('日期'), { target: { value: '2026-11-04' } });
 		await fireEvent.click(screen.getByRole('button', { name: '總表' }));
+		return page;
 	}
 
 	/** 一個動作那一塊的表：每一列的格子（字擠成一行）。 */
@@ -615,6 +618,86 @@ describe('練習：總表', () => {
 			expect(screen.getByRole('button', { name: '編排' }).getAttribute('aria-pressed')).toBe('true');
 			await toPractice();
 			expect(screen.queryByRole('region', { name: '記一次全上' })).toBeNull();
+		});
+
+		describe('改過格子就離開這支流程（回首頁、新建、開檔）：先問，丟掉才走（#445）', () => {
+			/** 打開全上表、點一格。 */
+			async function tapped() {
+				await fireEvent.click(screen.getByRole('button', { name: '＋ 記一次全上' }));
+				await tapSlot('第 2 組 小芳', '下法');
+			}
+			const gridAsk = () => within(screen.getByRole('alertdialog'));
+
+			it('回首頁：先問；「繼續記」留在表上、格子還在；「丟掉」才回首頁', async () => {
+				const page = await summary();
+				await tapped();
+				await fromMenu('回首頁');
+				await flush();
+				expect(gridAsk().getByText('改過的格子還沒存，要丟掉嗎？')).toBeTruthy();
+				await fireEvent.click(gridAsk().getByRole('button', { name: '繼續記' }));
+				await flush();
+				expect(page.session.flow).not.toBeNull();
+				expect(slot('第 2 組 小芳', '下法').getAttribute('aria-label')).toBe('第 2 組 小芳 下法 小失誤');
+
+				await fromMenu('回首頁');
+				await flush();
+				await fireEvent.click(gridAsk().getByRole('button', { name: '丟掉' }));
+				await flush();
+				expect(page.session.flow).toBeNull();
+			});
+
+			it('新建、流程也改了沒存：先問格子，按「丟掉」再問存不存', async () => {
+				const page = await summary();
+				page.session.change(flowOf(addSegment(page.session.flow!, 'chant')));
+				await tapped();
+				await fromMenu('新建');
+				await flush();
+				expect(gridAsk().getByText('改過的格子還沒存，要丟掉嗎？')).toBeTruthy();
+				await fireEvent.click(gridAsk().getByRole('button', { name: '丟掉' }));
+				await flush();
+				expect(page.session.flow).not.toBeNull();
+				expect(gridAsk().getByRole('button', { name: '先存檔' })).toBeTruthy();
+				await fireEvent.click(gridAsk().getByRole('button', { name: '不存了，繼續' }));
+				await flush();
+				expect(page.session.flow).toBeNull();
+			});
+
+			it('選單開別的流程檔、流程也改了沒存：先問格子；「繼續記」不開，「丟掉」再問存不存，「不存了，繼續」才開', async () => {
+				const page = await summary();
+				page.session.change(flowOf(addSegment(page.session.flow!, 'chant')));
+				await tapped();
+				const before = page.session.flow;
+				await openFile(writeFlowFile(practiceFlow(), {}));
+				expect(gridAsk().getByText('改過的格子還沒存，要丟掉嗎？')).toBeTruthy();
+				await fireEvent.click(gridAsk().getByRole('button', { name: '繼續記' }));
+				await flush();
+				expect(page.session.flow).toBe(before);
+
+				await openFile(writeFlowFile(practiceFlow(), {}));
+				await fireEvent.click(gridAsk().getByRole('button', { name: '丟掉' }));
+				await flush();
+				expect(page.session.flow).toBe(before);
+				await fireEvent.click(within(screen.getByRole('dialog', { name: /還沒存/ })).getByRole('button', { name: '不存了，繼續' }));
+				await flush();
+				expect(page.session.flow).not.toBe(before);
+			});
+
+			it('沒改過格子：回首頁照舊不問', async () => {
+				const page = await summary();
+				await fireEvent.click(screen.getByRole('button', { name: '＋ 記一次全上' }));
+				await fromMenu('回首頁');
+				await flush();
+				expect(screen.queryByRole('alertdialog')).toBeNull();
+				expect(page.session.flow).toBeNull();
+			});
+
+			it('表改過：有沒存的東西（關分頁、重新整理、新版自動重新載入都先問）', async () => {
+				const page = await summary();
+				await fireEvent.click(screen.getByRole('button', { name: '＋ 記一次全上' }));
+				expect(page.editor.hasUnsavedWork).toBe(false);
+				await tapSlot('第 2 組 小芳', '下法');
+				expect(page.editor.hasUnsavedWork).toBe(true);
+			});
 		});
 
 		it('沒改過格子：切頁不問', async () => {

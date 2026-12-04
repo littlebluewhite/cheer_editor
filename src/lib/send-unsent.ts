@@ -12,7 +12,7 @@ import type { CloudRecord, FlowRoom, ServerAdapter } from '#lib/server-api.js';
 export async function sendUnsent(server: Pick<ServerAdapter, 'openRoom'>, store: OfflineStore, owner: number | null): Promise<void> {
 	for (const u of await unsentFlows(store, owner)) {
 		const answered = await sendFlow(server.openRoom(u.flowId), u);
-		await store.updateUnsent(u.flowId, u.owner, (now) => withoutSent(now, u, answered));
+		await store.updateUnsent(u.flowId, u.owner, (now) => now && withoutSent(now, u, answered));
 	}
 }
 
