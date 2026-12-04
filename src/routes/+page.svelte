@@ -237,6 +237,10 @@
 	const appUpdate = $derived(appUpdateFor(cloud, host().shell));
 	/** 這支流程能做什麼（流程來源算的，每一項附原因）：窄、寬兩個選單、上方列都照這個畫。 */
 	const can = $derived(editor.file.can(!!account));
+	// 開著分享對話框時換別人登入了（#447）：關掉，本人回來也不自己跳回來
+	$effect(() => {
+		if (!can.share.ok) shareOpen = false;
+	});
 	/** 只能看：雲端流程有新版、斷線了、我是記錄者或檢視者、用分享連結看的。只在變了的時候算（存中、未存換了不重鎖）。 */
 	const viewOnly = $derived(!can.edit.ok);
 	/** 被鎖成檢視模式之前在檢視模式嗎：解開（變寬、連回來）時回到原本的模式。 */
@@ -1717,7 +1721,7 @@
 				: undefined}
 		/>
 	{/if}
-	<!-- 開著時換別人登入了（#447）：不能分享了，開著的也關掉 -->
+	<!-- 開著時換別人登入了（#447）：不能分享了，開著的也不畫（上面的 $effect 關掉） -->
 	{#if shareOpen && editor.file.cloudId && can.share.ok}
 		<ShareDialog flowId={editor.file.cloudId} flowName={flow.name} onclose={() => (shareOpen = false)} />
 	{/if}

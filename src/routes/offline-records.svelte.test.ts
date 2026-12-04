@@ -585,7 +585,7 @@ describe('開著的分頁換別人登入了（#447）：只能看，什麼都不
 		expect(s.offline.of('c1', 1)!.records.length).toBe(1);
 	});
 
-	it('換成王教練（擁有者）登入：分享按鈕不見，開著的分享對話框關掉（不能改權限、刪流程）', async () => {
+	it('換成王教練（擁有者）登入：分享按鈕不見，開著的分享對話框關掉（不能改權限、刪流程）；林教練回來不自己跳回來', async () => {
 		const s = await openWith();
 		await fireEvent.click(screen.getByRole('button', { name: '分享' }));
 		await settle();
@@ -598,6 +598,14 @@ describe('開著的分頁換別人登入了（#447）：只能看，什麼都不
 
 		expect(screen.queryByRole('dialog')).toBeNull();
 		expect(screen.queryByRole('button', { name: '分享' })).toBeNull();
+
+		// 林教練回來：分享按鈕回來，對話框不自己跳回來
+		s.state.signedIn = lin.email;
+		await s.offline.store.saveSignedInHere({ me: { id: 1, email: lin.email, name: lin.name, isAdmin: false }, cloudIds: ['c1'] });
+		document.dispatchEvent(new Event('visibilitychange'));
+		await settle();
+		expect(screen.getByRole('button', { name: '分享' })).toBeTruthy();
+		expect(screen.queryByRole('dialog')).toBeNull();
 	});
 
 	it('林教練有「沒存進去」的：換陳教練登入後「知道了」按不了，林教練那份不清', async () => {
