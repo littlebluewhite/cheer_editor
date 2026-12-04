@@ -880,6 +880,18 @@ describe('同一台兩個分頁開同一支（#448）：存的時候先讀這台
 	/** 這台存著、林教練記的那幾次（上法的記號）。 */
 	const kept = (offline: Offline) => (offline.of('c1', 1)?.records ?? []).map((r) => r.record.attempt.marks.p1).sort();
 
+	/** 只延後這一次讀改存，模擬裝置還沒回覆就收到另一個房間訊息。 */
+	function holdNextUpdate(offline: Offline) {
+		const gate = Promise.withResolvers<void>();
+		const update = offline.store.updateUnsent;
+		offline.store.updateUnsent = async (...args) => {
+			offline.store.updateUnsent = update;
+			await gate.promise;
+			return update(...args);
+		};
+		return gate;
+	}
+
 	it('斷網，分頁 1 記 ✓、分頁 2 記 ✗：這台兩次都在；關掉分頁 1 再打開這支，兩次都在', async () => {
 		const { offline, fake } = setup();
 		const one = await tab(offline, fake);
@@ -944,6 +956,105 @@ describe('同一台兩個分頁開同一支（#448）：存的時候先讀這台
 		expect(kept(offline)).toEqual([]);
 		await two.record('失敗');
 		expect(kept(offline)).toEqual(['✗']);
+
+		one.close();
+		fake.network('online');
+		await settle();
+		expect(fake.state.recordRequests.map((r) => r.attempt.marks.p1)).toEqual(['✗']);
+		expect(stored(fake).map((r) => r.attempt.marks.p1)).toEqual(['✗']);
+		expect(two.row()).toEqual(['✗··']);
+		expect(kept(offline)).toEqual([]);
+	});
+
+	it('另一個分頁先把 ✓ 傳完，原分頁連回時不再傳，照伺服器顯示 ✓ 一次', async () => {
+		const { offline, fake } = setup();
+		const one = await tab(offline, fake);
+		fake.network('offline');
+		await settle();
+		await one.record('成功');
+		const two = await tab(offline, fake);
+		fake.network('unreachable');
+		await settle();
+		fake.state.link = 'online';
+		fake.state.unreachable = false;
+		await fireEvent.click(two.q.getByRole('button', { name: '現在再試' }));
+		await settle();
+		expect(kept(offline)).toEqual([]);
+		expect(two.row()).toEqual(['✓··']);
+		fake.network('online');
+		await settle();
+		expect(fake.state.recordRequests.map((r) => r.attempt.marks.p1)).toEqual(['✓']);
+		expect(one.row()).toEqual(['✓··']);
+	});
+
+	it('剛記的 ✗ 存不進這台，恢復後連回讀到空的，仍傳 ✗ 一次', async () => {
+		const { offline, fake } = setup();
+		const one = await tab(offline, fake);
+		fake.network('offline');
+		await settle();
+		const update = offline.store.updateUnsent;
+		offline.store.updateUnsent = async () => false;
+		await one.record('失敗');
+		expect(kept(offline)).toEqual([]);
+		offline.store.updateUnsent = update;
+		fake.network('online');
+		await settle();
+		expect(fake.state.recordRequests.map((r) => r.attempt.marks.p1)).toEqual(['✗']);
+		expect(one.row()).toEqual(['✗··']);
+	});
+
+	it('連回時讀不到這台存的 ✓，仍保住這一次', async () => {
+		const { offline, fake } = setup();
+		const one = await tab(offline, fake);
+		fake.network('offline');
+		await settle();
+		await one.record('成功');
+		const update = offline.store.updateUnsent;
+		offline.store.updateUnsent = async () => {
+			offline.store.updateUnsent = update;
+			return false;
+		};
+		fake.network('online');
+		await settle();
+		expect(fake.state.recordRequests.map((r) => r.attempt.marks.p1)).toEqual(['✓']);
+		expect(one.row()).toEqual(['✓··']);
+		expect(kept(offline)).toEqual([]);
+	});
+
+	it('連回時，讀這台存的期間別人又記的一次，留在房間起初那份紀錄之後', async () => {
+		const { offline, fake } = setup();
+		const one = await tab(offline, fake);
+		fake.network('offline');
+		await settle();
+		await one.record('失敗');
+		const gate = holdNextUpdate(offline);
+		fake.network('online');
+		await settle();
+		fake.recordAs('c1', lin.email, [unsentOf('c1', '測試', 1).records[0].record]);
+		await settle();
+		gate.resolve();
+		await settle();
+		expect(one.row().sort()).toEqual(['✓——', '✗··']);
+	});
+
+	it('核對期間斷線又換人，舊連線的核對完成也不送前一位的紀錄', async () => {
+		const { offline, fake } = setup();
+		const one = await tab(offline, fake);
+		fake.network('offline');
+		await settle();
+		await one.record('失敗');
+		const gate = holdNextUpdate(offline);
+		fake.network('online');
+		await settle();
+		fake.network('offline');
+		fake.state.signedIn = wang.email;
+		fake.network('online');
+		await settle();
+		gate.resolve();
+		await settle();
+		expect(kept(offline)).toEqual(['✗']);
+		expect(fake.state.recordRequests).toEqual([]);
+		expect(one.row()).toEqual(['✗··沒傳']);
 	});
 
 	it('分頁 1 斷網改、刪、救回自己記的（已經傳的），分頁 2 記 ✗：兩邊的都留在這台；分頁 1 連上送自己的，分頁 2 的留著', async () => {
