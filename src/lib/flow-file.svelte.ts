@@ -1389,14 +1389,15 @@ export class FlowFile {
 	/**
 	 * 剛丟掉、還能復原的那支真的刪（提示收掉了、又丟了一支、開了流程、分頁藏起來了、頁面拆掉）。這時別的分頁正在編它
 	 * （等的時候在那邊打開了）、瀏覽器刪不掉就不刪，列回清單，還在首頁就說為什麼。沒有就什麼都不做。
-	 * askOtherTabs = false：分頁要關了、頁面要拆了，等不到別的分頁回答（300 毫秒），當下就刪（有鎖也不看，頁面等不到）。
+	 * askOtherTabs = false：分頁要關了、頁面要拆了，等不到別的分頁回答（300 毫秒），不問、當下就刪；有鎖還是看鎖（拿鎖不用等，別的分頁拿著就不刪）。
 	 */
 	async finishDiscard(askOtherTabs = true): Promise<void> {
 		const d = this.#discarded;
 		if (!d) return;
 		this.#discarded = null;
 		let kept: 'busy' | 'failed' | null = null;
-		if (askOtherTabs && !(await this.#claim(d.id))) kept = 'busy';
+		// 有鎖就照看（不用等回答）：沒聽到的分頁剛打開了它，藏起來時也不刪（codex 審查）
+		if ((askOtherTabs || this.#channel?.locks) && !(await this.#claim(d.id))) kept = 'busy';
 		else {
 			this.#forgetDraft(d.id);
 			try {

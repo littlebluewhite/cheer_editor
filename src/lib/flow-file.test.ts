@@ -1068,6 +1068,23 @@ describe('流程檔：兩個分頁（每支流程一份草稿）', () => {
 			expect(b.session.flow?.name).toBe('全國賽');
 		});
 
+		it('首頁剛丟掉、還能復原時，沒聽到的分頁打開了它：這邊藏起來也不刪（拿不到鎖）（codex 審查）', async () => {
+			const drafts = fakeDraftStore();
+			drafts.all.set('third', { bytes: writeFlowFile(audioFlow(), {}), savedAt: new Date() });
+			const tabs = fakeTabs({ locks: true });
+			const a = await openTab(drafts, tabs);
+			expect(await a.editor.file.discardRecent('third')).toBe('dropped');
+			// A 聽不到 B 說「正在編」（例：訊息還沒到、A 正要收起來）
+			tabs.opened[0].asleep = true;
+			const b = await openTab(drafts, tabs);
+			await b.editor.file.openRecent('third');
+			expect(b.session.flow).not.toBeNull();
+
+			a.editor.file.pageHidden();
+			await vi.advanceTimersByTimeAsync(0);
+			expect(drafts.all.has('third')).toBe(true);
+		});
+
 		it('分頁 A 開檔、正在問要不要丟掉現在的：B 開同一個檔被擋；A 取消了，B 打得開', async () => {
 			const drafts = fakeDraftStore();
 			const tabs = fakeTabs({ locks: true });
