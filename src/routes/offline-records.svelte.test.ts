@@ -846,6 +846,22 @@ describe('同一台兩個分頁開同一支（#448）：存的時候先讀這台
 		expect(kept(offline)).toEqual(['✗']);
 	});
 
+	it('分頁 1 斷網記 ✓、分頁 2 打開時讀進來；分頁 1 刪掉 ✓，分頁 2 再記 ✗：這台只剩 ✗（分頁 2 沒碰過的 ✓ 不加回來）', async () => {
+		const { offline, fake } = setup();
+		const one = await tab(offline, fake);
+		fake.network('offline');
+		await settle();
+		await one.record('成功');
+		const two = await tab(offline, fake);
+		expect(two.row()).toEqual(['✓··沒傳']);
+
+		await fireEvent.click(one.meimei().getByRole('button', { name: '刪掉我的上一次' }));
+		await settle();
+		expect(kept(offline)).toEqual([]);
+		await two.record('失敗');
+		expect(kept(offline)).toEqual(['✗']);
+	});
+
 	it('分頁 1 斷網改、刪、救回自己記的（已經傳的），分頁 2 記 ✗：兩邊的都留在這台；分頁 1 連上送自己的，分頁 2 的留著', async () => {
 		const { offline, fake } = setup();
 		const one = await tab(offline, fake);

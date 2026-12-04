@@ -152,8 +152,11 @@ export class CloudSteps {
 	#amends: { ids: string[]; request: AmendRequest }[] = [];
 	/** 存在這台（#260）；沒給是不存。 */
 	readonly #keep: KeepUnsent | null;
-	/** 上次寫進這台的那幾次的 id（#448）：存著的裡面有、這個分頁現在沒有的是它拿掉的；其他的是別的分頁的，留著。 */
-	#wrote = new Set<string>();
+	/**
+	 * 上次寫進這台的那幾次（#448，id → 那一次寫的樣子）：存著的裡面有、這個分頁現在沒有的是它拿掉的；
+	 * 這個分頁有、但跟上次寫的一樣（它沒再碰過）的照這台現在的（別的分頁刪了就不加回來）；其他的是別的分頁的，留著。
+	 */
+	#wrote = new Map<string, string>();
 	/** 打開這支的人的 id（#447）：跟現在登入的不一樣就是換人了。不知道是誰（修好 #442 之前存的）就用第一次連上的人。 */
 	#me: number | undefined;
 	/** 打招呼之後、伺服器說可以送步之前聽到的（#447）：ready 的 id 對了才套，換人了就不要；不在等 ready 是 null。 */
@@ -235,7 +238,7 @@ export class CloudSteps {
 			this.#amends = [...keep.saved.amends];
 			for (const a of this.#amends) if (a.request.kind === 'deleteRecords') for (const id of a.ids) this.#deleted.add(id);
 			this.practice.droppedRecords = [...keep.saved.dropped];
-			this.#wrote = unsentIdsOf(keep.saved);
+			this.#wrote = unsentById(keep.saved);
 			this.#touch(false);
 		}
 		room.onmessage = (m) => this.#heard(m);
@@ -444,9 +447,16 @@ export class CloudSteps {
 		}
 		const kept = this.keptUnsent;
 		if (!kept || !save) return;
-		const gone = this.#wrote;
-		this.#wrote = unsentIdsOf(kept);
-		void this.#keep!.store.updateUnsent(kept.flowId, kept.owner, (now) => (now ? mergeUnsent(kept, now, gone) : kept));
+		const wrote = this.#wrote;
+		this.#wrote = unsentById(kept);
+		const gone = new Set([...wrote.keys()].filter((id) => !this.#wrote.has(id)));
+		const same = [...this.#wrote].filter(([id, was]) => wrote.get(id) === was).map(([id]) => id);
+		void this.#keep!.store.updateUnsent(kept.flowId, kept.owner, (now) => {
+			// 上次寫了之後沒碰過、這台已經沒有的：別的分頁拿掉了，不加回來（拿掉：當作沒有、合進一份空的）
+			const there = now ? unsentIdsOf(now) : new Set<string>();
+			const mine = mergeUnsent({ ...kept, records: [], amends: [], dropped: [] }, kept, new Set(same.filter((id) => !there.has(id))));
+			return now ? mergeUnsent(mine, now, gone) : mine;
+		});
 	}
 
 	/** 這台還沒傳的（存進這台的那一份）：換成最新的那支接著用（換的時候記的不會丟）。沒有存在這台是 null。 */
@@ -998,6 +1008,16 @@ function droppedRow(flow: Flow, { actionId, attempt }: StoredAttempt): DroppedRe
 /** 一份還沒傳的裡每一次的 id（記的、改刪救回的、沒存進去的）。 */
 function unsentIdsOf(u: UnsentRecords): Set<string> {
 	return new Set([...u.records.map((r) => r.record.attempt.id), ...u.amends.flatMap((a) => a.ids), ...u.dropped.map((d) => d.id)]);
+}
+
+/** 一份還沒傳的裡每一次（記的、改刪救回的、沒存進去的）：id → 那一次的樣子（比有沒有變用）。 */
+function unsentById(u: UnsentRecords): Map<string, string> {
+	const byId = new Map<string, unknown[]>();
+	const add = (id: string, x: unknown) => byId.set(id, [...(byId.get(id) ?? []), x]);
+	for (const r of u.records) add(r.record.attempt.id, r);
+	for (const a of u.amends) for (const id of a.ids) add(id, a);
+	for (const d of u.dropped) add(d.id, d);
+	return new Map([...byId].map(([id, xs]) => [id, JSON.stringify(xs)]));
 }
 
 /**
