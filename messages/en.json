@@ -1339,6 +1339,7 @@
 	"home_deleted": "Deleted “{name}”.",
 	"home_delete_unreachable": "Can't reach the server, so nothing was deleted.",
 	"home_drop_busy": "“{name}” is being edited in another tab, so it wasn't discarded. To discard it, go home or close it in that tab first",
+	"home_undo_discard_failed": "Couldn’t restore the draft of “{name}”. Try again.",
 	"home_drop_failed": "Couldn't delete the draft of “{name}”, so it wasn't discarded",
 	"practice_all": "All",
 	"practice_date": "Date",

@@ -261,6 +261,30 @@ describe('首頁：丟掉草稿可以復原（U63、U62）', () => {
 		expect(await drafts.store.load('current')).not.toBeNull();
 	});
 
+	it('復原時寫入失敗，說明失敗並保留復原按鈕；重試後開新首頁，草稿和音樂仍在', async () => {
+		const drafts = fakeDraftStore();
+		await drafts.store.save('current', writeFlowFile(audioFlow(), {}), { 'audio/a1.mp3': new Uint8Array([7, 9]) });
+		const original = await drafts.store.load('current');
+		const tabs = fakeTabs({ locks: true });
+		const page = home(drafts.store, tabs);
+		await screen.findByRole('button', { name: /^練習用/ });
+		await discard('練習用');
+		await screen.findByText(/^已丟掉/);
+		const writing = Promise.withResolvers<boolean>();
+		vi.spyOn(drafts.store.discards!, 'settle').mockReturnValueOnce(writing.promise);
+		await fireEvent.click(screen.getByRole('button', { name: '復原' }));
+		await fireEvent.click(screen.getByRole('button', { name: '收起提示' }));
+		writing.reject(new Error('storage unavailable'));
+		expect(await screen.findByText('「練習用」的草稿還沒復原，請再試一次')).toBeTruthy();
+		await fireEvent.click(screen.getByRole('button', { name: '復原' }));
+		expect(await screen.findByRole('button', { name: /^練習用/ })).toBeTruthy();
+		expect(screen.queryByRole('button', { name: '復原' })).toBeNull();
+		page.unmount();
+		home(drafts.store, tabs);
+		expect(await screen.findByRole('button', { name: /^練習用/ })).toBeTruthy();
+		expect(await drafts.store.load('current')).toEqual(original);
+	});
+
 	it('丟掉：那一列馬上拿掉，下面浮出「已丟掉…・復原」，焦點移到下一列；草稿先留著，按復原就回來', async () => {
 		const { drafts } = await three();
 		await discard('縣賽');

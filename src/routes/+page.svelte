@@ -396,13 +396,14 @@
 		const at = rows.findIndex((g) => g.id === id);
 		const next = (rows[at + 1] ?? rows[at - 1])?.id;
 		if ((await editor.file.discardRecent(id)) !== 'dropped') return;
-		const run = () => {
-			undoDiscard = null;
-			session.notice = '';
-			void editor.file.undoDiscard().then(async (back) => {
+		const run = async () => {
+			if (await editor.file.undoDiscard()) {
 				await tick();
-				if (back) focusRecent(id);
-			});
+				focusRecent(id);
+			} else if (editor.file.discarded?.id === id) {
+				undoDiscard = run;
+				session.toast(m.home_undo_discard_failed({ name }), { label: m.session_undo(), run });
+			}
 		};
 		undoDiscard = run;
 		session.toast(m.home_dropped({ name }), { label: m.session_undo(), run });

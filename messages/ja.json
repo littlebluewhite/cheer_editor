@@ -1339,6 +1339,7 @@
 	"home_deleted": "「{name}」を削除しました。",
 	"home_delete_unreachable": "サーバーに接続できないため、削除していません。",
 	"home_drop_busy": "「{name}」は別のタブで編集中のため、破棄していません。破棄するには、そのタブでホームに戻るか閉じてください",
+	"home_undo_discard_failed": "「{name}」の下書きを復元できませんでした。もう一度お試しください。",
 	"home_drop_failed": "「{name}」の下書きを削除できなかったため、破棄していません",
 	"practice_all": "すべて",
 	"practice_date": "日付",

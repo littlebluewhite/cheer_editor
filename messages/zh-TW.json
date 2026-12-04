@@ -1339,6 +1339,7 @@
 	"home_deleted": "刪掉了「{name}」。",
 	"home_delete_unreachable": "連不上伺服器，沒有刪掉。",
 	"home_drop_busy": "另一個分頁正在編「{name}」，沒有丟掉。要丟掉，先在那個分頁回首頁或關掉它",
+	"home_undo_discard_failed": "「{name}」的草稿還沒復原，請再試一次",
 	"home_drop_failed": "「{name}」的草稿刪不掉，沒有丟掉",
 	"practice_all": "全部",
 	"practice_date": "日期",

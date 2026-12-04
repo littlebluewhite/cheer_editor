@@ -34,7 +34,7 @@ import { musicKey, withMusic, type Draft, type DraftInfo, type DraftMusic } from
 import { flowFileName, type FileSaver, type PickedFile, type SaveOutcome } from '#lib/file/save.js';
 import type { Editor } from '#lib/editor.svelte.js';
 import { MAX_CLOUD_AUDIO_BYTES, type MusicLibrary } from '#lib/music-library.svelte.js';
-import { copiesToDrop, isEmptyUnsent, mergeUnsent, myUnsent, unsentCount, type OfflineCopy } from '#lib/offline-store.js';
+import { copiesToDrop, myUnsent, unsentCount, type OfflineCopy } from '#lib/offline-store.js';
 import { cloudFailText, signedOutError, type CloudFlow } from '#lib/server-api.js';
 import { LOCAL, whatCanDo, type Abilities, type FlowSource } from '#lib/flow-source.js';
 import type { DroppedRecord } from '#lib/practice-rights.js';
@@ -70,7 +70,7 @@ const OTHER_TAB_WAIT_MS = 300;
 const MAX_DRAFTS = 5;
 
 type Claim = 'free' | 'busy' | 'failed';
-type Discarded = { id: string; name: string; token?: string };
+type Discarded = { id: string; name: string; token?: string; keep?: boolean; keeping?: Promise<boolean> };
 /** 草稿列出待刪標記時，持有這把鎖的分頁仍能復原或正在刪除。 */
 const undoLock = (id: string) => 'discard:' + id;
 
@@ -204,8 +204,7 @@ export class FlowFile {
 				// 會當作沒人在編而刪掉）；不然藏起來時當下就刪，刪掉那邊改的（codex 審查）
 				const d = this.#discarded;
 				if (busy && d?.id === message.id) {
-					this.#discarded = null;
-					void this.#keepDiscard(d);
+					void this.undoDiscard();
 					this.#keptBusy.add(d.id);
 					this.#draftsChanged();
 					if (!this.#editor.session.flow) this.#editor.session.notice = m.home_drop_busy({ name: d.name });
@@ -561,16 +560,18 @@ export class FlowFile {
 		// 用這台記著的登入的人（離線副本跟它一起存、一起清）。不知道是誰（這台記著的是修好之前存的、沒有 id）：
 		// 拿修好之前存的那份（沒記是誰）接著記，不歸給誰，免得存的時候蓋掉它
 		const owner = first ? ((await store.signedInHere())?.me.id ?? null) : await this.#editor.home.myId();
-		const stored =
+		const persisted =
 			owner === null
 				? (await store.unsent()).find((u) => u.flowId === id && u.owner === undefined)
 				: (await myUnsent(store, owner)).find((u) => u.flowId === id);
 		if (!still()) return;
 		// 換成最新的（同一支）：沒傳的照開著的那支現在的，等音樂時記的、改的不會丟；這台存著的（別的分頁記的）也合進來
 		const old = this.#source;
-		const kept = 'steps' in old && old.id === id ? old.steps.keptUnsent : null;
-		const saved = kept && !isEmptyUnsent(kept) ? (stored ? mergeUnsent(kept, stored) : kept) : stored;
-		const flow = saved ? withUnsent(fromServer, saved) : fromServer;
+		const unsent = 'steps' in old && old.id === id
+			? await old.steps.unsentForRefresh(owner ?? undefined, persisted)
+			: { pending: persisted, persisted };
+		if (!unsent || !still()) return;
+		const flow = unsent.pending ? withUnsent(fromServer, unsent.pending) : fromServer;
 		// 被新版擋住後換成最新的（#368）：換上的那支打招呼回答前也照樣擋住
 		const newVersion = this.cloud?.newVersion ?? false;
 		music.upload = (audioId, file) => this.#editor.adapters.server.uploadAudio(id, audioId, file).catch((e: unknown) => {
@@ -579,7 +580,7 @@ export class FlowFile {
 			});
 		this.#start(flow, 'cloud', newDraftId(), music, null, !refresh);
 		const room = server.openRoom(id);
-		const cloud = new CloudSteps(room, found.step, this.#editor.session, found.role, { flowId: id, owner: owner ?? undefined, store, saved, stored }, !!first);
+		const cloud = new CloudSteps(room, found.step, this.#editor.session, found.role, { flowId: id, owner: owner ?? undefined, store, ...unsent }, !!first);
 		if (newVersion) cloud.knownNewVersion();
 		this.#source = copy ? { kind: 'offline', id, steps: cloud, savedAt: copy.savedAt } : { kind: 'cloud', id, steps: cloud };
 		this.#rememberLast();
@@ -1389,6 +1390,7 @@ export class FlowFile {
 	 */
 	async discardRecent(id: string): Promise<'dropped' | 'busy' | 'failed'> {
 		await this.finishDiscard();
+		if (this.#discarded) return 'failed';
 		const name = this.#recent.find((f) => f.id === id)?.name ?? '';
 		const d: Discarded = { id, name };
 		let claim = await this.#claim(id);
@@ -1422,21 +1424,29 @@ export class FlowFile {
 	async undoDiscard(): Promise<boolean> {
 		const d = this.#discarded;
 		if (!d) return false;
-		this.#discarded = null;
-		await this.#keepDiscard(d);
-		await this.#readRecent();
-		return true;
+		d.keep = true;
+		d.keeping ??= this.#keepDiscard(d);
+		const kept = await d.keeping;
+		d.keeping = undefined;
+		return kept;
 	}
 
-	async #keepDiscard(d: Discarded) {
-		if (!d.token) return;
-		try {
-			await this.#editor.adapters.draftStore.discards!.settle(d.id, d.token, false);
-		} catch {
-			// IndexedDB 暫時寫不進去時繼續拿著復原鎖，避免其他首頁重試刪除。
-			return;
+	async #keepDiscard(d: Discarded): Promise<boolean> {
+		if (d.token) {
+			const store = this.#editor.adapters.draftStore;
+			try {
+				if (!(await store.discards!.settle(d.id, d.token, 'keep'))) {
+					// 別的分頁重新存過，原本的待刪標記也已經清掉。
+					if (!(await store.list()).some((f) => f.id === d.id && !f.discard)) return false;
+				}
+			} catch {
+				return false;
+			}
+			this.#letGo(undoLock(d.id));
 		}
-		this.#letGo(undoLock(d.id));
+		if (this.#discarded === d) this.#discarded = null;
+		await this.#readRecent();
+		return true;
 	}
 
 	/** 首頁剛丟掉、還能復原的那支（草稿 id、名字）；沒有是 null。真的刪了、復原了就沒有（頁面照這個收掉「復原」）。 */
@@ -1452,6 +1462,10 @@ export class FlowFile {
 	async finishDiscard(askOtherTabs = true): Promise<void> {
 		const d = this.#discarded;
 		if (!d) return;
+		if (d.keep) {
+			await this.undoDiscard();
+			return;
+		}
 		this.#discarded = null;
 		await this.#finishDiscard(d, askOtherTabs);
 		this.#draftsChanged();
@@ -1466,7 +1480,7 @@ export class FlowFile {
 			if (d.token) {
 				// 關頁已放開復原鎖（或頻道已關），交給新首頁。這個回來太晚的要求不能再刪。
 				if (!lease || this.#channel !== channel || this.#locks.get(undoLock(d.id)) !== lease) return;
-				if (!(await store.discards!.settle(d.id, d.token, claim === 'free'))) {
+				if (!(await store.discards!.settle(d.id, d.token, claim === 'free' ? 'remove' : 'keep'))) {
 					this.#dropNotice(d, 'failed');
 					return;
 				}
@@ -1591,7 +1605,7 @@ export class FlowFile {
 				const d = { id: info.id, name: r.kind === 'ok' ? r.flow.name : '', token: info.discard };
 				if (claim === 'free') await this.#finishDiscard(d, true);
 				else {
-					await store.discards.settle(d.id, d.token, false);
+					await store.discards.settle(d.id, d.token, 'keep');
 					this.#dropNotice(d, 'failed');
 				}
 				return store.load(d.id);
