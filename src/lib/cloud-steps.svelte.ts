@@ -34,6 +34,10 @@
 // （例：兩個人同時加隊員，後到的被放在別的位置、排在後面），所以這裡記著伺服器的樣子（收了的、別人的改動照第幾步接上），
 // 收了之後畫面換成伺服器的樣子再跑一次還沒收的步，復原紀錄裡那一步的重做也換成伺服器做出來的。房間不一定照第幾步的順序說（別人的步可能在我的「收了」之後才到），
 // 接不上的先留著，接上了再換。
+// 換別人登入了（#447，ADR 0026）：打開的人（KeepUnsent.owner；不知道就用第一次連上的人）跟現在登入的不一樣，就只能看：
+// 不能改、不能記、什麼都不送（還沒傳的留在這台等本人，還沒送到的步不送，拿著的組不再報），畫面說這台換人登入了，這台存著的不清。
+// 三道比：房間斷了問「我是誰」（server-api 的 why()）、ready 帶這條連線的使用者 id（ready 之前聽到的先留著，id 對了才套）、
+// 分頁回到前面時看這台記著的登入的是誰（已登出的分頁、斷網時也擋得到）。本人再登入回來：連上了照舊能改、能記。
 
 import {
 	actionWhy,
@@ -84,7 +88,7 @@ class CloudPractice implements PracticeRights {
 	unsentRecords = $state.raw<ReadonlySet<string>>(new Set());
 }
 
-/** 房間連得上嗎（#260）：連著、斷網、伺服器沒回應、登入超過 30 天。 */
+/** 房間連得上嗎（#260）：連著、斷網、伺服器沒回應、登入超過 30 天、這台換別人登入了（#447）。 */
 export type RoomLink = 'online' | RoomDown;
 
 /** 這台存著還沒傳的放在哪（#260）：這支流程的 id、離線存放，和打開時這台已經存著的。 */
@@ -150,6 +154,14 @@ export class CloudSteps {
 	readonly #keep: KeepUnsent | null;
 	/** 上次寫進這台的那幾次的 id（#448）：存著的裡面有、這個分頁現在沒有的是它拿掉的；其他的是別的分頁的，留著。 */
 	#wrote = new Set<string>();
+	/** 打開這支的人的 id（#447）：跟現在登入的不一樣就是換人了。不知道是誰（修好 #442 之前存的）就用第一次連上的人。 */
+	#me: number | undefined;
+	/** 打招呼之後、伺服器說可以送步之前聽到的（#447）：ready 的 id 對了才套，換人了就不要；不在等 ready 是 null。 */
+	#early: RoomMessage[] | null = null;
+	/** 不再聽分頁回到前面、App 回到前景（關掉時叫）。 */
+	#stopLooking: () => void = () => {};
+	/** 關掉了（換流程）：看完這台登入的是誰才回來的不算。 */
+	#closed = false;
 	/** 這次打開記過了（加到主畫面的提醒只在第一次記之後看一次）。 */
 	#recordedOnce = false;
 	/** 房間連得上嗎（#260）。 */
@@ -192,6 +204,8 @@ export class CloudSteps {
 	runRefused = $state.raw<RunRefused | null>(null);
 	/** 斷線後又連上了（伺服器說可以送步，#261）：從離線副本打開的，流程檔接上換成最新的。 */
 	onback: () => void = () => {};
+	/** 換人了、本人連回來了（#447）：這台登入的是誰變了，流程檔接上（首頁重問「我是誰」，不清這台存的）。 */
+	onswitched: () => void = () => {};
 	/**
 	 * 斷線後連回來才知道有新版、或伺服器回答前改了（#368）：畫面可能是舊的（離線副本、斷線前的樣子）或有沒存的改動，流程檔接上換成伺服器上最新的。
 	 * lost 是沒送到、不算了的步有幾步（換的時候提示）。
@@ -210,6 +224,8 @@ export class CloudSteps {
 		this.#server = session.flow ? { flow: session.flow, step } : null;
 		this.role = role;
 		this.#keep = keep;
+		this.#me = keep?.owner;
+		room.me = this.#me;
 		this.offline = waiting;
 		session.practice = this.practice;
 		session.undoLog = this.undoLog;
@@ -227,6 +243,12 @@ export class CloudSteps {
 		this.#editing = !session.viewing && canEdit(role);
 		this.#hello();
 		session.onrecord = (before, after) => this.#recorded(before, after);
+		this.#stopLooking = lookWhenBack(() => void this.#lookWhoIsHere());
+	}
+
+	/** 這台換別人登入了（#447）：只能看。 */
+	get switched(): boolean {
+		return this.link === 'switched';
 	}
 
 	/** 已經知道有新版（被擋後換成最新的那支，#368）：打招呼的回答還沒到就先擋住，不能改、不能下載。 */
@@ -382,6 +404,8 @@ export class CloudSteps {
 
 	/** 換流程：不再收發。 */
 	close() {
+		this.#closed = true;
+		this.#stopLooking();
 		this.leaveRun();
 		this.#room.onmessage = () => {};
 		this.#room.onconnection = () => {};
@@ -444,9 +468,11 @@ export class CloudSteps {
 		// App 裡沒有重新整理，按畫面上的「更新」（#394）
 		const newVersion = host().shell.can(WEB_UPDATE_FEATURE) ? t.app_new_version_press_update() : t.cloud_new_version();
 		const block = this.editBlock;
-		this.#session.readOnly = block === 'new_version' ? newVersion : block === 'disconnected' ? t.cloud_offline() : block ? t.cloud_only_view() : '';
+		const switched = this.switched ? t.cloud_switched() : '';
+		this.#session.readOnly =
+			switched || (block === 'new_version' ? newVersion : block === 'disconnected' ? t.cloud_offline() : block ? t.cloud_only_view() : '');
 		// 有新版照樣能記（#368）：存著當沒傳的，更新後連上再傳
-		this.practice.cannotRecord = this.role === 'viewer' ? t.cloud_only_view() : '';
+		this.practice.cannotRecord = switched || (this.role === 'viewer' ? t.cloud_only_view() : '');
 		this.practice.ownRecordsOnly = this.role === 'recorder';
 	}
 
@@ -455,6 +481,7 @@ export class CloudSteps {
 	 * 都要現在的紀錄：第一次是拿流程之後、進房間之前別人記的、改的、刪的；連回來是斷線時的。
 	 */
 	#hello() {
+		this.#early = [];
 		this.#room.send({ kind: 'hello', fingerprint: CORE_FINGERPRINT, tabId: TAB_ID, seen: this.#seen, editing: this.#editing, records: true });
 	}
 
@@ -463,6 +490,9 @@ export class CloudSteps {
 	 * （記的從 #unsent 送，改、刪、救回放回 #amends）。已經斷著、只是原因變了：只換原因。
 	 */
 	#lost(why: RoomDown) {
+		this.#early = null;
+		// 換人了：只有本人連回來（ready 的 id 對了）才不算；之後斷網、換上來的人登出都還是換人了
+		if (why === 'switched' || this.switched) return this.#switch(false);
 		const signedOut = why === 'expired' && this.link !== 'expired';
 		this.link = why;
 		if (signedOut) this.onsignedout();
@@ -478,6 +508,42 @@ export class CloudSteps {
 		this.#touch();
 	}
 
+	/**
+	 * 換別人登入了（#447）：不能改、不能記、什麼都不送；送出去還沒回答的紀錄留著（跟斷線一樣），這台存的不清（不叫 onsignedout）。
+	 * hangUp：這條連線是換上來的人的，掛掉（房間不自己再連，本人回來時「現在再試」、分頁回到前面才連）；
+	 * 已經是換人了、又用換上來的人連上（例：網路斷了又回來）也一樣掛掉。
+	 */
+	#switch(hangUp: boolean) {
+		this.#early = null;
+		if (!this.switched) {
+			this.link = 'switched';
+			this.#ready = false;
+			this.syncing = false;
+			this.#amends = [...this.#pendingAmends()];
+			this.#batches = [];
+			this.offline = true;
+			this.#lock();
+			if (!this.#session.practicing()) this.#session.notice = t.cloud_switched();
+			this.#touch();
+			this.onswitched();
+		}
+		if (hangUp) this.#room.hangUp();
+	}
+
+	/**
+	 * 分頁回到前面、App 回到前景（#447）：看這台記著的登入的是誰（不用連房間，斷網、已登出的分頁也看得到）。
+	 * 是別人：斷著就是換人了；連著就掛掉，讓房間問伺服器「我是誰」（這台記的可能是舊的，例：別的分頁首頁寫的），換人了它會說。
+	 * 是打開的人、這個分頁是換人了的：再連一次（連上了照舊能改、能記）。
+	 */
+	async #lookWhoIsHere() {
+		const here = (await this.#keep?.store.signedInHere())?.me.id;
+		if (this.#closed || here === undefined || this.#me === undefined) return;
+		if (here === this.#me) {
+			if (this.switched) this.#room.retry();
+		} else if (this.offline) this.#switch(false);
+		else this.#room.hangUp();
+	}
+
 	#push(step: Queued) {
 		this.#queue = [...this.#queue, step];
 		if (this.#queue.length === 1) this.#sendHead();
@@ -491,9 +557,24 @@ export class CloudSteps {
 	}
 
 	#heard(m: RoomMessage) {
+		// ready 之前補上的別人的改動、現在的紀錄先留著（#447）：這條連線可能是換上來的人的（紀錄寫誰記的照他算）
+		if (this.#early && (m.kind === 'changed' || m.kind === 'current' || m.kind === 'records')) {
+			this.#early.push(m);
+			return;
+		}
+		// 換人了：只聽本人連回來的 ready
+		if (this.switched && m.kind !== 'ready') return;
 		if (m.kind === 'ready') {
-			this.#ready = true;
+			// 換人了（#447）：這條連線是別人的，ready 之前聽到的都不套，什麼都不送。舊的伺服器不帶 id：不比
+			const me = (m as { me?: number }).me;
+			if (me !== undefined && this.#me !== undefined && me !== this.#me) return this.#switch(true);
+			if (this.#me === undefined && me !== undefined) this.#room.me = this.#me = me;
+			if (this.switched) this.onswitched();
 			this.link = 'online';
+			const early = this.#early ?? [];
+			this.#early = null;
+			for (const e of early) this.#heard(e);
+			this.#ready = true;
 			const back = this.offline;
 			// 先當有新版擋著（knownNewVersion），伺服器卻讓進來了（例：伺服器換回舊版）：不擋了
 			if (this.newVersion) {
@@ -939,4 +1020,20 @@ export function withUnsent(flow: Flow, saved: UnsentRecords): Flow {
 		}
 	}
 	return putRecords(flow, [...byId.values()]);
+}
+
+/**
+ * 分頁回到前面（visibilitychange 變看得到、視窗拿到焦點）、App 回到前景（WKWebView 不一定發 visibilitychange）時叫 look；回不再聽。
+ */
+function lookWhenBack(look: () => void): () => void {
+	const visible = () => document.visibilityState === 'visible' && look();
+	const stopWaking = host().shell.on('foreground', look);
+	if (typeof document === 'undefined') return stopWaking;
+	document.addEventListener('visibilitychange', visible);
+	window.addEventListener('focus', look);
+	return () => {
+		stopWaking();
+		document.removeEventListener('visibilitychange', visible);
+		window.removeEventListener('focus', look);
+	};
 }

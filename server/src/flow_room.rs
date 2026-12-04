@@ -405,9 +405,12 @@ pub enum RoomRequest {
 #[ts(export)]
 pub enum RoomMessage {
     /// 指紋對了，可以送步：現在第幾步。上次看到之後別人的步在這之前補完（Changed 或 Current）。
+    /// me 是這條連線的使用者 id（#447）：分頁比對打開它的人，換人登入了就什麼都不送、變成只能看。
     Ready {
         #[ts(type = "number")]
         step: i64,
+        #[ts(type = "number")]
+        me: i64,
     },
     /// 指紋不一樣：有新版，請重新整理；不收步。
     NewVersion,
@@ -697,7 +700,14 @@ async fn serve(
     if want_records {
         tell(&mut socket, &records_now(&state, flow_id, user_id).await?).await?;
     }
-    tell(&mut socket, &RoomMessage::Ready { step: known }).await?;
+    tell(
+        &mut socket,
+        &RoomMessage::Ready {
+            step: known,
+            me: user_id,
+        },
+    )
+    .await?;
     let here = Here {
         conn,
         user_id,

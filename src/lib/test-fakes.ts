@@ -344,6 +344,8 @@ export interface FakeCloudFlow {
  * 房間（openRoom）照真的規則收步：指紋不是 fingerprint 就說有新版；被擋、要問沒帶回答退回並帶原因和伺服器的樣子；
  * 步驟 id 收過回原本的結果。送進房間的下一個 microtask 才處理、回答；holdRoom 設成 true 就先留著，releaseRoom() 才處理。
  * 網路（#260）：network() 讓開著的房間斷網、伺服器沒回應、登入過期（斷線帶原因），或又連上（重新打招呼）。
+ * 換人登入（#447）：改 state.signedIn 就像在別的分頁換人登入；房間連回來用那時登入的人連，ready 帶他的 id。
+ * 他連不上這支（沒權限）時跟真的一樣問為什麼：不是打開的人（room.me）就說換人了。hangUp() 掛掉這條連線、說為什麼。
  * 它帶著自己的假網路 adapter 一起換（斷網沒網路，其他瀏覽器都說有網路）；testEditor 拿這個伺服器就接上那個網路 adapter。
  * 一步收不收（改到同一個東西 #254、復原重做 #256、權限、步驟 id 收過、30 天）交給流程核心的 takeStep，跟真的伺服器同一套規則；
  * 步驟紀錄的時間用 Date.now()（測試可以用假時鐘撥）。
@@ -621,11 +623,26 @@ export function fakeServer(
 		tellPresent(r.flowId);
 		held = held.filter((h) => !down.has(h.room));
 	};
-	/** 斷線的房間連回來（房間重新打招呼）。 */
+	/**
+	 * 斷線的房間連回來（房間重新打招呼），用現在登入的人連（#447：換人登入了就是換上來的人）。
+	 * 現在登入的人連不上這支（沒權限，真的伺服器回 404）而且不是打開的人（room.me）：跟真的一樣問為什麼，說換人了，不連。
+	 */
 	const bringBack = (r: OpenRoom) => {
-		if (!down.delete(r.room)) return;
+		if (!down.has(r.room)) return;
+		// 別人在別的地方開的（joinAs）照舊是他
+		const email = r.elsewhere ? r.email : (state.signedIn ?? '');
+		const f = state.flows.find((g) => g.id === r.flowId);
+		if (f && !roleOf(f, email) && r.room.me !== undefined && userIdOf(email) !== r.room.me) return r.room.onconnection(false, 'switched');
+		down.delete(r.room);
+		r.email = email;
 		r.conn = nextConn++;
 		r.room.onconnection(true);
+	};
+	/** 房間斷了問為什麼（跟真的 openRoom 一樣的順序）：斷網、伺服器沒回應、沒登入、換人了（#447）；都不是是伺服器沒回應。 */
+	const whyDown = (r: OpenRoom): RoomDown => {
+		if (state.link !== 'online') return state.link;
+		if (!state.signedIn) return 'expired';
+		return r.room.me !== undefined && userIdOf(state.signedIn) !== r.room.me ? 'switched' : 'unreachable';
 	};
 	/** 斷掉這個人開著的房間。 */
 	const disconnect = (email = state.signedIn ?? '') => {
@@ -1042,7 +1059,6 @@ export function fakeServer(
 		},
 		openRoom(flowId) {
 			let ready = false;
-			const email = state.signedIn ?? '';
 			const room: FlowRoom = {
 				onmessage: () => {},
 				onconnection: () => {},
@@ -1051,7 +1067,16 @@ export function fakeServer(
 					if (state.link === 'online') bringBack(open);
 					else room.onconnection(false, state.link);
 				},
+				hangUp() {
+					// 跟真的一樣：關掉這條連線、問為什麼（換人了、沒登入、斷網）；都不是（伺服器沒回應）就自己再連
+					if (down.has(room)) return;
+					const why = whyDown(open);
+					cut(open, why);
+					if (why === 'unreachable' && state.link === 'online') queueMicrotask(() => bringBack(open));
+				},
 				send(sent) {
+					// 這條連線是誰（連回來時換成那時登入的人，#447）
+					const email = open.email;
 					// 跟真的一樣走 JSON（畫面上的 $state 也送得出去）
 					const request = JSON.parse(JSON.stringify(sent)) as RoomRequest;
 					const f = state.flows.find((g) => g.id === flowId);
@@ -1074,7 +1099,7 @@ export function fakeServer(
 							const records = (f.records ?? []).filter((r) => !r.gone).map((r) => cloudRecord(r, email));
 							deliver(room, () => ({ kind: 'records', records }));
 						}
-						deliver(room, () => (ready ? { kind: 'ready', step: f.step ?? 0 } : { kind: 'newVersion' }));
+						deliver(room, () => (ready ? { kind: 'ready', step: f.step ?? 0, me: userIdOf(email) } : { kind: 'newVersion' }));
 						if (!ready) return;
 						open.here = true;
 						open.editing = request.editing && editor;
@@ -1113,7 +1138,7 @@ export function fakeServer(
 					tellPresent(flowId);
 				}
 			};
-			const open: OpenRoom = { flowId, email, room, here: false, editing: false, tab: '', conn: nextConn++ };
+			const open: OpenRoom = { flowId, email: state.signedIn ?? '', room, here: false, editing: false, tab: '', conn: nextConn++ };
 			rooms.push(open);
 			// 斷著時開的房間：馬上連不上，等下一個 microtask 才說（跟真的一樣，說的時候房間已經接好了）
 			if (state.link !== 'online') {
@@ -1211,6 +1236,7 @@ export function fakeServer(
 		state.signedIn = email;
 		const room = server.openRoom(flowId);
 		state.signedIn = signedIn;
+		rooms.find((r) => r.room === room)!.elsewhere = true;
 		const heard: RoomMessage[] = [];
 		room.onmessage = (m) => heard.push(m);
 		room.send({ kind: 'hello', fingerprint: state.fingerprint, tabId: `tab-${email}`, seen: 0, editing, records: false });
@@ -1249,6 +1275,8 @@ interface OpenRoom {
 	sentBack?: number;
 	/** 這個連線的號碼（一起記全上的表記誰連著）：斷線連回來換一個新的（跟真的一樣是新的連線）。 */
 	conn: number;
+	/** 別人在別的地方開的（joinAs）：連回來照舊是他，不換成這台登入的人。 */
+	elsewhere?: boolean;
 }
 
 /** 手動撥的畫面時鐘：排到下一格的先記著，測試 step() 撥一格才跑。 */

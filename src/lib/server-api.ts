@@ -64,8 +64,8 @@ export type {
 	UserStatus
 };
 
-/** 房間斷線的原因（#260）：斷網、伺服器沒回應、登入超過 30 天（或在別的地方登出了）。 */
-export type RoomDown = 'offline' | 'unreachable' | 'expired';
+/** 房間斷線的原因（#260）：斷網、伺服器沒回應、登入超過 30 天（或在別的地方登出了）、這台換別人登入了（#447）。 */
+export type RoomDown = 'offline' | 'unreachable' | 'expired' | 'switched';
 
 /**
  * 一支雲端流程的房間（WebSocket）：送步、收伺服器的回答。第一次還沒連上時送的先排著，連上就送。
@@ -82,6 +82,13 @@ export interface FlowRoom {
 	retry(): void;
 	/** 不用了：關掉，不再重連。 */
 	close(): void;
+	/**
+	 * 打開這支流程的使用者的 id（#447）：斷線問為什麼時，登入的不是他就是換人了（'switched'），不問流程、不自己再連。
+	 * 不知道是誰是 undefined（照舊問流程）。
+	 */
+	me?: number;
+	/** 換人了（#447）：關掉這條連線、問為什麼（換人了就不自己再連）；「現在再試」、連上網路、App 回到前景照樣再連。 */
+	hangUp(): void;
 }
 
 /** 傳上雲端的流程（flow.json 的內容，不含音樂）最多幾個 byte：跟伺服器的 UPLOAD_LIMIT（server/src/lib.rs）一樣。 */
@@ -520,19 +527,27 @@ export function httpServer(base = '', network: NetworkAdapter = browserNetwork()
 					stopListening();
 					stopWaking();
 					socket?.close();
+				},
+				hangUp() {
+					socket?.close();
 				}
 			};
 			// 連上網路了：斷線的話馬上再連。斷網了：WebSocket 不一定馬上發現，自己關掉。
 			const stopListening = network.onChange(() => (network.online() ? room.retry() : socket?.close()));
 			// App 回到前景（#381）：切到背景時殼關掉的連線馬上連回來
 			const stopWaking = host().shell.on('foreground', () => room.retry());
-			/** 斷了：問問看為什麼（斷網、登入過期、被收回、流程被刪了（410）、伺服器沒回應）。 */
+			/**
+			 * 斷了：問問看為什麼（斷網、登入過期、換別人登入了、被收回、流程被刪了（410）、伺服器沒回應）。
+			 * 換人了先比（#447）：換上來的人沒權限時流程回 404，不能當成被收回。
+			 */
 			const why = async (): Promise<RoomDown | 'revoked' | 'deleted'> => {
 				if (!network.online()) return 'offline';
 				try {
 					const me = await fetch(`${base}/api/me`);
 					if (me.status === 401) return 'expired';
 					if (!me.ok) return 'unreachable';
+					const id = room.me === undefined ? undefined : ((await me.json()) as Partial<Me>).id;
+					if (id !== undefined && id !== room.me) return 'switched';
 					const flow = await fetch(`${base}/api/flows/${encodeURIComponent(flowId)}`);
 					if (flow.status === 410) return 'deleted';
 					return flow.status === 404 ? 'revoked' : 'unreachable';
@@ -576,8 +591,8 @@ export function httpServer(base = '', network: NetworkAdapter = browserNetwork()
 						if (reason === 'revoked' || reason === 'deleted') return room.onmessage({ kind: reason });
 						if (reason !== lastWhy) room.onconnection(false, reason);
 						lastWhy = reason;
-						// 登入過期：等重登，不自己再連（「現在再試」照樣能按）
-						if (reason !== 'expired') timer = setTimeout(connect, RECONNECT_MS[Math.min(tries++, RECONNECT_MS.length - 1)]);
+						// 登入過期、換人了：等重登，不自己再連（「現在再試」照樣能按）
+						if (reason !== 'expired' && reason !== 'switched') timer = setTimeout(connect, RECONNECT_MS[Math.min(tries++, RECONNECT_MS.length - 1)]);
 					});
 				};
 			};

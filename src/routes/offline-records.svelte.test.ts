@@ -320,6 +320,259 @@ describe('換別人登入（#442）', () => {
 	});
 });
 
+describe('開著的分頁換別人登入了（#447）：只能看，什麼都不送，這台存著的不清', () => {
+	const chen = { email: 'chen@example.com', name: '陳教練', isAdmin: false, password: pw };
+	const SWITCHED = '這台換別人登入了，這個分頁只能看。重新整理就用現在登入的人打開。';
+	/** 林教練（記錄者）開著王教練的「測試」；陳教練在這支流程是 role（沒給是沒有權限）。 */
+	const openWith = (role?: 'editor' | 'viewer', offline = fakeOfflineStore()) => {
+		const flow: FakeCloudFlow = { ...wangsFlow(), people: { [lin.email]: 'recorder', ...(role && { [chen.email]: role }) } };
+		return open(null, offline, fakeServer({ users: [lin, wang, chen], signedIn: lin.email, flows: [flow] }));
+	};
+	/** 陳教練在這台登入（別的分頁）：瀏覽器的登入換成他，首頁記下這台登入的是他。 */
+	async function chenSignsIn(s: Awaited<ReturnType<typeof open>>) {
+		s.state.signedIn = chen.email;
+		s.state.expired = false;
+		await s.offline.store.saveSignedInHere({ me: { id: 3, email: chen.email, name: chen.name, isAdmin: false }, cloudIds: ['c1'] });
+	}
+	/** 試著記一次：記不了（這台、伺服器都沒多）。 */
+	async function cannotRecord(s: Awaited<ReturnType<typeof open>>) {
+		const before = s.offline.of('c1', 1)?.records.length ?? 0;
+		await recordOne();
+		expect(s.offline.of('c1', 1)?.records.length ?? 0).toBe(before);
+		expect(stored(s)).toEqual([]);
+	}
+
+	it('斷線記一次、陳教練（編輯者）登入、連回來：伺服器沒收到，這台林教練名下還在；畫面寫換人了，不能改、不能記', async () => {
+		const s = await openWith('editor');
+		s.network('offline');
+		await settle();
+		await recordOne();
+		await chenSignsIn(s);
+		s.network('online');
+		await settle();
+
+		expect(stored(s)).toEqual([]);
+		expect(s.offline.of('c1', 1)!.records.length).toBe(1);
+		expect(bars()).toEqual([SWITCHED]);
+		expect(s.page.session.readOnly).toBe(SWITCHED);
+		expect(document.querySelector('.topbar .title')!.textContent).toContain('⚠ 換人登入了');
+		await cannotRecord(s);
+		// 這台存著的（陳教練的離線副本、這台登入的是誰）不清
+		expect(s.offline.copy('c1')).not.toBeNull();
+		expect(s.offline.signedInHere()?.me.id).toBe(3);
+	});
+
+	for (const net of ['online', 'offline'] as const) {
+		it(`林教練先登出（分頁變已登出）、陳教練才登入、回到那個分頁（${net === 'online' ? '有網路' : '斷網'}）：不能記，畫面寫換人了`, async () => {
+			const s = await openWith('editor');
+			s.network('expired');
+			await settle();
+			await recordOne();
+			expect(s.offline.of('c1', 1)!.records.length).toBe(1);
+			if (net === 'offline') s.network('offline');
+			await chenSignsIn(s);
+			document.dispatchEvent(new Event('visibilitychange'));
+			await settle();
+
+			expect(bars()).toEqual([SWITCHED]);
+			await cannotRecord(s);
+			expect(s.offline.of('c1', 1)!.records.length).toBe(1);
+		});
+	}
+
+	it('換人了之後網路斷了又回來（又用陳教練連上）：照樣掛掉，在場名單上沒有陳教練', async () => {
+		const s = await openWith('editor');
+		await chenSignsIn(s);
+		s.network('offline');
+		await settle();
+		s.network('online');
+		await settle();
+		expect(bars()).toEqual([SWITCHED]);
+		s.network('offline');
+		await settle();
+		s.network('online');
+		await settle();
+
+		expect(bars()).toEqual([SWITCHED]);
+		// 王教練這時打開：在場名單上沒有別人
+		const w = s.joinAs('c1', wang.email);
+		await settle();
+		const present = w.heard.filter((m) => m.kind === 'present').at(-1);
+		expect(present && present.kind === 'present' && present.people.map((p) => p.name)).toEqual([]);
+	});
+
+	it('連著的時候（沒斷線）陳教練登入、回到分頁：掛掉，在場名單上沒有林教練；林教練再登入回來、回到分頁：能記、傳得上去', async () => {
+		const s = await openWith('editor');
+		await chenSignsIn(s);
+		document.dispatchEvent(new Event('visibilitychange'));
+		await settle();
+		expect(bars()).toEqual([SWITCHED]);
+		const w = s.joinAs('c1', wang.email);
+		await settle();
+		const present = w.heard.filter((m) => m.kind === 'present').at(-1);
+		expect(present && present.kind === 'present' && present.people.map((p) => p.name)).toEqual([]);
+
+		s.state.signedIn = lin.email;
+		await s.offline.store.saveSignedInHere({ me: { id: 1, email: lin.email, name: lin.name, isAdmin: false }, cloudIds: ['c1'] });
+		document.dispatchEvent(new Event('visibilitychange'));
+		await settle();
+		await recordOne();
+		expect(stored(s).map((r) => r.by)).toEqual([lin.email]);
+	});
+
+	it('換人了的分頁按「首頁」：首頁是陳教練的，這台記著登入的還是陳教練（不寫回林教練）', async () => {
+		const s = await openWith('editor');
+		await chenSignsIn(s);
+		document.dispatchEvent(new Event('visibilitychange'));
+		await settle();
+		expect(bars()).toEqual([SWITCHED]);
+		await fireEvent.click(screen.getByRole('button', { name: '首頁' }));
+		await settle();
+		expect(s.offline.signedInHere()?.me.id).toBe(3);
+	});
+
+	it('陳教練沒有權限：不跳「收回了你的權限」，林教練的還在這台', async () => {
+		const s = await openWith();
+		s.network('offline');
+		await settle();
+		await recordOne();
+		await chenSignsIn(s);
+		s.network('online');
+		await settle();
+
+		expect(screen.queryByRole('dialog')).toBeNull();
+		expect(s.page.session.flow).not.toBeNull();
+		expect(bars()).toEqual([SWITCHED]);
+		expect(s.offline.of('c1', 1)!.records.length).toBe(1);
+		expect(s.offline.copy('c1')).not.toBeNull();
+	});
+
+	it('陳教練是檢視者：林教練的還在這台，不列進「沒存進去」', async () => {
+		const s = await openWith('viewer');
+		s.network('offline');
+		await settle();
+		await recordOne();
+		await chenSignsIn(s);
+		s.network('online');
+		await settle();
+
+		expect(bars()).toEqual([SWITCHED]);
+		expect(document.querySelector('.practice .dropped')).toBeNull();
+		expect(s.offline.of('c1', 1)!.records.length).toBe(1);
+		expect(s.offline.of('c1', 1)!.dropped).toEqual([]);
+	});
+
+	it('林教練再登入回來、回到分頁：連上，能記，紀錄用林教練的名義傳上去', async () => {
+		const s = await openWith('editor');
+		s.network('offline');
+		await settle();
+		await recordOne();
+		await chenSignsIn(s);
+		s.network('online');
+		await settle();
+		expect(bars()).toEqual([SWITCHED]);
+
+		s.state.signedIn = lin.email;
+		await s.offline.store.saveSignedInHere({ me: { id: 1, email: lin.email, name: lin.name, isAdmin: false }, cloudIds: ['c1'] });
+		document.dispatchEvent(new Event('visibilitychange'));
+		await settle();
+		expect(stored(s).map((r) => r.by)).toEqual([lin.email]);
+		expect(bars()).toEqual(['都傳上去了。']);
+		expect(s.page.session.readOnly).not.toBe(SWITCHED);
+		await recordOne('失敗');
+		expect(stored(s).map((r) => [r.attempt.marks, r.by])).toEqual([
+			[{ p1: '✓' }, lin.email],
+			[{ p1: '✗' }, lin.email]
+		]);
+		expect(s.offline.of('c1', 1)).toBeNull();
+	});
+
+	it('林教練傳過的：陳教練連上被擋、林教練回來，那幾次還是「自己記的」（不寫陳教練看到的名字）', async () => {
+		const s = await openWith('editor');
+		await recordOne();
+		expect(dayRow('第 1 組 小美')).toEqual(['✓··']);
+		s.network('offline');
+		await settle();
+		await chenSignsIn(s);
+		s.network('online');
+		await settle();
+		expect(dayRow('第 1 組 小美')).toEqual(['✓··']);
+
+		s.state.signedIn = lin.email;
+		await s.offline.store.saveSignedInHere({ me: { id: 1, email: lin.email, name: lin.name, isAdmin: false }, cloudIds: ['c1'] });
+		document.dispatchEvent(new Event('visibilitychange'));
+		await settle();
+		expect(dayRow('第 1 組 小美')).toEqual(['✓··']);
+	});
+
+	it('換人時全上表開著、點過格子：格子還在，存不了；林教練再登入回來就能存', async () => {
+		const s = await openWith('editor');
+		await fireEvent.click(screen.getByRole('button', { name: '＋ 記一次全上' }));
+		await settle();
+		const sheet = () => within(screen.getByRole('region', { name: '記一次全上' }));
+		const slot = () => sheet().getAllByRole('button', { name: /^第 1 組 小美 上法 / })[0];
+		await fireEvent.click(slot());
+		expect(slot().textContent).toBe('△');
+		s.network('offline');
+		await settle();
+		await chenSignsIn(s);
+		s.network('online');
+		await settle();
+
+		expect(bars()).toEqual([SWITCHED]);
+		expect(slot().textContent).toBe('△');
+		await fireEvent.click(sheet().getByRole('button', { name: /^存這次全上/ }));
+		await settle();
+		expect(stored(s)).toEqual([]);
+		expect(s.offline.of('c1', 1)).toBeNull();
+		expect(slot().textContent).toBe('△');
+
+		s.state.signedIn = lin.email;
+		await s.offline.store.saveSignedInHere({ me: { id: 1, email: lin.email, name: lin.name, isAdmin: false }, cloudIds: ['c1'] });
+		document.dispatchEvent(new Event('visibilitychange'));
+		await settle();
+		await fireEvent.click(sheet().getByRole('button', { name: /^存這次全上/ }));
+		await settle();
+		expect(screen.queryByRole('region', { name: '記一次全上' })).toBeNull();
+		expect(stored(s).length).toBeGreaterThan(0);
+		expect(new Set(stored(s).map((r) => r.by))).toEqual(new Set([lin.email]));
+		expect(stored(s).some((r) => r.attempt.marks.p1 === '△')).toBe(true);
+	});
+
+	it('不知道是誰打開的（「我是誰」沒給 id，修好 #442 之前那種）：第一次連上是林教練，換成陳教練才擋；紀錄照舊記在沒記是誰的那份', async () => {
+		const flow: FakeCloudFlow = { ...wangsFlow(), people: { [lin.email]: 'recorder', [chen.email]: 'editor' } };
+		const fake = fakeServer({ users: [lin, wang, chen], signedIn: lin.email, flows: [flow] });
+		const me = fake.server.me;
+		fake.server.me = async () => {
+			const who = await me();
+			return who && ({ ...who, id: undefined } as unknown as typeof who);
+		};
+		const s = await open(null, fakeOfflineStore(), fake);
+		s.network('offline');
+		await settle();
+		await recordOne();
+		expect(s.offline.of('c1')!.records.length).toBe(1);
+		await chenSignsIn(s);
+		s.network('online');
+		await settle();
+
+		expect(stored(s)).toEqual([]);
+		expect(bars()).toEqual([SWITCHED]);
+		expect(s.offline.of('c1')!.records.length).toBe(1);
+	});
+
+	it('登入過期、沒有別人登入：回到分頁照舊能看、能記', async () => {
+		const s = await openWith('editor');
+		s.network('expired');
+		await settle();
+		document.dispatchEvent(new Event('visibilitychange'));
+		await settle();
+		await recordOne();
+		expect(bars()).toEqual(['登入超過 30 天了：還有 1 筆沒傳，再登入一次就會傳。 再登入']);
+		expect(s.offline.of('c1', 1)!.records.length).toBe(1);
+	});
+});
+
 describe('首頁、登出', () => {
 	it('首頁雲端流程那一列右邊「N 筆沒傳」', async () => {
 		const offline = fakeOfflineStore({ unsent: [unsentOf('c1', '測試', 2)] });

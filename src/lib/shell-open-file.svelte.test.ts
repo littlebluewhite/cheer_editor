@@ -29,7 +29,9 @@ function handingShell(handed: { name: string; bytes: Uint8Array } | null, featur
 			return r;
 		},
 		on(name, fn) {
-			if (name === 'fileOpened') listener = () => fn(null);
+			// 只聽「打開了檔案」；別的（例：回到前景）不聽，不再聽時也不動它
+			if (name !== 'fileOpened') return () => {};
+			listener = () => fn(null);
 			return () => (listener = null);
 		}
 	};

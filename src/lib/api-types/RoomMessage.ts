@@ -9,7 +9,7 @@ import type { SentBack } from "./SentBack";
 /**
  * 伺服器送給用戶端的。
  */
-export type RoomMessage = { "kind": "ready", step: number, } | { "kind": "newVersion" } | { "kind": "accepted", stepId: string, step: number, change?: unknown, } | { "kind": "rejected", stepId: string, why: SentBack, message: string, by?: string, 
+export type RoomMessage = { "kind": "ready", step: number, me: number, } | { "kind": "newVersion" } | { "kind": "accepted", stepId: string, step: number, change?: unknown, } | { "kind": "rejected", stepId: string, why: SentBack, message: string, by?: string, 
 /**
  * by（或 why 裡復原時的 by）就是我自己：同一個帳號在另一個分頁、另一台裝置，照使用者 id 比（#436 U145）。
  */

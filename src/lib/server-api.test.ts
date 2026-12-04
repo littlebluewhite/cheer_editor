@@ -33,7 +33,7 @@ describe('傳上雲端：流程太大', () => {
 
 describe('房間連不上：被收回、被刪掉', () => {
 	/** 連房間的 WebSocket 都被伺服器拒絕（馬上關掉）；回開過幾次。 */
-	function refusedRoom(flowStatus: number) {
+	function refusedRoom(flowStatus: number, me: object = {}) {
 		let opened = 0;
 		class Refused {
 			onopen: (() => void) | null = null;
@@ -47,11 +47,9 @@ describe('房間連不上：被收回、被刪掉', () => {
 		}
 		vi.stubGlobal('WebSocket', Refused);
 		vi.stubGlobal('location', { href: 'https://cheer.example/' });
-		vi.stubGlobal(
-			'fetch',
-			vi.fn(async (url: string) => new Response('{}', { status: url.endsWith('/api/me') ? 200 : flowStatus }))
-		);
-		return { opened: () => opened };
+		const fetch = vi.fn(async (url: string) => (url.endsWith('/api/me') ? Response.json(me) : new Response('{}', { status: flowStatus })));
+		vi.stubGlobal('fetch', fetch);
+		return { opened: () => opened, fetch };
 	}
 
 	for (const [status, kind] of [
@@ -70,6 +68,32 @@ describe('房間連不上：被收回、被刪掉', () => {
 			vi.useRealTimers();
 		});
 	}
+
+	it('換別人登入了（#447）：問「我是誰」的 id 不是打開的人：說換人了，不問流程（沒權限的 404 不當成被收回）、不自己再連', async () => {
+		vi.useFakeTimers();
+		const ws = refusedRoom(404, { id: 2, email: 'lin@example.com', name: '林教練', isAdmin: false });
+		const room = httpServer('', fakeNetwork().network).openRoom('c1');
+		room.me = 1;
+		const heard: unknown[] = [];
+		room.onmessage = (m) => heard.push(m);
+		room.onconnection = (connected, why) => heard.push([connected, why]);
+		await vi.advanceTimersByTimeAsync(30_000);
+		expect(heard).toEqual([[false, 'switched']]);
+		expect(ws.opened()).toBe(1);
+		expect(ws.fetch.mock.calls.map(([url]) => url)).toEqual(['/api/me']);
+		vi.useRealTimers();
+	});
+
+	it('換別人登入了，但還不知道是誰打開的（me 沒給）：照舊問流程', async () => {
+		vi.useFakeTimers();
+		refusedRoom(404, { id: 2, email: 'lin@example.com', name: '林教練', isAdmin: false });
+		const room = httpServer('', fakeNetwork().network).openRoom('c1');
+		const heard: unknown[] = [];
+		room.onmessage = (m) => heard.push(m);
+		await vi.advanceTimersByTimeAsync(30_000);
+		expect(heard).toEqual([{ kind: 'revoked' }]);
+		vi.useRealTimers();
+	});
 });
 
 describe('房間問網路 adapter：有沒有網路', () => {
@@ -141,6 +165,24 @@ describe('房間問網路 adapter：有沒有網路', () => {
 		s.sockets[0].close();
 		await vi.advanceTimersByTimeAsync(0);
 		expect(s.heard).toEqual([[false, 'unreachable']]);
+		s.room.close();
+		vi.useRealTimers();
+	});
+
+	it('掛斷（hangUp，#447）：只關這條連線、問為什麼；換人了不自己再連，「現在再試」照樣連', async () => {
+		vi.useFakeTimers();
+		const s = openRoom(async () => Response.json({ id: 2, email: 'lin@example.com', name: '林教練', isAdmin: false }));
+		s.room.me = 1;
+		await vi.advanceTimersByTimeAsync(0);
+		expect(s.heard).toEqual([]);
+		s.room.hangUp();
+		await vi.advanceTimersByTimeAsync(30_000);
+		expect(s.heard).toEqual([[false, 'switched']]);
+		expect(s.sockets).toHaveLength(1);
+		s.room.retry();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(s.sockets).toHaveLength(2);
+		expect(s.heard).toEqual([[false, 'switched'], [true]]);
 		s.room.close();
 		vi.useRealTimers();
 	});

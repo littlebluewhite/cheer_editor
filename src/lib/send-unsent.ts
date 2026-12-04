@@ -1,7 +1,7 @@
 // 要求刪除帳號前，把這台還沒傳的成功率紀錄傳上去（#370）。紀錄只從流程的房間送（ADR 0011），平常是打開那支流程時
 // CloudSteps 連上就傳；帳號頁沒有打開的流程，所以這裡一支一支連房間：打招呼（不在編輯、不要紀錄），可以送了就送
 // 記的那幾次、再照先後送改、刪、救回（跟 CloudSteps 連上時一樣），伺服器回答了才算傳了。
-// 傳不上去就留在這台：斷線、有新版、被收回、流程被刪了都不再等；伺服器沒收的那幾次（例：動作被刪了）、沒照做的刪和救回（例：記錄者刪別人記的）也留著。
+// 傳不上去就留在這台：斷線、有新版、被收回、流程被刪了、這條連線不是這台以為登入的人（#447）都不再等；伺服器沒收的那幾次（例：動作被刪了）、沒照做的刪和救回（例：記錄者刪別人記的）也留著。
 // 傳完從這台現在存著的拿掉伺服器回答了的（傳的時候別的分頁又記的留著），帳號頁再讀一次還剩幾筆。
 
 import { CORE_FINGERPRINT } from '#lib/core-fingerprint.js';
@@ -11,7 +11,7 @@ import type { CloudRecord, FlowRoom, ServerAdapter } from '#lib/server-api.js';
 /** 這台這個使用者（owner）每支流程還沒傳的都試著傳一次；傳不上去的留在這台。別人記的不傳（#442）。 */
 export async function sendUnsent(server: Pick<ServerAdapter, 'openRoom'>, store: OfflineStore, owner: number | null): Promise<void> {
 	for (const u of await unsentFlows(store, owner)) {
-		const answered = await sendFlow(server.openRoom(u.flowId), u);
+		const answered = await sendFlow(server.openRoom(u.flowId), u, owner);
 		await store.updateUnsent(u.flowId, u.owner, (now) => now && withoutSent(now, u, answered));
 	}
 }
@@ -53,8 +53,11 @@ function withoutSent(now: UnsentRecords, sent: UnsentRecords, answered: Answered
 	};
 }
 
-/** 一支流程：連上送完，回伺服器回答了的（沒回答的、沒收的、沒照做的留在這台）。 */
-function sendFlow(room: FlowRoom, u: UnsentRecords): Promise<Answered> {
+/**
+ * 一支流程：連上送完，回伺服器回答了的（沒回答的、沒收的、沒照做的留在這台）。
+ * owner 是這些紀錄算誰記的：伺服器說這條連線是別人（瀏覽器已經換人登入，#447）就不送。
+ */
+function sendFlow(room: FlowRoom, u: UnsentRecords, owner: number | null): Promise<Answered> {
 	const answered: Answered = { recorded: new Set(), amends: new Map() };
 	/** 送出去、等回答的（伺服器照順序回）：記的那一批是 'record'，改、刪、救回是第幾批。 */
 	const waiting: ('record' | number)[] = [];
@@ -70,6 +73,9 @@ function sendFlow(room: FlowRoom, u: UnsentRecords): Promise<Answered> {
 		};
 		room.onmessage = (m) => {
 			if (m.kind === 'ready') {
+				// 舊的伺服器不帶 id：不比
+				const me = (m as { me?: number }).me;
+				if (me !== undefined && me !== owner) return finish();
 				if (u.records.length) {
 					waiting.push('record');
 					room.send({ kind: 'record', attempts: u.records.map((r) => r.record) });

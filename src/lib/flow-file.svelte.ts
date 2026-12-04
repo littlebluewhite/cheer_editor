@@ -602,6 +602,8 @@ export class FlowFile {
 			await this.#editor.home.signedOut();
 			if (this.cloud === cloud && !this.#editor.session.practicing()) this.#editor.session.notice = this.#editor.home.signedOutWhy;
 		};
+		// 換別人登入了、本人連回來了（#447）：首頁重問登入的是誰（回首頁時列對的人的、記下對的人），這台存的不清
+		cloud.onswitched = () => void this.#editor.home.load();
 		// 從離線副本打開的：連上了就換成最新的
 		// 換上之前再問一次還開著這支（等的時候回首頁了就不換）
 		const stillOpen = () => this.cloud === cloud;
