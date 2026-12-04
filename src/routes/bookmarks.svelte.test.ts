@@ -43,6 +43,24 @@ describe('編輯頁上的書籤', () => {
 		expect(saves).toHaveLength(1);
 	});
 
+	it.each(['新增', '改名'])('%s書籤打到一半切到練習，回編排後可以接著存', async (operation) => {
+		const { session } = setup();
+		if (operation === '新增') {
+			await fireEvent.click(screen.getByRole('button', { name: /存成書籤/ }));
+		} else {
+			await fireEvent.click(screen.getByRole('button', { name: '管理' }));
+			await fireEvent.click(screen.getByRole('button', { name: '改書籤「翻騰」的名字' }));
+		}
+		const name = () => screen.queryByRole<HTMLInputElement>('textbox', { name: '書籤名字' });
+		await fireEvent.input(name()!, { target: { value: '反手接' } });
+		await fireEvent.click(screen.getByRole('button', { name: '練習' }));
+		expect(name()).toBeNull();
+		await fireEvent.click(screen.getByRole('button', { name: '編排' }));
+		expect(name()?.value).toBe('反手接');
+		await fireEvent.keyDown(name()!, { key: 'Enter' });
+		expect(session.flow!.bookmarks?.map((b) => b.name)).toEqual(operation === '新增' ? ['翻騰', '反手接'] : ['反手接']);
+	});
+
 	it('書籤名字打到一半開另一支流程：打的名字不帶到新的流程', async () => {
 		setup();
 		await fireEvent.click(screen.getByRole('button', { name: /存成書籤/ }));

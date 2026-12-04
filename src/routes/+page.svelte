@@ -613,7 +613,7 @@
 				(clipped && name.offsetWidth < 8 * parseFloat(getComputedStyle(name).fontSize));
 			slot.hidden = hidden;
 		});
-		for (const el of [bar, name, slot.parentElement!, bar.querySelector('.actions')!]) ro.observe(el);
+		for (const el of [bar, name, slot.closest('.transport')!, bar.querySelector('.actions')!]) ro.observe(el);
 		return () => ro.disconnect();
 	}
 	let windowH = $state(0);
@@ -1042,7 +1042,6 @@
 					{/if}
 					<button type="button" class="step" aria-label={m.editor_next_eight()} onclick={() => playback.step(1, true)}>›</button>
 				{:else}
-					<div class="board">{@render board()}</div>
 					{@render toggles()}
 					<!-- 換一支流程就重開：打到一半的書籤名字不帶過去 -->
 					{#key opened}<Bookmarks place="bar" bind:this={bookmarkBar} />{/key}
@@ -1154,9 +1153,13 @@
 					disabled={(!flow.segments.length && !playback.playing) || musicLoading}
 					onclick={() => playback.toggle()}><Icon name={playback.playing ? 'pause' : 'play'} size={18} /></button
 				>
-				{#if view === 'practice'}
+				{#if !narrow || view === 'practice'}
 					<div class="board">{@render board()}</div>
-				{:else}
+				{/if}
+				{#if !narrow}
+					<!-- 切到練習只收起編排控制，回來還能接著打書籤名字。 -->
+					<div class="arrange-controls" hidden={view === 'practice'}>{@render arrangeControls()}</div>
+				{:else if view === 'edit'}
 					{@render arrangeControls()}
 				{/if}
 			</div>
@@ -2709,6 +2712,9 @@
 		display: flex;
 		align-items: center;
 		gap: 10px;
+	}
+	.arrange-controls:not([hidden]) {
+		display: contents;
 	}
 	.play {
 		width: 40px;

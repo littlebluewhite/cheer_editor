@@ -66,9 +66,11 @@ describe('練習：記錄頁記分段練', () => {
 		editor.playback.setMetronome(true);
 		render(Page, props);
 		await fireEvent.click(screen.getByRole('button', { name: '播放' }));
-		const clips = engine.clips;
+		const startedAt = engine.clips[0].when;
+		const playClip = vi.spyOn(engine, 'playClip');
+		const stopAll = vi.spyOn(engine, 'stopAll');
 		await toPractice();
-		engine.time = engine.audible = clips[0].when + 6.4;
+		engine.time = engine.audible = startedAt + 6.4;
 		frames.step();
 		await flush();
 		expect(screen.getByLabelText('目前位置').textContent).toBe('音樂 1 3-1');
@@ -77,11 +79,12 @@ describe('練習：記錄頁記分段練', () => {
 		await fireEvent.click(card(who).getByRole('button', { name: '全部 ✓ 存' }));
 		expect(dayRow(who)).toEqual(['✓✓△']);
 		await toArrange();
-		expect(engine.clips).toBe(clips);
 		expect((screen.getByLabelText('節拍器') as HTMLInputElement).checked).toBe(true);
 		expect((screen.getByLabelText('重複') as HTMLInputElement).checked).toBe(true);
 		expect((screen.getByLabelText('播放速度') as HTMLSelectElement).value).toBe('0.5');
 		await toPractice();
+		expect(playClip).not.toHaveBeenCalled();
+		expect(stopAll).not.toHaveBeenCalled();
 		await fireEvent.click(screen.getByRole('button', { name: '暫停' }));
 		expect(engine.clips).toEqual([]);
 		await fireEvent.click(screen.getByRole('button', { name: '播放' }));
