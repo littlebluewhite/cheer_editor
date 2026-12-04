@@ -140,7 +140,8 @@
 						>
 					</p>
 				{/if}
-				<button type="button" onclick={() => cloud?.dismissDropped()}>{t.practice_got_it()}</button>
+				<!-- 換別人登入了（#447）：那份是打開的人的，換上來的人清不掉 -->
+				<button type="button" disabled={cloud?.switched} onclick={() => cloud?.dismissDropped()}>{t.practice_got_it()}</button>
 			</div>
 			<table>
 				<thead

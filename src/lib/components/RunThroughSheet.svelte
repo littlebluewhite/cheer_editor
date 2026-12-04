@@ -35,6 +35,8 @@
 	const session = getEditorSession();
 	/** 一起記全上（雲端流程能記的人）；本機流程是 null。 */
 	const together = session.practice.cannotRecord ? null : getEditor().file.cloud;
+	/** 開著時不能記了（換別人登入了，#447）：格子、沒做、拿哪幾組都按不動，點過的照舊看得到，等本人回來。 */
+	const frozen = $derived(!!session.practice.cannotRecord);
 	/**
 	 * 這次全上：id、日期、開的時間（手機的時間，一天裡的全上照它排第幾次）。加入的用開的人的；
 	 * 雲端流程開新的先發 id（報給伺服器，別人加入用同一個）。
@@ -201,7 +203,7 @@
 		<div class="picks" role="group" aria-label={t.run_through_my_groups()}>
 			<span class="picks-label">{t.run_through_my_groups()}</span>
 			{#each keys as key (key)}
-				<button type="button" aria-pressed={myKeys.includes(key)} onclick={() => pick(key)}
+				<button type="button" aria-pressed={myKeys.includes(key)} disabled={frozen} onclick={() => pick(key)}
 					>{whyText(runKeyLabel(flow, key))}{' '}<small>{pickText(key)}</small></button
 				>
 			{/each}
@@ -219,9 +221,14 @@
 				<h4><span class="swatch" style:--c={actionColor(action)}></span>{whyText(actionWhy(action))}</h4>
 				<!-- 按鈕不印：紙上寫出這個動作沒做，不是沒填（U20） -->
 				{#if off}<span class="print-only">{t.run_through_skipped()}</span>{/if}
-				<button type="button" class="stop" aria-pressed={off} onclick={() => table.toggleSkip(action.id)}>{t.run_through_not_done()}</button>
+				<button type="button" class="stop" aria-pressed={off} disabled={frozen} onclick={() => table.toggleSkip(action.id)}>{t.run_through_not_done()}</button>
 				{#if index < blocks.length - 1}
-					<button type="button" class="stop" aria-pressed={table.restSkipped(action.id)} onclick={() => table.toggleRest(action.id)}
+					<button
+						type="button"
+						class="stop"
+						aria-pressed={table.restSkipped(action.id)}
+						disabled={frozen}
+						onclick={() => table.toggleRest(action.id)}
 						>{t.run_through_rest_not_done()}</button
 					>
 				{/if}
@@ -251,7 +258,7 @@
 												type="button"
 												class="slot {m === '✓' ? 'ok' : m === '△' ? 'minor' : m === '✗' ? 'fail' : ''}"
 												aria-label="{whyText(col.name)} {phaseText(p)} {markLabel(m)}"
-												disabled={m === null}
+												disabled={m === null || frozen}
 												onclick={() => tap(action, col.who, p.id)}>{m ?? ''}</button
 											>
 										{:else}

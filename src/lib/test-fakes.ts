@@ -1059,17 +1059,19 @@ export function fakeServer(
 		},
 		openRoom(flowId) {
 			let ready = false;
+			/** 關掉了（有新版、離開）：跟真的一樣，之後再試、掛掉都不理。 */
+			let closed = false;
 			const room: FlowRoom = {
 				onmessage: () => {},
 				onconnection: () => {},
 				retry() {
-					if (!down.has(room)) return;
+					if (closed || !down.has(room)) return;
 					if (state.link === 'online') bringBack(open);
 					else room.onconnection(false, state.link);
 				},
 				hangUp() {
 					// 跟真的一樣：關掉這條連線、問為什麼（換人了、沒登入、斷網）；都不是（伺服器沒回應）就自己再連
-					if (down.has(room)) return;
+					if (closed || down.has(room)) return;
 					const why = whyDown(open);
 					cut(open, why);
 					if (why === 'unreachable' && state.link === 'online') queueMicrotask(() => bringBack(open));
@@ -1132,6 +1134,7 @@ export function fakeServer(
 					}
 				},
 				close() {
+					closed = true;
 					const i = rooms.findIndex((r) => r.room === room);
 					if (i >= 0 && !down.has(room)) runDisconnect(rooms[i]);
 					if (i >= 0) rooms.splice(i, 1);
