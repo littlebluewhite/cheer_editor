@@ -49,7 +49,7 @@ import { createFakeVideoEncoder } from '#lib/video/fake-encoder.js';
 import type { Measure } from '#lib/video/layout.js';
 import { domPendingInput, type PendingInput } from '#lib/pending-input.js';
 import { animationFrame } from '#lib/playback.svelte.js';
-import type { OpenTabChannel, TabMessage } from '#lib/tab-channel.js';
+import type { OpenTabChannel, TabChannel, TabLocks, TabMessage } from '#lib/tab-channel.js';
 import type { NetworkAdapter } from '#lib/network.js';
 import {
 	isEmptyUnsent,
@@ -227,26 +227,53 @@ export function fakeOfflineStore(init: { unsent?: UnsentRecords[]; volatile?: bo
 	return { store, all, of, copy, copyIds, audioOf, signedInHere: () => here };
 }
 
+/** 假的分頁（fakeTabs 開的一個頻道）：asleep = 睡著了（聽不到、也不回答，鎖照樣拿著）。 */
+export type FakeTab = TabChannel & { asleep: boolean };
+
 /**
  * 假的分頁頻道：同一個 fakeTabs() 開的頻道就像同一個瀏覽器的分頁，互相聽得到（自己送的自己收不到），送了馬上收到。
- * 每個分頁的編輯器 module 放同一個進去。
+ * 每個分頁的編輯器 module 放同一個進去。opened：開過的分頁，照開的順序（測試拿來讓它睡著、直接關掉）。
+ * locks：有沒有瀏覽器的鎖（預設沒有，像 Safari 15.4 以前）。有的話同一個 fakeTabs() 的分頁共用；
+ * 分頁的 close()（頁面拆掉、分頁關了、被系統收掉）放開它拿著的鎖，不用說「不編了」。hold(id)：沒有編輯器的分頁拿著那支的鎖。
  */
-export function fakeTabs(): OpenTabChannel {
+export function fakeTabs({ locks = false } = {}): OpenTabChannel & { opened: FakeTab[]; hold(id: string): void } {
 	const open = new Set<Set<(message: TabMessage) => void>>();
-	return () => {
+	/** 拿著的鎖（草稿 id → 哪個分頁拿著）。 */
+	const held = new Map<string, object>();
+	const opened: FakeTab[] = [];
+	const lockFor = (owner: object): TabLocks => ({
+		async take(id) {
+			if (held.has(id)) return null;
+			held.set(id, owner);
+			return () => void (held.get(id) === owner && held.delete(id));
+		},
+		held: async () => new Set(held.keys())
+	});
+	const openTab = () => {
 		const listeners = new Set<(message: TabMessage) => void>();
 		open.add(listeners);
-		return {
+		const tab: FakeTab = {
+			asleep: false,
 			post(message) {
+				if (tab.asleep) return;
 				for (const other of open) if (other !== listeners) for (const on of [...other]) on(message);
 			},
 			listen(on) {
-				listeners.add(on);
-				return () => void listeners.delete(on);
+				const heard = (message: TabMessage) => void (tab.asleep || on(message));
+				listeners.add(heard);
+				return () => void listeners.delete(heard);
 			},
-			close: () => void open.delete(listeners)
+			close() {
+				open.delete(listeners);
+				for (const [id, owner] of held) if (owner === tab) held.delete(id);
+			},
+			locks: null
 		};
+		if (locks) tab.locks = lockFor(tab);
+		opened.push(tab);
+		return tab;
 	};
+	return Object.assign(openTab, { opened, hold: (id: string) => void held.set(id, {}) });
 }
 
 /** 假的解碼：每個音樂檔都是 30 秒、沒有波形。 */
