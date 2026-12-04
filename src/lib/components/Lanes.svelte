@@ -457,6 +457,10 @@
 	});
 </script>
 
+{#snippet resizeGrip()}
+	<span class="rz" data-resize data-edit title={msg.timeline_resize_hint()}></span>
+{/snippet}
+
 {#each flow.members as m, i (m.id)}
 	{@const tracks = cues[m.id].tracks}
 	<div
@@ -551,7 +555,13 @@
 								style:height={`${TRACK_H - 1}px`}>{whyText(cueWordWhy(c.kind, c.word))}</span
 							>
 						{/each}
-						<span class="rz" data-resize data-edit title={msg.timeline_resize_hint()}></span>
+						{#if p.action.id === selectedActionId}
+							<!-- 選中的才不讓手指捲畫面（手指拖得動）：放一塊蓋滿色條的，把手在它裡面。不改色條本身的 touch-action：
+							     連加動作每次換選 40 條，Chrome 播放時每格重分合成層會越來越慢（#450） -->
+							<span class="touch-hold" data-touch-hold>{@render resizeGrip()}</span>
+						{:else}
+							{@render resizeGrip()}
+						{/if}
 					</button>
 					{#if d?.mode === 'resize' && d.memberId === m.id && resizeReadout}
 						<span
@@ -733,8 +743,10 @@
 		/* --tint：有辨識色時左邊那條大類的顏色（取代下緣的陰影）。 */
 		box-shadow: var(--tint, inset 0 -2px 0 rgba(0, 0, 0, 0.14));
 	}
-	/* 選中的才不讓手指捲畫面（手指拖得動）；沒選中的手指一滑是捲動。 */
-	.bar.selected {
+	/* 選中的才不讓手指捲畫面（手指拖得動）；沒選中的手指一滑是捲動。蓋滿選中色條的一塊，不改色條本身（#450）。 */
+	.touch-hold {
+		position: absolute;
+		inset: 0;
 		touch-action: none;
 	}
 	.bar:hover {
