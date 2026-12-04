@@ -5,6 +5,7 @@ import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import {
 	addSegment,
+	loadSegmentAudio,
 	readFlowFile,
 	recordAttempt,
 	writeFlowFile,
@@ -13,7 +14,8 @@ import {
 	type NewAttempt
 } from '#lib/core';
 import { flowOf, pyramidSample } from '#lib/test-flows.js';
-import { editorPage, fakeTabs, fromMenu, openFile, practiceFlow, flush, testEditor } from '#lib/test-fakes.js';
+import { createFakeEngine } from '#lib/audio/fake-engine.js';
+import { editorPage, fakeTabs, fromMenu, manualFrames, openFile, practiceFlow, flush, testEditor } from '#lib/test-fakes.js';
 import { localDate } from '#lib/local-date.js';
 import Page from './+page.svelte';
 
@@ -54,6 +56,38 @@ const disabled = (button: HTMLElement) => (button as HTMLButtonElement).disabled
 const save = (who: string) => fireEvent.click(card(who).getByRole('button', { name: '存這一次' }));
 
 describe('練習：記錄頁記分段練', () => {
+	it('從編排切到練習可以邊播邊記，播到下一個動作仍能補記上一個', async () => {
+		const engine = createFakeEngine();
+		const frames = manualFrames();
+		const flow = flowOf(loadSegmentAudio(practiceFlow(), 's1', 'practice.mp3'));
+		const { props, editor } = editorPage(flow, { createEngine: () => engine, nextFrame: frames.nextFrame });
+		editor.playback.setRange(3.2, 9.6);
+		editor.playback.setRate(0.5);
+		editor.playback.setMetronome(true);
+		render(Page, props);
+		await fireEvent.click(screen.getByRole('button', { name: '播放' }));
+		const clips = engine.clips;
+		await toPractice();
+		engine.time = engine.audible = clips[0].when + 6.4;
+		frames.step();
+		await flush();
+		expect(screen.getByLabelText('目前位置').textContent).toBe('音樂 1 3-1');
+		const who = '第 1 組 小美';
+		await tap(who, '下法', '小失誤');
+		await fireEvent.click(card(who).getByRole('button', { name: '全部 ✓ 存' }));
+		expect(dayRow(who)).toEqual(['✓✓△']);
+		await toArrange();
+		expect(engine.clips).toBe(clips);
+		expect((screen.getByLabelText('節拍器') as HTMLInputElement).checked).toBe(true);
+		expect((screen.getByLabelText('重複') as HTMLInputElement).checked).toBe(true);
+		expect((screen.getByLabelText('播放速度') as HTMLSelectElement).value).toBe('0.5');
+		await toPractice();
+		await fireEvent.click(screen.getByRole('button', { name: '暫停' }));
+		expect(engine.clips).toEqual([]);
+		await fireEvent.click(screen.getByRole('button', { name: '播放' }));
+		expect(engine.clips).toHaveLength(1);
+	});
+
 	it('開另一個檔：點了還沒存的記號不帶過去', async () => {
 		await practice();
 		await tap('第 1 組 小美', '上法', '成功');
@@ -570,7 +604,9 @@ describe('練習：總表', () => {
 
 		it('存這次全上：做到 Lib 就停了，Lib 第 2 組下法 ✗；總表只看全上多一次 ✗，騰翻沒有多；明細標著全上', async () => {
 			await openSheet();
+			await fireEvent.click(screen.getByRole('button', { name: '播放' }));
 			await tapSlot('第 2 組 小芳', '下法', 2);
+			await fireEvent.click(screen.getByRole('button', { name: '暫停' }));
 			await fireEvent.click(stopped('騰翻'));
 			await fireEvent.click(screen.getByRole('button', { name: '存這次全上' }));
 

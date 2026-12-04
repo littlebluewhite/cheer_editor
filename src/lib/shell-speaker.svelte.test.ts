@@ -36,6 +36,7 @@ function setup() {
 	const frames = manualFrames();
 	const { editor, session } = testEditor(sample(), { createEngine: () => engine, nextFrame: frames.nextFrame });
 	const { playback } = editor;
+	playback.setMetronome(true);
 	onTestFinished(playback.followSpeaker());
 	/** 喇叭播到第一拍後 sec 秒時，上方列寫的播放頭位置。 */
 	const positionAt = (sec: number) => {

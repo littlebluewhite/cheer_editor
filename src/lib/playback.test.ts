@@ -29,12 +29,13 @@ function sample(): Flow {
 	return flow;
 }
 
-/** 編輯器 module 帶著假的音訊引擎和手動撥的畫面時鐘。 */
+/** 打開節拍器，用第一拍的聲音當作手動畫面時鐘的起點。 */
 function setup(flow: Flow = sample()) {
 	const engine = createFakeEngine();
 	const frames = manualFrames();
 	const { editor, session } = testEditor(flow, { createEngine: () => engine, nextFrame: frames.nextFrame });
 	const { playback } = editor;
+	playback.setMetronome(true);
 	/** 上方列寫的播放頭位置（例：音樂 1 3-5&）。 */
 	const position = () => whyText(positionWhy(session.flow!, playback.sec));
 	return { session, playback, engine, frames, position };
@@ -279,7 +280,7 @@ describe('播放：播放、暫停、從哪裡播', () => {
 		expect(position()).toBe('音樂 1 4-1');
 	});
 
-	it('播放中拖人（停到整拍）、試聽、切到練習：停在原地，不回起播點', () => {
+	it('播放中拖人會停到整拍，直接暫停會停在原地', () => {
 		const { playback, engine, frames, position } = setup();
 		playback.play();
 		engine.audible = engine.clicks[0].when + 8.3;
@@ -478,10 +479,10 @@ describe('播放：段設定的試聽（▶ 從第一拍聽 2 個八拍）', () 
 });
 
 describe('播放：節拍器、延遲校正', () => {
-	it('節拍器關掉就不響；播放中打開，馬上照新的設定重排', () => {
-		const { playback, engine } = setup();
-		expect(playback.metronome).toBe(true);
-		playback.setMetronome(false);
+	it('節拍器預設不響；播放中可以打開', () => {
+		const engine = createFakeEngine();
+		const { editor: { playback } } = testEditor(sample(), { createEngine: () => engine });
+		expect(playback.metronome).toBe(false);
 		playback.play();
 		expect(engine.clicks).toEqual([]);
 		playback.setMetronome(true);

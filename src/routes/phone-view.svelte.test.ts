@@ -31,6 +31,7 @@ async function openOnPhone(flow: Flow = libSample()) {
 
 it('手機在「⋯」設定 B 後停幾秒，關掉選單後播放列仍顯示倒數', async () => {
 	const { editor, engine, frames } = await openOnPhone();
+	editor.playback.setMetronome(true);
 	editor.playback.setRange(0, 2);
 	const more = screen.getByRole('button', { name: '更多播放選項' });
 	expect(screen.queryByLabelText('B 後停幾秒')).toBeNull();
@@ -765,13 +766,24 @@ describe('手機的播放列：一排', () => {
 		expect(more.getByRole('spinbutton', { name: '延遲校正（毫秒）' })).toBeTruthy();
 	});
 
-	it('「⋯」裡關節拍器（本來開著）：小窗留著，節拍器關了', async () => {
+	it('節拍器預設關閉，在「⋯」打開後小窗留著', async () => {
 		const { editor } = await openOnPhone();
-		expect(editor.playback.metronome).toBe(true);
+		expect(editor.playback.metronome).toBe(false);
 		await fireEvent.click(inBar('更多播放選項')!);
 		await fireEvent.click(screen.getByRole('checkbox', { name: /節拍器/ }));
-		expect(editor.playback.metronome).toBe(false);
+		expect(editor.playback.metronome).toBe(true);
 		expect(screen.getByRole('group', { name: '更多播放選項' })).toBeTruthy();
+	});
+
+	it('練習裡可以播放、暫停並看目前位置', async () => {
+		const { editor } = await openOnPhone();
+		await fireEvent.click(screen.getByRole('button', { name: '練習' }));
+		await fireEvent.click(screen.getByRole('button', { name: '播放' }));
+		expect(editor.playback.playing).toBe(true);
+		expect(screen.getByLabelText('目前位置').textContent).toBe('音樂 1 1-1');
+		expect(screen.queryByRole('button', { name: '更多播放選項' })).toBeNull();
+		await fireEvent.click(screen.getByRole('button', { name: '暫停' }));
+		expect(editor.playback.playing).toBe(false);
 	});
 });
 

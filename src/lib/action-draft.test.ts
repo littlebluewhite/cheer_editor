@@ -176,6 +176,7 @@ describe('動作表單的草稿：新增時跟著選取和播放頭', () => {
 		const engine = createFakeEngine();
 		const frames = manualFrames();
 		const { editor } = testEditor(sample(), { createEngine: () => engine, nextFrame: frames.nextFrame });
+		editor.playback.setMetronome(true);
 		editor.playback.play();
 		engine.audible = engine.clicks[0].when + 3.3;
 		frames.step();

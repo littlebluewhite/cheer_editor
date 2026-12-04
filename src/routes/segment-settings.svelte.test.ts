@@ -296,6 +296,7 @@ describe('段設定的拿掉音樂、重算八拍數、測速範圍（#230、#41
 		await fireEvent.click(dialog.getByRole('button', { name: '關閉' }));
 		expect(screen.getByRole('button', { name: /^音樂 1/ })).toBeTruthy();
 
+		await fireEvent.click(screen.getByLabelText('節拍器'));
 		await fireEvent.click(screen.getByRole('button', { name: '播放' }));
 		expect(engine.clicks.length).toBeGreaterThan(0);
 		expect(engine.clips).toEqual([]);
