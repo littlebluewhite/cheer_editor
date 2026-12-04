@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { StoredAttempt } from '#lib/core';
 import { localDate } from '#lib/local-date.js';
 import { localStorageKey } from '#lib/paraglide/runtime.js';
-import { editorPage, fakeServer, flush, type FakeCloudFlow } from '#lib/test-fakes.js';
+import { editorPage, fakeServer, flush, fromMenu, type FakeCloudFlow } from '#lib/test-fakes.js';
 import { ratedSample } from '#lib/test-flows.js';
 import Page from './+page.svelte';
 
@@ -148,6 +148,38 @@ describe('有人在記全上', () => {
 		await fireEvent.click(pickOf('第 2 組'));
 		await settle();
 		expect(picks()[1]).toBe('第 2 組 你記');
+	});
+});
+
+describe('改過格子就回首頁（#445）', () => {
+	it('雲端流程也先問；「繼續記」留在表上，「丟掉」才回首頁，離開那次全上、放掉拿著的組', async () => {
+		const s = await open();
+		const coach = wangOpens(s, ['n:1']);
+		await settle();
+		await fireEvent.click(screen.getByRole('button', { name: '加入，記別的組' }));
+		await settle();
+		/** 王教練聽到的最後一則：這次全上裡有誰、誰拿著哪幾組。 */
+		const run = () => {
+			const last = coach.heard.filter((m) => m.kind === 'runThroughs').at(-1);
+			return last?.kind === 'runThroughs' ? last.runs.map((r) => [r.people.map((p) => p.name), r.keys.map((k) => k.name)]) : null;
+		};
+		expect(run()).toEqual([[['王教練', '林教練'], ['王教練', '林教練', '林教練', '林教練']]]);
+		await fireEvent.click(screen.getByRole('button', { name: /^第 2 組 小芳 下法 / }));
+		await fromMenu('回首頁');
+		await settle();
+		const ask = () => within(screen.getByRole('alertdialog'));
+		expect(ask().getByText('改過的格子還沒存，要丟掉嗎？')).toBeTruthy();
+		await fireEvent.click(ask().getByRole('button', { name: '繼續記' }));
+		await settle();
+		expect(s.page.session.flow).not.toBeNull();
+		expect(screen.getByRole('heading', { name: '加入王教練的第 1 次全上' })).toBeTruthy();
+
+		await fromMenu('回首頁');
+		await settle();
+		await fireEvent.click(ask().getByRole('button', { name: '丟掉' }));
+		await settle();
+		expect(s.page.session.flow).toBeNull();
+		expect(run()).toEqual([[['王教練'], ['王教練']]]);
 	});
 });
 

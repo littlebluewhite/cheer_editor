@@ -186,8 +186,8 @@ export class EditorSession {
 	/** 記錄頁每張卡分段練正在記的一次（這次練、點了還沒存的記號）：換動作、切頁再回來還在；換一支流程就清掉；不存進流程檔。 */
 	readonly drill = new DrillAttempts((text) => (this.notice = text));
 	/**
-	 * 練習畫面切頁（記錄、總表、編排）之前要先問的：全上表改過格子時由它接上，問了、教練選丟掉才 go()。沒有就直接切。
-	 * 不存進流程檔。
+	 * 練習畫面切頁（記錄、總表、編排）、離開這支流程（回首頁、新建、開檔，#445）之前要先問的：全上表改過格子時由它接上，
+	 * 問了、教練選丟掉才 go()。沒有就直接切。不存進流程檔；有它就算有沒存的東西（hasUnsavedWork）。
 	 */
 	practiceLeave: ((go: () => void) => void) | null = $state.raw(null);
 

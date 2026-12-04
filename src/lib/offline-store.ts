@@ -59,8 +59,11 @@ export interface OfflineStore {
 	unsent(): Promise<UnsentRecords[]>;
 	/** 存一支流程、一個使用者的（unsentKey），蓋掉舊的；都空了就刪掉那一份。 */
 	saveUnsent(unsent: UnsentRecords): Promise<void>;
-	/** 一支流程、一個使用者的讀了改、存回去，中間別的分頁存不進來；沒存著的不叫 change。存不了吞掉。 */
-	updateUnsent(flowId: string, owner: number | undefined, change: (now: UnsentRecords) => UnsentRecords): Promise<void>;
+	/**
+	 * 一支流程、一個使用者的讀了改、存回去，中間別的分頁存不進來：沒存著的 now 是 null，change 回 null 是不存；
+	 * 改完都空了就刪掉那一份。存不了吞掉。
+	 */
+	updateUnsent(flowId: string, owner: number | undefined, change: (now: UnsentRecords | null) => UnsentRecords | null): Promise<void>;
 	/** 整台都丟掉，別人記的也是（App 的情境檔凍著這一句；登出選「丟掉，登出」只丟自己的，用 discardUnsent）。 */
 	clearUnsent(): Promise<void>;
 	/** 這台存的會被瀏覽器清掉（iPhone、iPad 的 Safari，不是從主畫面打開的），而且提醒還沒按過「知道了」。 */
@@ -169,10 +172,11 @@ export function isEmptyUnsent(u: UnsentRecords): boolean {
 /**
  * 這個分頁的和這台存著的（別的分頁可能也存了）照那一次的 id 合起來：這個分頁記過、改過、刪過、救回過的那一次
  * 照這個分頁的，存著的只接上其他次的（記的、改刪救回的、沒存進去的）。
+ * gone：這個分頁上次寫進這台的那幾次（#448）：現在這個分頁沒有了是它拿掉的（傳完了、伺服器回答了、按了「知道了」），存著的那幾次不接上。
  */
-export function mergeUnsent(mine: UnsentRecords, stored: UnsentRecords): UnsentRecords {
-	const touched = new Set([...mine.records.map((r) => r.record.attempt.id), ...mine.amends.flatMap((a) => a.ids)]);
-	const droppedIds = new Set(mine.dropped.map((d) => d.id));
+export function mergeUnsent(mine: UnsentRecords, stored: UnsentRecords, gone: ReadonlySet<string> = new Set()): UnsentRecords {
+	const touched = new Set([...mine.records.map((r) => r.record.attempt.id), ...mine.amends.flatMap((a) => a.ids), ...gone]);
+	const droppedIds = new Set([...mine.dropped.map((d) => d.id), ...gone]);
 	const others = (ids: string[]) => ids.filter((id) => !touched.has(id));
 	const amends = stored.amends.flatMap(({ ids, request }) => {
 		const left = others(ids);
@@ -266,9 +270,8 @@ export function createIndexedDbOfflineStore(): OfflineStore {
 				await run(UNSENT, 'readwrite', (s) => {
 					const req = s.get(key);
 					req.onsuccess = () => {
-						const now = readUnsent(req.result);
-						if (!now) return;
-						const u = change(now);
+						const u = change(readUnsent(req.result));
+						if (!u) return;
 						if (isEmptyUnsent(u)) s.delete(key);
 						else s.put(storedUnsent(u), key);
 					};

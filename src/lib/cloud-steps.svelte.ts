@@ -64,7 +64,7 @@ import { m as t } from '#lib/paraglide/messages.js';
 import { reasonText, whyText } from '#lib/reason-text.js';
 import { Flash } from '#lib/flash.svelte.js';
 import { ALL_ALLOWED, type AlreadyRecorded, type DroppedRecord, type PracticeRights } from '#lib/practice-rights.js';
-import type { AmendRequest, OfflineStore, UnsentRecords } from '#lib/offline-store.js';
+import { mergeUnsent, type AmendRequest, type OfflineStore, type UnsentRecords } from '#lib/offline-store.js';
 import type { CloudRecord, FlowRoom, Present, Role, RoomDown, RoomMessage, RoomRequest, RunView, SentBack } from '#lib/server-api.js';
 import { runKey, runKeyLabel } from '#lib/run-keys.js';
 
@@ -148,6 +148,8 @@ export class CloudSteps {
 	#amends: { ids: string[]; request: AmendRequest }[] = [];
 	/** 存在這台（#260）；沒給是不存。 */
 	readonly #keep: KeepUnsent | null;
+	/** 上次寫進這台的那幾次的 id（#448）：存著的裡面有、這個分頁現在沒有的是它拿掉的；其他的是別的分頁的，留著。 */
+	#wrote = new Set<string>();
 	/** 這次打開記過了（加到主畫面的提醒只在第一次記之後看一次）。 */
 	#recordedOnce = false;
 	/** 房間連得上嗎（#260）。 */
@@ -217,6 +219,7 @@ export class CloudSteps {
 			this.#amends = [...keep.saved.amends];
 			for (const a of this.#amends) if (a.request.kind === 'deleteRecords') for (const id of a.ids) this.#deleted.add(id);
 			this.practice.droppedRecords = [...keep.saved.dropped];
+			this.#wrote = unsentIdsOf(keep.saved);
 			this.#touch(false);
 		}
 		room.onmessage = (m) => this.#heard(m);
@@ -404,6 +407,7 @@ export class CloudSteps {
 	/**
 	 * 沒傳的改了：算一次還有哪幾筆、卡片上哪幾次寫「沒傳」（送出去等回答的不寫），存進這台（save）；
 	 * 在傳這台存著的、都傳完了，就說「都傳上去了。」。
+	 * 存的時候先讀這台現在的、合起來再寫（#448）：別的分頁記的、改的留著，這個分頁拿掉的不再加回來。
 	 */
 	#touch(save = true) {
 		const amends = this.#pendingAmends();
@@ -415,7 +419,10 @@ export class CloudSteps {
 			this.synced.show(true, SYNCED_MS);
 		}
 		const kept = this.keptUnsent;
-		if (kept && save) void this.#keep!.store.saveUnsent(kept);
+		if (!kept || !save) return;
+		const gone = this.#wrote;
+		this.#wrote = unsentIdsOf(kept);
+		void this.#keep!.store.updateUnsent(kept.flowId, kept.owner, (now) => (now ? mergeUnsent(kept, now, gone) : kept));
 	}
 
 	/** 這台還沒傳的（存進這台的那一份）：換成最新的那支接著用（換的時候記的不會丟）。沒有存在這台是 null。 */
@@ -899,6 +906,11 @@ function droppedRow(flow: Flow, { actionId, attempt }: StoredAttempt): DroppedRe
 		runThrough: attempt.practice === 'runThrough',
 		why
 	};
+}
+
+/** 一份還沒傳的裡每一次的 id（記的、改刪救回的、沒存進去的）。 */
+function unsentIdsOf(u: UnsentRecords): Set<string> {
+	return new Set([...u.records.map((r) => r.record.attempt.id), ...u.amends.flatMap((a) => a.ids), ...u.dropped.map((d) => d.id)]);
 }
 
 /**
