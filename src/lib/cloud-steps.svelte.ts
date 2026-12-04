@@ -598,7 +598,8 @@ export class CloudSteps {
 			if (this.switched) this.onswitched();
 			this.link = 'online';
 			const early = this.#early ?? [];
-			if (this.#keep && this.#unsent.size) {
+			// App 只有一個網頁；舊版殼列不出檔案也會回空清單，不能當作另一頁已拿掉。
+			if (this.#keep && this.#unsent.size && !host().shell.inApp) {
 				void this.#reconcileReady(early, this.#keep);
 			} else this.#finishReady(early);
 		} else if (m.kind === 'newVersion') {
@@ -671,20 +672,23 @@ export class CloudSteps {
 		}
 	}
 
-	/** 連回來先核對這個人、這支流程。只拿掉這個分頁確實存過、之後沒改、這台已經沒有的那一次。 */
+	/** 連回來先核對這個人、這支流程。確實存過、這頁之後沒改的才照這台現在的記號；待傳的已不在就照伺服器的紀錄。 */
 	async #reconcileReady(early: RoomMessage[], keep: KeepUnsent) {
 		await this.#writing;
 		const wrote = this.#wrote;
-		let pending = new Set<string>();
+		const pending = new Map<string, UnsentRecords['records'][number]>();
 		const read = await keep.store.updateUnsent(keep.flowId, keep.owner, (now) => {
-			pending = new Set(now?.records.map((r) => r.record.attempt.id));
+			for (const r of now?.records ?? []) pending.set(r.record.attempt.id, r);
 			return null;
 		});
 		if (this.#closed || this.#early !== early) return;
 		if (read) {
 			const current = unsentById(this.keptUnsent!);
 			for (const id of this.#unsent.keys()) {
-				if (!pending.has(id) && wrote.get(id) === current.get(id)) {
+				if (wrote.get(id) !== current.get(id)) continue;
+				const saved = pending.get(id);
+				if (saved) this.#unsent.set(id, saved);
+				else {
 					this.#unsent.delete(id);
 					this.#wrote.delete(id);
 				}

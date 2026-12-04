@@ -1031,6 +1031,26 @@ describe('同一台兩個分頁開同一支（#448）：存的時候先讀這台
 		expect(kept(offline)).toEqual([]);
 	});
 
+	it('分頁 2 讀到分頁 1 的 ✓，分頁 1 接著改成 ✗，分頁 2 連回要送這台存的 ✗', async () => {
+		const { offline, fake } = setup();
+		const one = await tab(offline, fake);
+		fake.network('offline');
+		await settle();
+		await one.record('成功');
+		const two = await tab(offline, fake);
+		await fireEvent.click(one.meimei().getByRole('button', { name: /^改第 1 次/ }));
+		await fireEvent.click(one.q.getByRole('button', { name: '第 1 次 上法 失敗' }));
+		await fireEvent.click(one.q.getByRole('button', { name: '存修改' }));
+		await settle();
+		expect(kept(offline)).toEqual(['✗']);
+		one.close();
+		fake.network('online');
+		await settle();
+		expect(fake.state.recordRequests.map((r) => r.attempt.marks.p1)).toEqual(['✗']);
+		expect(stored(fake).map((r) => r.attempt.marks.p1)).toEqual(['✗']);
+		expect(two.row()).toEqual(['✗··']);
+	});
+
 	it('另一個分頁先把 ✓ 傳完，原分頁連回時不再傳，照伺服器顯示 ✓ 一次', async () => {
 		const { offline, fake } = setup();
 		const one = await tab(offline, fake);
