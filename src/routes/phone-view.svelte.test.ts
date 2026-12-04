@@ -29,6 +29,21 @@ async function openOnPhone(flow: Flow = libSample()) {
 	return { ...page, engine, frames };
 }
 
+it('手機在「⋯」設定 B 後停幾秒，關掉選單後播放列仍顯示倒數', async () => {
+	const { editor, engine, frames } = await openOnPhone();
+	editor.playback.setRange(0, 2);
+	const more = screen.getByRole('button', { name: '更多播放選項' });
+	expect(screen.queryByLabelText('B 後停幾秒')).toBeNull();
+	await fireEvent.click(more);
+	await fireEvent.change(screen.getByLabelText('B 後停幾秒'), { target: { value: '3' } });
+	await fireEvent.click(more);
+	await fireEvent.click(screen.getByRole('button', { name: '播放' }));
+	engine.time = engine.audible = engine.clicks[0].when + 2.1;
+	frames.step();
+	await flush();
+	expect(screen.getByText('3 秒後回 A')).toBeTruthy();
+});
+
 const row = () => screen.getByRole('region', { name: '前後八拍' });
 const me = () => screen.getByLabelText('我') as HTMLSelectElement;
 const dot = (id: string) => document.querySelector(`[data-member-id="${id}"]`)!;

@@ -1,5 +1,5 @@
 // 上方列永遠一行（#280）：不管視窗多寬多高，HTML 的順序就是畫面由左到右的順序，Tab 才照畫面走。
-import { render, within } from '@testing-library/svelte';
+import { fireEvent, render, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { editorPage } from '#lib/test-fakes.js';
@@ -47,6 +47,24 @@ describe('上方列永遠一行', () => {
 			for (let i = 1; i < order.length; i++) expect(before(order[i - 1], order[i]), `${order[i - 1].textContent} 在 ${order[i].textContent} 前面`).toBe(true);
 		});
 	}
+
+	it('寬螢幕在 A、B 旁調整停留秒數，只有開著重複時能調', async () => {
+		windowOf(1440, 900);
+		const { editor, props } = editorPage(libSample());
+		render(Page, props);
+		await tick();
+		const input = within(topbar()).getByRole('spinbutton', { name: 'B 後停幾秒' }) as HTMLInputElement;
+		expect(input.disabled).toBe(true);
+		editor.playback.setRange(0, 2);
+		await tick();
+		expect(input.disabled).toBe(false);
+		await fireEvent.change(input, { target: { value: '5' } });
+		expect(editor.playback.repeatPauseSec).toBe(5);
+		for (const value of ['', '-1', '1.5']) {
+			await fireEvent.change(input, { target: { value } });
+			expect(input.value).toBe('5');
+		}
+	});
 
 	it('字收成圖示的按鈕，滑鼠移上去看得到名字（title），報讀軟體讀得到名字', async () => {
 		render(Page, editorPage(libSample()).props);

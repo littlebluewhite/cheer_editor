@@ -27,9 +27,9 @@ export function createFakeEngine(): FakeEngine {
 		playClip: (audioId, when, offset, duration, rate) =>
 			void engine.clips.push({ audioId, when, offset, duration, rate }),
 		click: (when, accent) => void engine.clicks.push({ when, accent }),
-		stopAll() {
-			engine.clips = [];
-			engine.clicks = [];
+		stopAll(from = -Infinity) {
+			engine.clips = engine.clips.filter((c) => c.when < from);
+			engine.clicks = engine.clicks.filter((c) => c.when < from);
 		}
 	};
 	return engine;

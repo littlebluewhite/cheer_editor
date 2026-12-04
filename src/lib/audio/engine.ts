@@ -17,8 +17,8 @@ export interface AudioEngine {
 	playClip(audioId: string, when: number, offset: number, duration: number, rate: number): void;
 	/** 節拍器在 when 響一聲。 */
 	click(when: number, accent: boolean): void;
-	/** 停掉所有排了的聲音。 */
-	stopAll(): void;
+	/** 停掉排好的聲音。給 from 時，只撤掉在那一刻或之後起播的聲音。 */
+	stopAll(from?: number): void;
 }
 
 /** 用 AudioContext 播。音樂檔用 audioId 跟呼叫端拿解碼好的 AudioBuffer；拿不到就不播那一段。 */
@@ -26,7 +26,7 @@ export function createWebAudioEngine(
 	getBuffer: (audioId: string) => AudioBuffer | undefined
 ): AudioEngine {
 	const ctx = sharedAudioContext();
-	const nodes = new Set<AudioScheduledSourceNode>();
+	const nodes = new Map<AudioScheduledSourceNode, number>();
 	/** 拉長過的音樂：原本的 AudioBuffer → 速度 → 拉長的。 */
 	const stretched = new WeakMap<AudioBuffer, Map<number, AudioBuffer>>();
 
@@ -47,8 +47,8 @@ export function createWebAudioEngine(
 		return out;
 	}
 
-	function track(node: AudioScheduledSourceNode) {
-		nodes.add(node);
+	function track(node: AudioScheduledSourceNode, when: number) {
+		nodes.set(node, when);
 		node.onended = () => nodes.delete(node);
 	}
 
@@ -72,7 +72,7 @@ export function createWebAudioEngine(
 			src.connect(ctx.destination);
 			// 拉長的音樂裡，原本第 offset 秒在 offset / rate 秒
 			src.start(when, offset / rate, duration / rate);
-			track(src);
+			track(src, when);
 		},
 		click(when, accent) {
 			const osc = ctx.createOscillator();
@@ -84,15 +84,16 @@ export function createWebAudioEngine(
 			osc.connect(gain).connect(ctx.destination);
 			osc.start(when);
 			osc.stop(when + 0.06);
-			track(osc);
+			track(osc, when);
 		},
-		stopAll() {
-			for (const node of nodes) {
+		stopAll(from = -Infinity) {
+			for (const [node, when] of nodes) {
+				if (when < from) continue;
 				node.onended = null;
 				node.stop();
 				node.disconnect();
+				nodes.delete(node);
 			}
-			nodes.clear();
 		}
 	};
 }

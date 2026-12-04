@@ -470,6 +470,11 @@
 		if (!Number.isNaN(ms) && used !== ms) session.notice = m.editor_latency_clamped({ max: MAX_LATENCY_MS, used });
 	}
 
+	function applyRepeatPause(input: HTMLInputElement) {
+		playback.setRepeatPause(input.valueAsNumber);
+		input.value = String(playback.repeatPauseSec);
+	}
+
 	/** 開發版的 App（#388）：網頁讀的系統延遲（毫秒），給 #390 跟殼讀的比。不是 running 時是 0，所以小窗開著就每 0.5 秒讀一次。 */
 	let webLatencyMs = $state(0);
 	function readWebLatency() {
@@ -595,6 +600,24 @@
 	// ---------- 場地和右邊欄的分界：沒拖過時自動分（場地吃得到的寬度給場地，剩下給右邊欄）；
 	// 拖它（或 ←→）自己定寬度，照視窗寬的比例存在這台電腦；雙擊回到自動 ----------
 	let windowW = $state(0);
+	let pauseCrowded = $state(false);
+	const pauseInMore = $derived(narrow || windowW <= 1280 || pauseCrowded);
+	/** 書籤展開或翻譯變長時，優先留八個字給流程名字。用欄位真的寬度量，同一格畫面內量完就還原。 */
+	function fitRepeatPause(slot: HTMLElement) {
+		if (typeof ResizeObserver === 'undefined') return;
+		const bar = slot.closest<HTMLElement>('.topbar')!;
+		const name = bar.querySelector<HTMLElement>('.title b')!;
+		const ro = new ResizeObserver(() => {
+			const hidden = slot.hidden;
+			slot.hidden = false;
+			const clipped = name.scrollHeight > name.clientHeight + 1;
+			pauseCrowded = bar.scrollWidth > bar.clientWidth + 1 ||
+				(clipped && name.offsetWidth < 8 * parseFloat(getComputedStyle(name).fontSize));
+			slot.hidden = hidden;
+		});
+		for (const el of [bar, name, slot.parentElement!, bar.querySelector('.actions')!]) ro.observe(el);
+		return () => ro.disconnect();
+	}
 	let windowH = $state(0);
 	/** 手機的檢視畫面為什麼不能編（寫在「檢視模式・只能看」後面）。 */
 	const whyViewOnly = $derived(viewOnlyReason(windowW, windowH, touchScreen));
@@ -941,7 +964,21 @@
 						>{#if position}<span class="pos-seg">{position.segment}</span
 							>{#if position.at}{' '}<span class="pos-at">{position.at}</span>{/if}{:else}<span class="pos-seg">{m.editor_no_segments()}</span>{/if}</span
 					>
-					<span class="clock">{clockText(playback.sec)} <i>/ {clockText(totalSeconds(flow))}</i></span>
+					{#if playback.waitSeconds}
+						<span class="clock countdown" id="repeat-countdown" role="timer">{m.editor_back_to_a_in({ seconds: playback.waitSeconds })}</span>
+					{:else}
+						<span class="clock">{clockText(playback.sec)} <i>/ {clockText(totalSeconds(flow))}</i></span>
+					{/if}
+				{/snippet}
+				{#snippet repeatPause()}
+					<label class="repeat-pause">
+						{m.editor_pause_after_b()}
+						<input type="number" data-scratch min="0" step="1"
+							aria-label={m.editor_pause_after_b_seconds()} disabled={!playback.repeat}
+							value={playback.repeatPauseSec} onchange={(e) => applyRepeatPause(e.currentTarget)}
+							onkeydown={(e) => { if (e.key === 'Enter' && !composing(e)) applyRepeatPause(e.currentTarget); }} />
+						{m.editor_seconds_unit()}
+					</label>
 				{/snippet}
 				<!-- 節拍器、重複：電腦放在播放列上；手機的播放列只有一排，收在「⋯」裡 -->
 				{#snippet toggles()}
@@ -982,6 +1019,9 @@
 						>
 						<button type="button" class="ab" aria-label={m.editor_clear_range()} title={m.editor_clear_range()} disabled={!playback.range} onclick={() => playback.clearRange()}>✕</button>
 					</span>
+					{#if !narrow && windowW > 1280}
+						<div hidden={pauseInMore} {@attach fitRepeatPause}>{@render repeatPause()}</div>
+					{/if}
 				{/snippet}
 				{#if narrow}
 					<!-- 手機跳時間（#228）：上一個／下一個八拍夾著時間；點時間打「3-1」跳過去。只是看，不改流程。「回開頭」在「⋯」裡 -->
@@ -991,6 +1031,7 @@
 							type="button"
 							class="board"
 							aria-label={m.editor_jump()}
+							aria-describedby={playback.waitSeconds ? 'repeat-countdown' : undefined}
 							title={m.editor_jump_title()}
 							disabled={!flow.segments.length}
 							onclick={() => (jumpText = '')}>{@render board()}</button
@@ -1039,7 +1080,7 @@
 					type="button"
 					class="more"
 					aria-label={m.editor_more_playback()}
-					title={m.editor_latency()}
+					title={m.editor_more_playback()}
 					aria-expanded={moreOpen}
 					bind:this={moreBtn}
 					onclick={(e) => ((popByKey = e.detail === 0), (moreOpen = !moreOpen))}>⋯</button
@@ -1067,6 +1108,7 @@
 							</div>
 							<hr />
 						{/if}
+						{#if pauseInMore}{@render repeatPause()}{/if}
 						<label class="latency">
 							<span class="latency-text">{m.editor_latency()}</span>
 							<input
@@ -2734,6 +2776,30 @@
 		font-size: 11px;
 		color: #8b99b8;
 	}
+	.clock.countdown {
+		color: #ffda86;
+		font-weight: 600;
+	}
+	.repeat-pause {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		white-space: nowrap;
+		font-size: 12px;
+		color: #c9d2e6;
+	}
+	.repeat-pause input {
+		width: 4em;
+		padding: 4px;
+		border-color: #63738d;
+		background: #0c1426;
+		color: white;
+		text-align: center;
+	}
+	@media (pointer: coarse) {
+		.repeat-pause input { min-height: 38px; }
+	}
+
 	.clock i {
 		font-style: normal;
 		color: #8b99b8;
