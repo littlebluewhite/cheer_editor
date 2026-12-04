@@ -39,8 +39,8 @@ export function shellOfflineStore(shell: Shell): OfflineStore {
 		},
 		// App 只有一個網頁在寫（沒有別的分頁）：讀了再存就好
 		async updateUnsent(flowId, owner, change) {
-			const now = (await this.unsent()).find((u) => u.flowId === flowId && u.owner === owner);
-			if (now) await this.saveUnsent(change(now));
+			const u = change((await this.unsent()).find((u) => u.flowId === flowId && u.owner === owner) ?? null);
+			if (u) await this.saveUnsent(u);
 		},
 		clearUnsent: () => write(['unsentClear']),
 		needsHomeScreen: () => false,
