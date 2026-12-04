@@ -420,6 +420,24 @@ for (const [w, h, touch] of [[1024, 768], [1280, 720], [1366, 768], [1440, 900],
 	});
 }
 
+await check('B 後停：播放列放得下就在 A、B 旁，擠不下時從「⋯」點得到', async () => {
+	await setViewport(1280, 900);
+	await openSample();
+	const inline = () => js(`return !!document.querySelector('.topbar .repeat-group + div .repeat-pause input')?.checkVisibility()`);
+	const roomy = await inline();
+	await renameFlowTo('二〇二七全國賽決賽版本第三版');
+	await setViewport(1024, 768);
+	const crowded = await inline();
+	const more = await rectOf('.topbar .more');
+	await click(more.x, more.y);
+	const inMore = await js(`const input = document.querySelector('.more-pop .repeat-pause input');
+		if (!input) return false;
+		const r = input.getBoundingClientRect();
+		return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === input;`);
+	await click(more.x, more.y);
+	return { ok: roomy && !crowded && inMore, value: { 有空間時在播放列: roomy, 擁擠時在播放列: crowded, 選單裡點得到: inMore } };
+});
+
 // 收字的寬度剛好還沒到的那一點最擠（字還在、間距還沒收）：長名字加「未存」、檢視模式也量（#280）
 for (const [w, h, touch] of [[1101, 768], [1181, 800], [1281, 800], [1301, 800], [1601, 900], [1761, 900], [1194, 834, true], [1366, 1024, true]]) {
 	await check(`${w}×${h}${touch ? '（觸控）' : ''} 長名字、有「未存」、編輯和檢視模式：上方列一行，每個按鈕點得到、不疊、不出畫面，名字至少露出 3 個字（#280）`, async () => {
@@ -1948,10 +1966,10 @@ for (const [w, h] of [[390, 664], [320, 640], [844, 390]]) {
 		const closed = await js(`return !document.querySelector('.menu-pop')`);
 		const more = await rectOf('.phone-view .transport .more');
 		await tap(more.x, more.y);
-		const morePop = await pop('.more-pop', '.more-play > button, label.toggle, button.ab, .latency input, label.return-on-stop', '.more-play > button, label.toggle, button.ab');
+		const morePop = await pop('.more-pop', '.more-play > button, label.toggle, button.ab, .repeat-pause input, .latency input, label.return-on-stop', '.more-play > button, label.toggle, button.ab');
 		const fine = (p, n) => !!p && p.幾項 === n && p.在畫面裡 && p.不合格.length === 0;
-		// 選單：開啟流程檔、回首頁、存檔、八拍表、使用說明；⋯：回開頭、節拍器、重複、A、B、✕、延遲校正、停下來回到起播點
-		return { ok: fine(menuPop, 5) && closed && fine(morePop, 8), value: { 選單: menuPop, 再點一下選單收起來: closed, '⋯': morePop } };
+		// 選單：開啟流程檔、回首頁、存檔、八拍表、使用說明；⋯：回開頭、節拍器、重複、A、B、✕、B 後停、延遲校正、停下來回到起播點
+		return { ok: fine(menuPop, 5) && closed && fine(morePop, 9), value: { 選單: menuPop, 再點一下選單收起來: closed, '⋯': morePop } };
 	});
 }
 

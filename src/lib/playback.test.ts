@@ -9,6 +9,7 @@ import {
 	createFlow,
 	deleteSegment,
 	insertFormation,
+	loadSegmentAudio,
 	moveSegment,
 	positionWhy,
 	totalSeconds,
@@ -748,6 +749,33 @@ describe('播放：慢速、重複', () => {
 		session.open(sample());
 		expect(playback.range).toBeNull();
 		expect(playback.repeat).toBe(false);
+	});
+
+	it.each([[-1000, 1.2], [1000, 5.7]])('倒數中切換節拍器，音樂繼續照原時間播（延遲校正 %i 毫秒）', (latency, elapsed) => {
+		const { playback, engine, frames } = setup(flowOf(loadSegmentAudio(sample(), 's1', 'test.mp3')));
+		playback.setLatency(latency);
+		playback.setRange(0, 2);
+		playback.setRepeatPause(3);
+		playback.play();
+		const start = engine.clips[0].when;
+		if (elapsed > 2) {
+			engine.time = engine.audible = start + 1.8;
+			frames.step(); // 先排好第二圈，讓 A 在第五秒準時響
+		}
+		engine.time = engine.audible = start + elapsed;
+		frames.step();
+		expect(playback.waitSeconds).toBeGreaterThan(0);
+		const playingOrQueued = () => engine.clips.filter((c) => c.when + c.duration / c.rate > engine.time);
+		const clips = playingOrQueued();
+		const upcomingClicks = () => engine.clicks.filter((c) => c.when >= engine.time);
+		const beats = upcomingClicks();
+		expect(beats.length).toBeGreaterThan(0);
+		playback.setMetronome(false);
+		expect(playingOrQueued()).toEqual(clips);
+		expect(upcomingClicks()).toEqual([]);
+		playback.setMetronome(true);
+		expect(playingOrQueued()).toEqual(clips);
+		expect(engine.clicks).toEqual(beats);
 	});
 
 	it('倒數中改速度、節拍器或秒數：這次仍照原時間回 A，下一次用新秒數', () => {

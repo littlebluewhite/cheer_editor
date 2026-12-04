@@ -31,6 +31,7 @@ export interface Player {
 	): void;
 	/** 更新還沒開始的停留，正在播的這一圈照常播到 B。 */
 	setRepeatPause(seconds: number): void;
+	setMetronome(on: boolean): void;
 	stop(): void;
 	/**
 	 * 每一格畫面呼叫一次：喇叭正在播的那一刻（流程秒數），扣掉延遲校正（毫秒）。
@@ -48,6 +49,7 @@ interface RepeatWait {
 
 /** 排進引擎的一圈：流程第 fromSec 秒在 AudioContext 的 t0。 */
 interface Scheduled {
+	clicks: PlaybackPlan['clicks'];
 	wait?: RepeatWait;
 	t0: number;
 	fromSec: number;
@@ -67,12 +69,20 @@ export function createPlayer(engine: AudioEngine): Player {
 		session = null;
 	}
 
+	/** 開啟節拍器時只排音訊時鐘還沒過的拍，沿用原本每圈的起播時間。 */
+	function scheduleClicks(lap: Scheduled, rate: number, from: number) {
+		for (const click of lap.clicks) {
+			const when = lap.t0 + (click.sec - lap.fromSec) / rate;
+			if (when >= from) engine.click(when, click.accent);
+		}
+	}
+
 	/** 把一圈排進引擎：流程第 fromSec 秒 = AudioContext 的 t0；慢速時流程 1 秒是 1 / rate 秒。 */
 	function schedule({ plan, fromSec }: Lap, t0: number, rate: number, metronome: boolean): Scheduled {
-		const at = (sec: number) => t0 + (sec - fromSec) / rate;
-		for (const c of plan.clips) engine.playClip(c.audioId, at(c.sec), c.fileSec, c.durationSec, rate);
-		if (metronome) for (const c of plan.clicks) engine.click(at(c.sec), c.accent);
-		return { t0, fromSec, endSec: plan.endSec };
+		const lap = { t0, fromSec, endSec: plan.endSec, clicks: plan.clicks };
+		for (const c of plan.clips) engine.playClip(c.audioId, t0 + (c.sec - fromSec) / rate, c.fileSec, c.durationSec, rate);
+		if (metronome) scheduleClicks(lap, rate, -Infinity);
+		return lap;
 	}
 
 	/**
@@ -124,6 +134,13 @@ export function createPlayer(engine: AudioEngine): Player {
 			waiting = hold;
 			session = { laps: [first], rate, metronome, repeatPauseSec, loop: loop ?? null };
 			queueLap(now);
+		},
+		setMetronome(on) {
+			if (!session || on === session.metronome) return;
+			session.metronome = on;
+			if (!on) return engine.stopClicks();
+			const now = engine.currentTime();
+			for (const lap of session.laps) scheduleClicks(lap, session.rate, now);
 		},
 		setRepeatPause(seconds) {
 			if (!session?.loop) return;

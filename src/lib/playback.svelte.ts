@@ -234,7 +234,7 @@ export class Playback implements SessionPlayback {
 		this.#startSec = this.#at;
 	}
 
-	/** 照現在的設定從播放頭排聲音（開始播，或播放中改了節拍器、速度、流程時重排）；起播點不動。 */
+	/** 照現在的設定從播放頭排聲音（開始播，或播放中改了速度、流程時重排）；起播點不動。 */
 	#run(keepWait = false) {
 		const f = this.#flow();
 		if (!f?.segments.length) return;
@@ -379,10 +379,10 @@ export class Playback implements SessionPlayback {
 		this.#player?.stop();
 	}
 
-	/** 開關節拍器；播放中就照新的設定重排。 */
+	/** 播放中開關節拍器，只改拍聲，音樂和倒數照原本的時間走。 */
 	setMetronome(on: boolean) {
 		this.#metronome = on;
-		if (this.#playing) this.#run(true);
+		if (this.#playing) this.#player?.setMetronome(on);
 	}
 
 	/**

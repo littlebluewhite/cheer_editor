@@ -601,7 +601,6 @@
 	// 拖它（或 ←→）自己定寬度，照視窗寬的比例存在這台電腦；雙擊回到自動 ----------
 	let windowW = $state(0);
 	let pauseCrowded = $state(false);
-	const pauseInMore = $derived(narrow || windowW <= 1280 || pauseCrowded);
 	/** 書籤展開或翻譯變長時，優先留八個字給流程名字。用欄位真的寬度量，同一格畫面內量完就還原。 */
 	function fitRepeatPause(slot: HTMLElement) {
 		if (typeof ResizeObserver === 'undefined') return;
@@ -1019,8 +1018,8 @@
 						>
 						<button type="button" class="ab" aria-label={m.editor_clear_range()} title={m.editor_clear_range()} disabled={!playback.range} onclick={() => playback.clearRange()}>✕</button>
 					</span>
-					{#if !narrow && windowW > 1280}
-						<div hidden={pauseInMore} {@attach fitRepeatPause}>{@render repeatPause()}</div>
+					{#if !narrow}
+						<div hidden={pauseCrowded} {@attach fitRepeatPause}>{@render repeatPause()}</div>
 					{/if}
 				{/snippet}
 				{#if narrow}
@@ -1108,7 +1107,7 @@
 							</div>
 							<hr />
 						{/if}
-						{#if pauseInMore}{@render repeatPause()}{/if}
+						{#if narrow || pauseCrowded}{@render repeatPause()}{/if}
 						<label class="latency">
 							<span class="latency-text">{m.editor_latency()}</span>
 							<input
