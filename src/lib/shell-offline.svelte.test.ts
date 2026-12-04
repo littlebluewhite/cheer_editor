@@ -1,7 +1,7 @@
 // 離線存放存在殼裡（#383）：App 裡的離線副本（含音樂）、沒傳的紀錄、這台登入的是誰問殼。
 // 殼用照情境檔演的假殼（bridge-scenarios/current/offline.json），殼的測試跑同一份。
 import { afterEach, describe, expect, it } from 'vitest';
-import { host } from '#lib/host.js';
+import { host, type Shell } from '#lib/host.js';
 import { appShell, useShellIfInApp } from '#lib/app-shell.js';
 import { createIndexedDbOfflineStore, type OfflineCopy, type UnsentRecords } from '#lib/offline-store.js';
 import { scenarioShell } from '#lib/scenario-shell.js';
@@ -97,6 +97,34 @@ describe('App 裡的離線存放', () => {
 	it('App 裡不提醒加到主畫面', () => {
 		const { store: s } = store('不像流程 id、音樂 id 的不存');
 		expect(s.needsHomeScreen()).toBe(false);
+	});
+});
+
+describe('讀了改、存回去（#448）', () => {
+	it('一個還沒存完又來一個：第二個讀到第一個存好的（不會把第一個拿掉的又存回去）', async () => {
+		// 只存沒傳的紀錄的殼（記憶體），每句話下一個 macrotask 才回
+		const files = new Map<string, unknown>();
+		const shell: Shell = {
+			inApp: true,
+			can: () => true,
+			on: () => () => {},
+			send: (name, body) =>
+				new Promise((resolve) =>
+					setTimeout(() => {
+						const b = body as { flowId: string; value: unknown };
+						if (name === 'unsentList') return resolve([...files.values()]);
+						if (name === 'unsentSave') files.set(b.flowId, structuredClone(b.value));
+						if (name === 'unsentDrop') files.delete(b.flowId);
+						resolve(null);
+					})
+				)
+		};
+		const s = shellOfflineStore(shell);
+		const two = { ...unsent('c1', '全國賽', 't1'), dropped: [{ id: 't1' }, { id: 't2' }] as DroppedRecord[] };
+		await s.saveUnsent(two);
+		const without = (id: string) => (now: UnsentRecords | null) => now && { ...now, dropped: now.dropped.filter((d) => d.id !== id) };
+		await Promise.all([s.updateUnsent('c1', undefined, without('t1')), s.updateUnsent('c1', undefined, without('t2'))]);
+		expect(await s.unsent()).toEqual([]);
 	});
 });
 

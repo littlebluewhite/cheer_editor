@@ -28,6 +28,8 @@ export function shellOfflineStore(shell: Shell): OfflineStore {
 			// 存不了：只留在這次打開
 		}
 	};
+	/** 上一個讀了改、存回去的（updateUnsent 排在它後面）。 */
+	let updating: Promise<void> = Promise.resolve();
 	return {
 		async unsent() {
 			return (await read<unknown[]>('unsentList', undefined, [])).flatMap((v) => readUnsent(v) ?? []);
@@ -37,10 +39,14 @@ export function shellOfflineStore(shell: Shell): OfflineStore {
 			const key = unsentKey(u.flowId, u.owner);
 			return isEmptyUnsent(u) ? write(['unsentDrop', { flowId: key }]) : write(['unsentSave', { flowId: key, value: storedUnsent(u) }]);
 		},
-		// App 只有一個網頁在寫（沒有別的分頁）：讀了再存就好
-		async updateUnsent(flowId, owner, change) {
-			const u = change((await this.unsent()).find((u) => u.flowId === flowId && u.owner === owner) ?? null);
-			if (u) await this.saveUnsent(u);
+		// App 只有一個網頁在寫（沒有別的分頁），但問殼要等：一個一個來（排在上一個存完之後讀），不然後一個讀到的是舊的（#448）
+		updateUnsent(flowId, owner, change) {
+			const run = updating.then(async () => {
+				const u = change((await this.unsent()).find((u) => u.flowId === flowId && u.owner === owner) ?? null);
+				if (u) await this.saveUnsent(u);
+			});
+			updating = run.catch(() => {});
+			return run;
 		},
 		clearUnsent: () => write(['unsentClear']),
 		needsHomeScreen: () => false,
