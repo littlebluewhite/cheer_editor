@@ -5,7 +5,7 @@
 // 網頁版照舊用 #lib/offline-store.js 的 IndexedDB。
 
 import type { Shell } from '#lib/host.js';
-import { isEmptyUnsent, readCopy, readUnsent, storedCopy, storedUnsent, unsentKey, type OfflineStore, type SignedInHere } from '#lib/offline-store.js';
+import { isEmptyUnsent, readCopy, readUnsent, storedCopy, storedUnsent, unsentKey, type OfflineStore, type SignedInHere, type UnsentRecords } from '#lib/offline-store.js';
 
 /** 「問殼」can() 的名字：殼會存離線存放。 */
 export const OFFLINE_FEATURE = 'offline';
@@ -29,23 +29,29 @@ export function shellOfflineStore(shell: Shell): OfflineStore {
 		}
 	};
 	/** 上一個讀了改、存回去的（updateUnsent 排在它後面）。 */
-	let updating: Promise<void> = Promise.resolve();
+	let updating: Promise<unknown> = Promise.resolve();
+	const save = (u: UnsentRecords) => {
+		const flowId = unsentKey(u.flowId, u.owner);
+		return isEmptyUnsent(u) ? ask('unsentDrop', { flowId }) : ask('unsentSave', { flowId, value: storedUnsent(u) });
+	};
 	return {
 		async unsent() {
 			return (await read<unknown[]>('unsentList', undefined, [])).flatMap((v) => readUnsent(v) ?? []);
 		},
 		// 殼照給的 flowId 當檔名：給的是 unsentKey（流程 id 接記的人的 id，#442）
-		saveUnsent(u) {
-			const key = unsentKey(u.flowId, u.owner);
-			return isEmptyUnsent(u) ? write(['unsentDrop', { flowId: key }]) : write(['unsentSave', { flowId: key, value: storedUnsent(u) }]);
+		async saveUnsent(u) {
+			await save(u).catch(() => {});
 		},
 		// App 只有一個網頁在寫（沒有別的分頁），但問殼要等：一個一個來（排在上一個存完之後讀），不然後一個讀到的是舊的（#448）
 		updateUnsent(flowId, owner, change) {
 			const run = updating.then(async () => {
-				const u = change((await this.unsent()).find((u) => u.flowId === flowId && u.owner === owner) ?? null);
-				if (u) await this.saveUnsent(u);
-			});
-			updating = run.catch(() => {});
+				const list = (await ask('unsentList')) as unknown[];
+				const now = list.map(readUnsent).find((u) => u?.flowId === flowId && u.owner === owner);
+				const u = change(now ?? null);
+				if (u) await save(u);
+				return true;
+			}).catch(() => false);
+			updating = run;
 			return run;
 		},
 		clearUnsent: () => write(['unsentClear']),

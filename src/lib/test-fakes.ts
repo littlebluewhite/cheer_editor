@@ -193,6 +193,7 @@ export function fakeOfflineStore(init: { unsent?: UnsentRecords[]; volatile?: bo
 			const key = unsentKey(flowId, owner);
 			const u = change(all.has(key) ? readUnsent(structuredClone(all.get(key))) : null);
 			if (u) await store.saveUnsent(u);
+			return true;
 		},
 		async clearUnsent() {
 			all.clear();
@@ -408,6 +409,7 @@ export function fakeServer(
 		fingerprint: CORE_FINGERPRINT,
 		holdRoom: false,
 		audioTooBig: false,
+		recordRequests: [] as StoredAttempt[],
 		/** 房間連得上嗎（#260）：network() 換；直接改它不會通知房間（等房間自己再試，例：按「現在再試」）。 */
 		link: 'online' as 'online' | RoomDown
 	};
@@ -1128,6 +1130,7 @@ export function fakeServer(
 						tellPresent(flowId);
 					} else if (request.kind === 'record') {
 						const attempts = request.attempts as StoredAttempt[];
+						state.recordRequests.push(...attempts);
 						deliver(room, () => (ready ? store(f, email, attempts, room) : null));
 					} else if (request.kind === 'changeRecords' || request.kind === 'deleteRecords' || request.kind === 'restoreRecords') {
 						deliver(room, () => (ready ? amend(f, email, request, room) : null));

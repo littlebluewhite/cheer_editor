@@ -5,6 +5,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 import type { StoredAttempt } from '#lib/core';
+import { sendUnsent } from '#lib/send-unsent.js';
 import { localDate } from '#lib/local-date.js';
 import type { UnsentRecords } from '#lib/offline-store.js';
 import { editorPage, fakeHost, fakeOfflineStore, fakeServer, fakeShell, flush, type FakeCloudFlow } from '#lib/test-fakes.js';
@@ -150,6 +151,76 @@ describe('斷網照記，連上自動傳', () => {
 });
 
 describe('斷網時改、刪自己記的', () => {
+	async function changeFirst(mark: '成功' | '小失誤') {
+		await fireEvent.click(card('第 1 組 小美').getByRole('button', { name: /^改第 1 次/ }));
+		await fireEvent.click(screen.getByRole('button', { name: `第 1 次 上法 ${mark}` }));
+		await fireEvent.click(screen.getByRole('button', { name: '存修改' }));
+	}
+
+	async function recordedOffline() {
+		const s = await open();
+		s.network('offline');
+		await settle();
+		await recordOne('失敗');
+		return s;
+	}
+
+	/** 首頁能連上伺服器，練習分頁的房間還斷著。 */
+	async function sentFromHome() {
+		const s = await recordedOffline();
+		s.state.link = 'online';
+		await sendUnsent(s.server, s.offline.store, 1);
+		expect(stored(s).map((r) => r.attempt.marks)).toEqual([{ p1: '✗' }]);
+		return s;
+	}
+
+	it('首頁替斷線的練習分頁傳了一次：練習分頁刪掉它，連上後雲端和畫面都沒有這一次', async () => {
+		const s = await sentFromHome();
+		await fireEvent.click(card('第 1 組 小美').getByRole('button', { name: '刪掉我的上一次' }));
+		expect(dayRow('第 1 組 小美')).toEqual([]);
+		s.network('online');
+		await settle();
+		expect(stored(s)).toEqual([]);
+		expect(dayRow('第 1 組 小美')).toEqual([]);
+		expect(bars()).toEqual(['都傳上去了。']);
+	});
+
+	it('首頁替斷線的練習分頁傳了一次：練習分頁改記號，連上後雲端和畫面都用新的記號', async () => {
+		const s = await sentFromHome();
+		await changeFirst('成功');
+		s.network('online');
+		await settle();
+		expect(stored(s).map((r) => r.attempt.marks)).toEqual([{ p1: '✓' }]);
+		expect(dayRow('第 1 組 小美')).toEqual(['✓··']);
+		expect(s.offline.of('c1', 1)).toBeNull();
+	});
+
+	for (const [where, record] of [['只有這台記過', recordedOffline], ['首頁傳過', sentFromHome]] as const) {
+		it(`${where}的那一次：斷線時改了記號、刪掉又救回，連上後只留一筆、記號正確`, async () => {
+			const s = await record();
+			await changeFirst('成功');
+			await fireEvent.click(card('第 1 組 小美').getByRole('button', { name: '刪掉我的上一次' }));
+			await fireEvent.click(screen.getByRole('button', { name: '救回' }));
+			expect(dayRow('第 1 組 小美')).toEqual(['✓··沒傳']);
+			s.network('online');
+			await settle();
+			expect(stored(s).map((r) => r.attempt.marks)).toEqual([{ p1: '✓' }]);
+			expect(dayRow('第 1 組 小美')).toEqual(['✓··']);
+			expect(s.offline.of('c1', 1)).toBeNull();
+		});
+	}
+
+	it('救回後又改了記號，連上後保留最後一次修改', async () => {
+		const s = await sentFromHome();
+		await fireEvent.click(card('第 1 組 小美').getByRole('button', { name: '刪掉我的上一次' }));
+		await fireEvent.click(screen.getByRole('button', { name: '救回' }));
+		await changeFirst('小失誤');
+		s.network('online');
+		await settle();
+		expect(stored(s).map((r) => r.attempt.marks)).toEqual([{ p1: '△' }]);
+		expect(dayRow('第 1 組 小美')).toEqual(['△··']);
+	});
+
 	it('已經傳的：改、刪先留在這台，連上再送', async () => {
 		const s = await open();
 		await recordOne('失敗');
@@ -158,9 +229,7 @@ describe('斷網時改、刪自己記的', () => {
 		s.network('offline');
 		await settle();
 
-		await fireEvent.click(card('第 1 組 小美').getByRole('button', { name: /^改第 1 次/ }));
-		await fireEvent.click(screen.getByRole('button', { name: '第 1 次 上法 成功' }));
-		await fireEvent.click(screen.getByRole('button', { name: '存修改' }));
+		await changeFirst('成功');
 		await settle();
 		await fireEvent.click(card('第 1 組 小美').getByRole('button', { name: '刪掉我的上一次' }));
 		await settle();
@@ -175,14 +244,12 @@ describe('斷網時改、刪自己記的', () => {
 		expect(s.offline.of('c1', 1)).toBeNull();
 	});
 
-	it('還沒傳的：直接改、刪這台的，不用送', async () => {
+	it('還沒傳的：改了又刪，連上時清掉待傳的刪除，也沒有沒存進去的紀錄', async () => {
 		const s = await open();
 		s.network('offline');
 		await settle();
 		await recordOne('失敗');
-		await fireEvent.click(card('第 1 組 小美').getByRole('button', { name: /^改第 1 次/ }));
-		await fireEvent.click(screen.getByRole('button', { name: '第 1 次 上法 成功' }));
-		await fireEvent.click(screen.getByRole('button', { name: '存修改' }));
+		await changeFirst('成功');
 		await settle();
 		expect(bars()).toEqual(['沒有網路：還有 1 筆沒傳，連上網路會自動傳。']);
 		expect(s.offline.of('c1', 1)!.records.map((r) => r.record.attempt.marks)).toEqual([{ p1: '✓' }]);
@@ -190,16 +257,14 @@ describe('斷網時改、刪自己記的', () => {
 
 		await fireEvent.click(card('第 1 組 小美').getByRole('button', { name: '刪掉我的上一次' }));
 		await settle();
-		expect(bars()).toEqual(['沒有網路：記的會先存在這台，連上網路自動傳。']);
-		expect(s.offline.of('c1', 1)).toBeNull();
-
-		// 刪了又救回：還是一筆沒傳的
-		await fireEvent.click(screen.getByRole('button', { name: '救回' }));
-		await settle();
-		expect(dayRow('第 1 組 小美')).toEqual(['✓··沒傳']);
+		expect(dayRow('第 1 組 小美')).toEqual([]);
+		expect(bars()).toEqual(['沒有網路：還有 1 筆沒傳，連上網路會自動傳。']);
 		s.network('online');
 		await settle();
-		expect(stored(s).map((r) => r.attempt.marks)).toEqual([{ p1: '✓' }]);
+		expect(stored(s)).toEqual([]);
+		expect(bars()).toEqual(['都傳上去了。']);
+		expect(s.offline.of('c1', 1)).toBeNull();
+		expect(document.body.textContent).not.toContain('沒存進去');
 	});
 });
 
@@ -880,6 +945,18 @@ describe('同一台兩個分頁開同一支（#448）：存的時候先讀這台
 	/** 這台存著、林教練記的那幾次（上法的記號）。 */
 	const kept = (offline: Offline) => (offline.of('c1', 1)?.records ?? []).map((r) => r.record.attempt.marks.p1).sort();
 
+	/** 只延後這一次讀改存，模擬裝置還沒回覆就收到另一個房間訊息。 */
+	function holdNextUpdate(offline: Offline) {
+		const gate = Promise.withResolvers<void>();
+		const update = offline.store.updateUnsent;
+		offline.store.updateUnsent = async (...args) => {
+			offline.store.updateUnsent = update;
+			await gate.promise;
+			return update(...args);
+		};
+		return gate;
+	}
+
 	it('斷網，分頁 1 記 ✓、分頁 2 記 ✗：這台兩次都在；關掉分頁 1 再打開這支，兩次都在', async () => {
 		const { offline, fake } = setup();
 		const one = await tab(offline, fake);
@@ -944,6 +1021,125 @@ describe('同一台兩個分頁開同一支（#448）：存的時候先讀這台
 		expect(kept(offline)).toEqual([]);
 		await two.record('失敗');
 		expect(kept(offline)).toEqual(['✗']);
+
+		one.close();
+		fake.network('online');
+		await settle();
+		expect(fake.state.recordRequests.map((r) => r.attempt.marks.p1)).toEqual(['✗']);
+		expect(stored(fake).map((r) => r.attempt.marks.p1)).toEqual(['✗']);
+		expect(two.row()).toEqual(['✗··']);
+		expect(kept(offline)).toEqual([]);
+	});
+
+	it('分頁 2 讀到分頁 1 的 ✓，分頁 1 接著改成 ✗，分頁 2 連回要送這台存的 ✗', async () => {
+		const { offline, fake } = setup();
+		const one = await tab(offline, fake);
+		fake.network('offline');
+		await settle();
+		await one.record('成功');
+		const two = await tab(offline, fake);
+		await fireEvent.click(one.meimei().getByRole('button', { name: /^改第 1 次/ }));
+		await fireEvent.click(one.q.getByRole('button', { name: '第 1 次 上法 失敗' }));
+		await fireEvent.click(one.q.getByRole('button', { name: '存修改' }));
+		await settle();
+		expect(kept(offline)).toEqual(['✗']);
+		one.close();
+		fake.network('online');
+		await settle();
+		expect(fake.state.recordRequests.map((r) => r.attempt.marks.p1)).toEqual(['✗']);
+		expect(stored(fake).map((r) => r.attempt.marks.p1)).toEqual(['✗']);
+		expect(two.row()).toEqual(['✗··']);
+	});
+
+	it('另一個分頁先把 ✓ 傳完，原分頁連回時不再傳，照伺服器顯示 ✓ 一次', async () => {
+		const { offline, fake } = setup();
+		const one = await tab(offline, fake);
+		fake.network('offline');
+		await settle();
+		await one.record('成功');
+		const two = await tab(offline, fake);
+		fake.network('unreachable');
+		await settle();
+		fake.state.link = 'online';
+		fake.state.unreachable = false;
+		await fireEvent.click(two.q.getByRole('button', { name: '現在再試' }));
+		await settle();
+		expect(kept(offline)).toEqual([]);
+		expect(two.row()).toEqual(['✓··']);
+		fake.network('online');
+		await settle();
+		expect(fake.state.recordRequests.map((r) => r.attempt.marks.p1)).toEqual(['✓']);
+		expect(one.row()).toEqual(['✓··']);
+	});
+
+	it('剛記的 ✗ 存不進這台，恢復後連回讀到空的，仍傳 ✗ 一次', async () => {
+		const { offline, fake } = setup();
+		const one = await tab(offline, fake);
+		fake.network('offline');
+		await settle();
+		const update = offline.store.updateUnsent;
+		offline.store.updateUnsent = async () => false;
+		await one.record('失敗');
+		expect(kept(offline)).toEqual([]);
+		offline.store.updateUnsent = update;
+		fake.network('online');
+		await settle();
+		expect(fake.state.recordRequests.map((r) => r.attempt.marks.p1)).toEqual(['✗']);
+		expect(one.row()).toEqual(['✗··']);
+	});
+
+	it('連回時讀不到這台存的 ✓，仍保住這一次', async () => {
+		const { offline, fake } = setup();
+		const one = await tab(offline, fake);
+		fake.network('offline');
+		await settle();
+		await one.record('成功');
+		const update = offline.store.updateUnsent;
+		offline.store.updateUnsent = async () => {
+			offline.store.updateUnsent = update;
+			return false;
+		};
+		fake.network('online');
+		await settle();
+		expect(fake.state.recordRequests.map((r) => r.attempt.marks.p1)).toEqual(['✓']);
+		expect(one.row()).toEqual(['✓··']);
+		expect(kept(offline)).toEqual([]);
+	});
+
+	it('連回時，讀這台存的期間別人又記的一次，留在房間起初那份紀錄之後', async () => {
+		const { offline, fake } = setup();
+		const one = await tab(offline, fake);
+		fake.network('offline');
+		await settle();
+		await one.record('失敗');
+		const gate = holdNextUpdate(offline);
+		fake.network('online');
+		await settle();
+		fake.recordAs('c1', lin.email, [unsentOf('c1', '測試', 1).records[0].record]);
+		await settle();
+		gate.resolve();
+		await settle();
+		expect(one.row().sort()).toEqual(['✓——', '✗··']);
+	});
+
+	it('核對期間斷線又換人，舊連線的核對完成也不送前一位的紀錄', async () => {
+		const { offline, fake } = setup();
+		const one = await tab(offline, fake);
+		fake.network('offline');
+		await settle();
+		await one.record('失敗');
+		const gate = holdNextUpdate(offline);
+		fake.network('online');
+		await settle();
+		fake.network('offline');
+		fake.state.signedIn = wang.email;
+		fake.network('online');
+		await settle();
+		gate.resolve();
+		await settle();
+		expect(kept(offline)).toEqual(['✗']);
+		expect(fake.state.recordRequests).toEqual([]);
+		expect(one.row()).toEqual(['✗··沒傳']);
 	});
 
 	it('分頁 1 斷網改、刪、救回自己記的（已經傳的），分頁 2 記 ✗：兩邊的都留在這台；分頁 1 連上送自己的，分頁 2 的留著', async () => {

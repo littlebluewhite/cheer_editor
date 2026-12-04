@@ -23,7 +23,7 @@
 // 別人的一步跟著改、清掉的紀錄，馬上換掉。記錄者只能改、刪自己記的（練習的權限 ownRecordsOnly）。伺服器的樣子（退回、權限改了）不帶紀錄，換上時帶著現在的紀錄，沒算的步清掉的帶回來。
 // 連上、連回來時（#255）伺服器也給現在的紀錄：拿流程之後、斷線時別人記的、改的、刪的換上，自己還沒傳到的照這邊的。
 // 斷網時記的（#260）：房間斷了照記，還沒傳的（記了的、改了刪了的）存在這台（離線存放，撐得過重新整理），連上了打招呼、自動傳。
-// 還沒送到伺服器的那一次直接改、刪（不用送）；送過的連上再送。斷著時說為什麼（link：斷網、伺服器沒回應、登入過期），
+// 改記號先改還沒傳的那一次；刪除一律連上再送（別的分頁可能已傳）。斷著時說為什麼（link：斷網、伺服器沒回應、登入過期），
 // 連上後傳的時候「傳中…（N 筆）」，傳完一下子「都傳上去了。」。被收回時還有沒傳的：unsentRows 列出來（擋住的框），forget 丟掉。
 // iPhone、iPad 的 Safari（不是從主畫面打開的）打開這支後第一次記，提醒加到主畫面（homeHint）。
 // 一起記全上（#262，ADR 0015）：伺服器說現在誰在記哪次全上、誰拿著哪幾組（runs，只有能記的人收得到）。
@@ -49,6 +49,7 @@ import {
 	putRecords,
 	recordsPatch,
 	runCommands,
+	same,
 	squadWhy,
 	takeRecords,
 	undone,
@@ -97,7 +98,9 @@ export interface KeepUnsent {
 	/** 打開的使用者的 id（#442）：存的時候記下是他記的。不知道是誰是 undefined。 */
 	owner?: number;
 	store: OfflineStore;
+	/** 畫面要接著用的（含換副本時這一頁剛記的），以及真的從這台讀到的。 */
 	saved?: UnsentRecords;
+	stored?: UnsentRecords;
 }
 
 /** 我在的那次全上（#262）：id、日期、開的時間、拿著的組、點過的組。 */
@@ -157,6 +160,8 @@ export class CloudSteps {
 	 * 這個分頁有、但跟上次寫的一樣（它沒再碰過）的照這台現在的（別的分頁刪了就不加回來）；其他的是別的分頁的，留著。
 	 */
 	#wrote = new Map<string, string>();
+	/** 依序存，成功才更新 #wrote；核對時等已經排好的寫入。 */
+	#writing = Promise.resolve();
 	/** 打開這支的人的 id（#447）：跟現在登入的不一樣就是換人了。不知道是誰（修好 #442 之前存的）就用第一次連上的人。 */
 	#me: number | undefined;
 	/** 打招呼之後、伺服器說可以送步之前聽到的（#447）：ready 的 id 對了才套，換人了就不要；不在等 ready 是 null。 */
@@ -177,8 +182,8 @@ export class CloudSteps {
 	readonly synced = new Flash<true>();
 	/** 提醒加到主畫面（iPhone、iPad 的 Safari，這次打開第一次記之後）。 */
 	homeHint = $state(false);
-	/** 這個分頁刪掉的那幾次：又出現（救回）就送「救回」，不是新增。 */
-	#deleted = new Set<string>();
+	/** 這個分頁刪掉的那幾次：救回時，刪之前還沒傳的也要重送「記」。 */
+	#deleted = new Map<string, 'unsent' | 'sent'>();
 	/** 指紋不一樣：有新版。 */
 	newVersion = $state(false);
 	/** 斷線了，還沒連回來（連回來是伺服器說可以送步的時候）。 */
@@ -236,9 +241,9 @@ export class CloudSteps {
 		if (keep?.saved) {
 			for (const u of keep.saved.records) this.#unsent.set(u.record.attempt.id, u);
 			this.#amends = [...keep.saved.amends];
-			for (const a of this.#amends) if (a.request.kind === 'deleteRecords') for (const id of a.ids) this.#deleted.add(id);
+			for (const a of this.#amends) if (a.request.kind === 'deleteRecords') for (const id of a.ids) this.#deleted.set(id, 'sent');
 			this.practice.droppedRecords = [...keep.saved.dropped];
-			this.#wrote = unsentById(keep.saved);
+			if (keep.stored) this.#wrote = unsentById(keep.stored);
 			this.#touch(false);
 		}
 		room.onmessage = (m) => this.#heard(m);
@@ -447,15 +452,19 @@ export class CloudSteps {
 		}
 		const kept = this.keptUnsent;
 		if (!kept || !save) return;
-		const wrote = this.#wrote;
-		this.#wrote = unsentById(kept);
-		const gone = new Set([...wrote.keys()].filter((id) => !this.#wrote.has(id)));
-		const same = [...this.#wrote].filter(([id, was]) => wrote.get(id) === was).map(([id]) => id);
-		void this.#keep!.store.updateUnsent(kept.flowId, kept.owner, (now) => {
-			// 上次寫了之後沒碰過、這台已經沒有的：別的分頁拿掉了，不加回來（拿掉：當作沒有、合進一份空的）
-			const there = now ? unsentIdsOf(now) : new Set<string>();
-			const mine = mergeUnsent({ ...kept, records: [], amends: [], dropped: [] }, kept, new Set(same.filter((id) => !there.has(id))));
-			return now ? mergeUnsent(mine, now, gone) : mine;
+		const next = unsentById(kept);
+		this.#writing = this.#writing.then(async () => {
+			const gone = new Set([...this.#wrote.keys()].filter((id) => !next.has(id)));
+			const ok = await this.#keep!.store.updateUnsent(kept.flowId, kept.owner, (now) => {
+				const there = now ? unsentById(now) : new Map<string, string>();
+				const changedElsewhere = new Set<string>();
+				for (const [id, was] of next) {
+					if (this.#wrote.get(id) === was && there.get(id) !== was) changedElsewhere.add(id);
+				}
+				const mine = mergeUnsent({ ...kept, records: [], amends: [], dropped: [] }, kept, changedElsewhere);
+				return now ? mergeUnsent(mine, now, gone) : mine;
+			});
+			if (ok) this.#wrote = next;
 		});
 	}
 
@@ -573,8 +582,9 @@ export class CloudSteps {
 	}
 
 	#heard(m: RoomMessage) {
-		// ready 之前補上的別人的改動、現在的紀錄先留著（#447）：這條連線可能是換上來的人的（紀錄寫誰記的照他算）
-		if (this.#early && (m.kind === 'changed' || m.kind === 'current' || m.kind === 'records')) {
+		// 確認 ready 的人、核對完這台存的之前，房間的訊息照收到的順序留著。連線不能用了就不再等。
+		if (m.kind === 'newVersion' || m.kind === 'revoked' || m.kind === 'deleted') this.#early = null;
+		if (this.#early && m.kind !== 'ready') {
 			this.#early.push(m);
 			return;
 		}
@@ -588,28 +598,10 @@ export class CloudSteps {
 			if (this.switched) this.onswitched();
 			this.link = 'online';
 			const early = this.#early ?? [];
-			this.#early = null;
-			for (const e of early) this.#heard(e);
-			this.#ready = true;
-			const back = this.offline;
-			// 先當有新版擋著（knownNewVersion），伺服器卻讓進來了（例：伺服器換回舊版）：不擋了
-			if (this.newVersion) {
-				this.newVersion = false;
-				this.#lock();
-			}
-			if (this.offline) {
-				this.offline = false;
-				this.#lock();
-				this.#session.notice = this.#lostOnReconnect ? joinSentences([t.cloud_back(), this.#lostOnReconnect]) : t.cloud_back();
-				this.#lostOnReconnect = '';
-			}
-			this.#sendHead();
-			this.#reportRun();
-			this.syncing = this.unsentIds.length > 0;
-			this.#sendRecords([...this.#unsent.keys()]);
-			for (const { ids, request } of this.#amends.splice(0)) this.#send(ids, request);
-			this.#touch();
-			if (back) this.onback();
+			// App 只有一個網頁；舊版殼列不出檔案也會回空清單，不能當作另一頁已拿掉。
+			if (this.#keep && this.#unsent.size && !host().shell.inApp) {
+				void this.#reconcileReady(early, this.#keep);
+			} else this.#finishReady(early);
 		} else if (m.kind === 'newVersion') {
 			// 斷線連回來才被擋（畫面是斷線前、離線副本的樣子），或打開後、伺服器回答前改了（還沒送到的步不會送了）：換成最新的
 			const stale = this.offline;
@@ -678,6 +670,56 @@ export class CloudSteps {
 			const dropped = this.#dropQueue();
 			this.#reset(m.flow as Flow, sentBack(m, label), dropped);
 		}
+	}
+
+	/** 連回來先核對這個人、這支流程。確實存過、這頁之後沒改的才照這台現在的記號；待傳的已不在就照伺服器的紀錄。 */
+	async #reconcileReady(early: RoomMessage[], keep: KeepUnsent) {
+		await this.#writing;
+		const wrote = this.#wrote;
+		const pending = new Map<string, UnsentRecords['records'][number]>();
+		const read = await keep.store.updateUnsent(keep.flowId, keep.owner, (now) => {
+			for (const r of now?.records ?? []) pending.set(r.record.attempt.id, r);
+			return null;
+		});
+		if (this.#closed || this.#early !== early) return;
+		if (read) {
+			const current = unsentById(this.keptUnsent!);
+			for (const id of this.#unsent.keys()) {
+				if (wrote.get(id) !== current.get(id)) continue;
+				const saved = pending.get(id);
+				if (saved) this.#unsent.set(id, saved);
+				else {
+					this.#unsent.delete(id);
+					this.#wrote.delete(id);
+				}
+			}
+		}
+		this.#finishReady(early);
+	}
+
+	#finishReady(early: RoomMessage[]) {
+		this.#early = null;
+		for (const e of early) this.#heard(e);
+		this.#ready = true;
+		const back = this.offline;
+		// 先當有新版擋著（knownNewVersion），伺服器卻讓進來了（例：伺服器換回舊版）：不擋了
+		if (this.newVersion) {
+			this.newVersion = false;
+			this.#lock();
+		}
+		if (this.offline) {
+			this.offline = false;
+			this.#lock();
+			this.#session.notice = this.#lostOnReconnect ? joinSentences([t.cloud_back(), this.#lostOnReconnect]) : t.cloud_back();
+			this.#lostOnReconnect = '';
+		}
+		this.#sendHead();
+		this.#reportRun();
+		this.syncing = this.unsentIds.length > 0;
+		this.#sendRecords([...this.#unsent.keys()]);
+		for (const { ids, request } of this.#amends.splice(0)) this.#send(ids, request);
+		this.#touch();
+		if (back) this.onback();
 	}
 
 	/**
@@ -766,29 +808,35 @@ export class CloudSteps {
 	/**
 	 * 記了：比對記之前、之後，新的那幾次送「記」，改了記號的送「改」，不見的送「刪」，
 	 * 這個分頁刪過又出現的（救回）送「救回」（#258）。
-	 * 還沒送到伺服器的那一次（斷網時記的，#260）改了、刪了直接改這台的，不用送。
+	 * 還沒傳的改記號先改這台的；刪掉也要送「刪」，別的分頁可能已經替它傳了（#443）。
 	 */
 	#recorded(before: Flow, after: Flow) {
 		const old = new Map(takeRecords(before).records.map((r) => [r.attempt.id, r]));
 		const now = takeRecords(after).records;
 		const ids = new Set(now.map((r) => r.attempt.id));
-		/** 伺服器還不知道這一次（沒傳、也不在路上）。 */
+		/** 這個分頁還沒送這一次（也不在路上）。 */
 		const local = (id: string) => this.#unsent.has(id) && !this.#inFlight(id);
-		const added = now.filter((r) => !old.has(r.attempt.id) && !this.#deleted.has(r.attempt.id));
-		const restored = now.filter((r) => !old.has(r.attempt.id) && this.#deleted.has(r.attempt.id)).map((r) => r.attempt.id);
+		const appeared = now.filter((r) => !old.has(r.attempt.id));
+		const added = appeared.filter((r) => this.#deleted.get(r.attempt.id) !== 'sent');
+		const restoredLocal = added.filter((r) => this.#deleted.has(r.attempt.id));
+		const restored = appeared.filter((r) => this.#deleted.has(r.attempt.id)).map((r) => r.attempt.id);
 		const changed = now.filter((r) => old.has(r.attempt.id) && old.get(r.attempt.id)!.attempt !== r.attempt);
 		const removed = [...old.keys()].filter((id) => !ids.has(id));
-		const sentChanged = changed.filter((r) => !local(r.attempt.id));
-		const sentRemoved = removed.filter((id) => !local(id));
+		// 救回會帶回伺服器存的舊記號；救回和接著改的記號都要照先後送。
+		const sentChanged = changed.filter((r) => !local(r.attempt.id) || this.#amends.some((a) => a.ids.includes(r.attempt.id)));
+		sentChanged.push(...restoredLocal);
 		for (const r of changed.filter((r) => local(r.attempt.id))) this.#unsent.set(r.attempt.id, { record: r, row: droppedRow(after, r) });
 		for (const record of added) this.#unsent.set(record.attempt.id, { record, row: droppedRow(after, record) });
 		if (this.#ready) this.#sendRecords(added.map((r) => r.attempt.id));
 		for (const id of restored) this.#deleted.delete(id);
-		for (const id of removed) if (local(id)) this.#unsent.delete(id);
-		for (const id of sentRemoved) this.#deleted.add(id);
-		if (sentChanged.length) this.#send(sentChanged.map((r) => r.attempt.id), { kind: 'changeRecords', attempts: sentChanged });
-		if (sentRemoved.length) this.#send(sentRemoved, { kind: 'deleteRecords', ids: sentRemoved });
+		for (const id of removed) {
+			const wasLocal = local(id);
+			if (wasLocal) this.#unsent.delete(id);
+			this.#deleted.set(id, wasLocal ? 'unsent' : 'sent');
+		}
+		if (removed.length) this.#send(removed, { kind: 'deleteRecords', ids: removed });
 		if (restored.length) this.#send(restored, { kind: 'restoreRecords', ids: restored });
+		if (sentChanged.length) this.#send(sentChanged.map((r) => r.attempt.id), { kind: 'changeRecords', attempts: sentChanged });
 		if (added.length && !this.#recordedOnce) {
 			this.#recordedOnce = true;
 			// App 裡殼存的不會被清，不提醒（#392）
@@ -817,7 +865,17 @@ export class CloudSteps {
 	 * 改、刪、救回：伺服器上還在的換成它的樣子（刪不掉的放回來），不在的拿掉。後面還有一批在等的那幾次先不動（等那一批的回答）。
 	 */
 	#saved(saved: CloudRecord[], dropped: { id: string; by?: string; someone?: boolean }[]) {
-		const batch = new Set(this.#batches.shift()?.ids ?? []);
+		const sent = this.#batches.shift();
+		const batch = new Set(sent?.ids);
+		if (sent?.request.kind === 'record') {
+			// 別的分頁先記了同一筆：重送「記」只會拿到舊記號，補送這個分頁的修改。
+			const changed = saved.flatMap((r) => {
+				const id = attemptOf(r).id;
+				const local = this.#unsent.get(id)?.record;
+				return local && !this.#inFlight(id) && !same(local.attempt.marks, attemptOf(r).marks) ? [local] : [];
+			});
+			if (changed.length) this.#send(changed.map((r) => r.attempt.id), { kind: 'changeRecords', attempts: changed });
+		}
 		const later = new Set(this.#batches.flatMap((b) => b.ids));
 		const kept = new Map(saved.map((r) => [attemptOf(r).id, r]));
 		const rows = dropped.flatMap((d) => {
@@ -827,7 +885,7 @@ export class CloudSteps {
 			const note = alreadyRecorded(this.#session.flow, u.record, d.someone ? null : d.by);
 			return [{ ...u.row, note: droppedNote(note), why: u.row.why && { ...u.row.why, note } }];
 		});
-		for (const id of batch) this.#unsent.delete(id);
+		if (sent?.request.kind === 'record') for (const id of batch) this.#unsent.delete(id);
 		const flow = this.#session.flow;
 		if (!flow) return this.#touch();
 		if (this.#queue.length) {
@@ -1003,11 +1061,6 @@ function droppedRow(flow: Flow, { actionId, attempt }: StoredAttempt): DroppedRe
 		runThrough: attempt.practice === 'runThrough',
 		why
 	};
-}
-
-/** 一份還沒傳的裡每一次的 id（記的、改刪救回的、沒存進去的）。 */
-function unsentIdsOf(u: UnsentRecords): Set<string> {
-	return new Set([...u.records.map((r) => r.record.attempt.id), ...u.amends.flatMap((a) => a.ids), ...u.dropped.map((d) => d.id)]);
 }
 
 /** 一份還沒傳的裡每一次（記的、改刪救回的、沒存進去的）：id → 那一次的樣子（比有沒有變用）。 */
