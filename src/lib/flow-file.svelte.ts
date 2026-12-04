@@ -1256,12 +1256,12 @@ export class FlowFile {
 			this.#letGo(id);
 			return false;
 		}
+		const unchanged = isFileDraftId(bytes, id);
 		// 讀的時候沒拿著鎖：讀到的可能是舊的，不開（之後才放開的也一樣）
 		if (!free) {
-			this.#openError = m.file_cannot_open({ name: r.flow.name, reason: m.file_other_tab() });
+			this.#openError = m.file_cannot_open({ name: unchanged ? flowFileName(r.flow.name) : r.flow.name, reason: m.file_other_tab() });
 			return true;
 		}
-		const unchanged = isFileDraftId(bytes, id);
 		this.#knowDraft(draft, unchanged ? null : r.flow);
 		// App 裡記著存到哪（#385）：存檔照樣蓋回那個檔
 		const target = loadSaveTarget(id);

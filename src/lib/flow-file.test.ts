@@ -1000,6 +1000,18 @@ describe('流程檔：兩個分頁（每支流程一份草稿）', () => {
 			expect(drafts.latest()).toBe(saved);
 		});
 
+		it('最近的流程裡沒改過的檔，A 正開著：B 點它被擋，說的是檔名（codex 審查）', async () => {
+			const drafts = fakeDraftStore();
+			const tabs = fakeTabs({ locks: true });
+			const a = await openTab(drafts, tabs);
+			await a.editor.file.open(zip(audioFlow()));
+			await vi.advanceTimersByTimeAsync(1000);
+			const b = await openTab(drafts, tabs);
+			await b.editor.file.openRecent(b.editor.file.recent[0].id);
+			expect(b.session.flow).toBeNull();
+			expect(b.editor.file.openError).toBe('打不開「練習用.zip」：另一個分頁正在編這支流程');
+		});
+
 		it('B 點最近的流程、讀草稿的時候 A 改了、回首頁了：B 不開讀到的舊的，說另一個分頁正在編；再點開的是 A 最後改的（codex 審查）', async () => {
 			const drafts = fakeDraftStore();
 			const tabs = fakeTabs({ locks: true });
