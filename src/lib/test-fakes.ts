@@ -176,8 +176,8 @@ export function fakeOfflineStore(init: { unsent?: UnsentRecords[]; volatile?: bo
 		},
 		async updateUnsent(flowId, owner, change) {
 			const key = unsentKey(flowId, owner);
-			const now = all.has(key) ? readUnsent(structuredClone(all.get(key))) : null;
-			if (now) await store.saveUnsent(change(now));
+			const u = change(all.has(key) ? readUnsent(structuredClone(all.get(key))) : null);
+			if (u) await store.saveUnsent(u);
 		},
 		async clearUnsent() {
 			all.clear();

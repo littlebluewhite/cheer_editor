@@ -502,3 +502,124 @@ describe('iPhone、iPad 的 Safari：提醒加到主畫面', () => {
 		expect(hint()).toBeNull();
 	});
 });
+
+describe('同一台兩個分頁開同一支（#448）：存的時候先讀這台的、合起來，不蓋掉別的分頁記的', () => {
+	type Offline = ReturnType<typeof fakeOfflineStore>;
+	type Fake = ReturnType<typeof fakeServer>;
+	/** 開一個分頁（同一個假伺服器、同一個離線存放就像同一台），林教練打開「測試」、切到練習；畫面只在這個分頁裡找。 */
+	async function tab(offline: Offline, fake: Fake) {
+		const page = editorPage(null, { server: fake.server, offline: offline.store });
+		const view = render(Page, page.props);
+		const q = within(view.container as HTMLElement);
+		await settle();
+		await fireEvent.click(q.getByRole('button', { name: /^測試/ }));
+		await settle();
+		await fireEvent.click(q.getByRole('button', { name: '練習' }));
+		const meimei = () => within(q.getByRole('region', { name: '第 1 組 小美' }));
+		return {
+			q,
+			meimei,
+			/** 記第 1 組小美一次（上法 mark），按「存這一次」。 */
+			async record(mark: '成功' | '失敗') {
+				await fireEvent.click(q.getByRole('button', { name: `第 1 組 小美 上法 ${mark}` }));
+				await fireEvent.click(meimei().getByRole('button', { name: '存這一次' }));
+				await settle();
+			},
+			/** 小美那一排：這天的每一次。 */
+			row(): string[] {
+				const list = meimei().queryByRole('list', { name: '這天的每一次' });
+				return list ? within(list).getAllByRole('listitem').map((li) => li.textContent!.replace(/\s+/g, ' ').trim()) : [];
+			},
+			close() {
+				page.session.open(null);
+				view.unmount();
+			}
+		};
+	}
+	const setup = (records: FakeCloudFlow['records'] = []) => ({
+		offline: fakeOfflineStore(),
+		fake: fakeServer({ users: [lin, wang], signedIn: lin.email, flows: [wangsFlow(records)] })
+	});
+	/** 這台存著、林教練記的那幾次（上法的記號）。 */
+	const kept = (offline: Offline) => (offline.of('c1', 1)?.records ?? []).map((r) => r.record.attempt.marks.p1).sort();
+
+	it('斷網，分頁 1 記 ✓、分頁 2 記 ✗：這台兩次都在；關掉分頁 1 再打開這支，兩次都在', async () => {
+		const { offline, fake } = setup();
+		const one = await tab(offline, fake);
+		const two = await tab(offline, fake);
+		fake.network('offline');
+		await settle();
+		await one.record('成功');
+		await two.record('失敗');
+		expect(kept(offline)).toEqual(['✓', '✗']);
+
+		one.close();
+		const again = await tab(offline, fake);
+		expect(again.row().sort()).toEqual(['✓··沒傳', '✗··沒傳']);
+	});
+
+	it('分頁 2 沒有沒傳的：分頁 1 斷網記 ✓，分頁 2 連上（伺服器說可以送了）也不刪掉這台的', async () => {
+		const { offline, fake } = setup();
+		const one = await tab(offline, fake);
+		await tab(offline, fake);
+		fake.network('offline');
+		await settle();
+		await one.record('成功');
+		expect(kept(offline)).toEqual(['✓']);
+
+		// 連上：兩個分頁都打招呼、伺服器說可以送了；分頁 1 送出去的先留著不回答
+		fake.state.holdRoom = true;
+		fake.network('online');
+		await settle();
+		fake.releaseRoom(true);
+		await settle();
+		expect(kept(offline)).toEqual(['✓']);
+		expect(stored(fake)).toEqual([]);
+	});
+
+	it('分頁 1 記 ✓、分頁 2 記 ✗，都存在這台；分頁 2 關掉，分頁 1 連上、✓ 傳完：這台只剩 ✗', async () => {
+		const { offline, fake } = setup();
+		const one = await tab(offline, fake);
+		const two = await tab(offline, fake);
+		fake.network('offline');
+		await settle();
+		await one.record('成功');
+		await two.record('失敗');
+		two.close();
+
+		fake.network('online');
+		await settle();
+		expect(stored(fake).map((r) => r.attempt.marks.p1)).toEqual(['✓']);
+		expect(kept(offline)).toEqual(['✗']);
+	});
+
+	it('分頁 1 斷網改、刪、救回自己記的（已經傳的），分頁 2 記 ✗：兩邊的都留在這台；分頁 1 連上送自己的，分頁 2 的留著', async () => {
+		const { offline, fake } = setup();
+		const one = await tab(offline, fake);
+		await one.record('失敗');
+		await one.record('失敗');
+		const two = await tab(offline, fake);
+		fake.network('offline');
+		await settle();
+
+		await fireEvent.click(one.meimei().getByRole('button', { name: /^改第 1 次/ }));
+		await fireEvent.click(one.q.getByRole('button', { name: '第 1 次 上法 成功' }));
+		await fireEvent.click(one.q.getByRole('button', { name: '存修改' }));
+		await settle();
+		await two.record('失敗');
+		await fireEvent.click(one.meimei().getByRole('button', { name: '刪掉我的上一次' }));
+		await settle();
+		await fireEvent.click(one.q.getByRole('button', { name: '救回' }));
+		await settle();
+		const u = offline.of('c1', 1)!;
+		expect(u.amends.map((a) => a.request.kind)).toEqual(['changeRecords', 'deleteRecords', 'restoreRecords']);
+		expect(kept(offline)).toEqual(['✗']);
+
+		two.close();
+		fake.network('online');
+		await settle();
+		expect(stored(fake).map((r) => r.attempt.marks.p1)).toEqual(['✓', '✗']);
+		expect(offline.of('c1', 1)!.amends).toEqual([]);
+		expect(kept(offline)).toEqual(['✗']);
+	});
+});

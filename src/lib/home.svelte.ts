@@ -174,7 +174,7 @@ export class Home {
 			return;
 		}
 		await offline.dropCopy(id);
-		await offline.updateUnsent(id, this.#id() ?? undefined, (now) => ({ ...now, records: [], amends: [], dropped: [] }));
+		await offline.updateUnsent(id, this.#id() ?? undefined, (now) => now && { ...now, records: [], amends: [], dropped: [] });
 		const list = this.#myFlows;
 		if (list) this.#myFlows = { ...list, mine: list.mine.filter((c) => c.id !== id) };
 		this.#copies = this.#copies.filter((c) => c.flowId !== id);
