@@ -61,9 +61,9 @@ export interface OfflineStore {
 	saveUnsent(unsent: UnsentRecords): Promise<void>;
 	/**
 	 * 一支流程、一個使用者的讀了改、存回去，中間別的分頁存不進來：沒存著的 now 是 null，change 回 null 是不存；
-	 * 改完都空了就刪掉那一份。存不了吞掉。
+	 * 改完都空了就刪掉那一份。讀或存失敗回 false，不能把它當作這台沒有紀錄。
 	 */
-	updateUnsent(flowId: string, owner: number | undefined, change: (now: UnsentRecords | null) => UnsentRecords | null): Promise<void>;
+	updateUnsent(flowId: string, owner: number | undefined, change: (now: UnsentRecords | null) => UnsentRecords | null): Promise<boolean>;
 	/** 整台都丟掉，別人記的也是（App 的情境檔凍著這一句；登出選「丟掉，登出」只丟自己的，用 discardUnsent）。 */
 	clearUnsent(): Promise<void>;
 	/** 這台存的會被瀏覽器清掉（iPhone、iPad 的 Safari，不是從主畫面打開的），而且提醒還沒按過「知道了」。 */
@@ -277,8 +277,9 @@ export function createIndexedDbOfflineStore(): OfflineStore {
 					};
 					return req;
 				});
+				return true;
 			} catch {
-				// 存不了：這台存著的不變
+				return false;
 			}
 		},
 		async clearUnsent() {

@@ -573,7 +573,7 @@ export class FlowFile {
 			});
 		this.#start(flow, 'cloud', newDraftId(), music, null, !refresh);
 		const room = server.openRoom(id);
-		const cloud = new CloudSteps(room, found.step, this.#editor.session, found.role, { flowId: id, owner: owner ?? undefined, store, saved }, !!first);
+		const cloud = new CloudSteps(room, found.step, this.#editor.session, found.role, { flowId: id, owner: owner ?? undefined, store, saved, stored }, !!first);
 		if (newVersion) cloud.knownNewVersion();
 		this.#source = copy ? { kind: 'offline', id, steps: cloud, savedAt: copy.savedAt } : { kind: 'cloud', id, steps: cloud };
 		this.#rememberLast();

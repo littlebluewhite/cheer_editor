@@ -98,7 +98,9 @@ export interface KeepUnsent {
 	/** 打開的使用者的 id（#442）：存的時候記下是他記的。不知道是誰是 undefined。 */
 	owner?: number;
 	store: OfflineStore;
+	/** 畫面要接著用的（含換副本時這一頁剛記的），以及真的從這台讀到的。 */
 	saved?: UnsentRecords;
+	stored?: UnsentRecords;
 }
 
 /** 我在的那次全上（#262）：id、日期、開的時間、拿著的組、點過的組。 */
@@ -158,6 +160,8 @@ export class CloudSteps {
 	 * 這個分頁有、但跟上次寫的一樣（它沒再碰過）的照這台現在的（別的分頁刪了就不加回來）；其他的是別的分頁的，留著。
 	 */
 	#wrote = new Map<string, string>();
+	/** 依序存，成功才更新 #wrote；核對時等已經排好的寫入。 */
+	#writing = Promise.resolve();
 	/** 打開這支的人的 id（#447）：跟現在登入的不一樣就是換人了。不知道是誰（修好 #442 之前存的）就用第一次連上的人。 */
 	#me: number | undefined;
 	/** 打招呼之後、伺服器說可以送步之前聽到的（#447）：ready 的 id 對了才套，換人了就不要；不在等 ready 是 null。 */
@@ -239,7 +243,7 @@ export class CloudSteps {
 			this.#amends = [...keep.saved.amends];
 			for (const a of this.#amends) if (a.request.kind === 'deleteRecords') for (const id of a.ids) this.#deleted.set(id, 'sent');
 			this.practice.droppedRecords = [...keep.saved.dropped];
-			this.#wrote = unsentById(keep.saved);
+			if (keep.stored) this.#wrote = unsentById(keep.stored);
 			this.#touch(false);
 		}
 		room.onmessage = (m) => this.#heard(m);
@@ -448,16 +452,19 @@ export class CloudSteps {
 		}
 		const kept = this.keptUnsent;
 		if (!kept || !save) return;
-		const wrote = this.#wrote;
-		this.#wrote = unsentById(kept);
-		const gone = new Set([...wrote.keys()].filter((id) => !this.#wrote.has(id)));
-		const unchanged = [...this.#wrote].filter(([id, value]) => wrote.get(id) === value);
-		void this.#keep!.store.updateUnsent(kept.flowId, kept.owner, (now) => {
-			// 沒碰過的照這台現在的：別的分頁可能已經把「記」換成「刪」，或已經傳完。
-			const there = now ? unsentById(now) : new Map<string, string>();
-			const changedElsewhere = new Set(unchanged.filter(([id, value]) => there.get(id) !== value).map(([id]) => id));
-			const mine = mergeUnsent({ ...kept, records: [], amends: [], dropped: [] }, kept, changedElsewhere);
-			return now ? mergeUnsent(mine, now, gone) : mine;
+		const next = unsentById(kept);
+		this.#writing = this.#writing.then(async () => {
+			const gone = new Set([...this.#wrote.keys()].filter((id) => !next.has(id)));
+			const ok = await this.#keep!.store.updateUnsent(kept.flowId, kept.owner, (now) => {
+				const there = now ? unsentById(now) : new Map<string, string>();
+				const changedElsewhere = new Set<string>();
+				for (const [id, was] of next) {
+					if (this.#wrote.get(id) === was && there.get(id) !== was) changedElsewhere.add(id);
+				}
+				const mine = mergeUnsent({ ...kept, records: [], amends: [], dropped: [] }, kept, changedElsewhere);
+				return now ? mergeUnsent(mine, now, gone) : mine;
+			});
+			if (ok) this.#wrote = next;
 		});
 	}
 
@@ -575,8 +582,9 @@ export class CloudSteps {
 	}
 
 	#heard(m: RoomMessage) {
-		// ready 之前補上的別人的改動、現在的紀錄先留著（#447）：這條連線可能是換上來的人的（紀錄寫誰記的照他算）
-		if (this.#early && (m.kind === 'changed' || m.kind === 'current' || m.kind === 'records')) {
+		// 確認 ready 的人、核對完這台存的之前，房間的訊息照收到的順序留著。連線不能用了就不再等。
+		if (m.kind === 'newVersion' || m.kind === 'revoked' || m.kind === 'deleted') this.#early = null;
+		if (this.#early && m.kind !== 'ready') {
 			this.#early.push(m);
 			return;
 		}
@@ -590,28 +598,10 @@ export class CloudSteps {
 			if (this.switched) this.onswitched();
 			this.link = 'online';
 			const early = this.#early ?? [];
-			this.#early = null;
-			for (const e of early) this.#heard(e);
-			this.#ready = true;
-			const back = this.offline;
-			// 先當有新版擋著（knownNewVersion），伺服器卻讓進來了（例：伺服器換回舊版）：不擋了
-			if (this.newVersion) {
-				this.newVersion = false;
-				this.#lock();
-			}
-			if (this.offline) {
-				this.offline = false;
-				this.#lock();
-				this.#session.notice = this.#lostOnReconnect ? joinSentences([t.cloud_back(), this.#lostOnReconnect]) : t.cloud_back();
-				this.#lostOnReconnect = '';
-			}
-			this.#sendHead();
-			this.#reportRun();
-			this.syncing = this.unsentIds.length > 0;
-			this.#sendRecords([...this.#unsent.keys()]);
-			for (const { ids, request } of this.#amends.splice(0)) this.#send(ids, request);
-			this.#touch();
-			if (back) this.onback();
+			// App 只有一個網頁；舊版殼列不出檔案也會回空清單，不能當作另一頁已拿掉。
+			if (this.#keep && this.#unsent.size && !host().shell.inApp) {
+				void this.#reconcileReady(early, this.#keep);
+			} else this.#finishReady(early);
 		} else if (m.kind === 'newVersion') {
 			// 斷線連回來才被擋（畫面是斷線前、離線副本的樣子），或打開後、伺服器回答前改了（還沒送到的步不會送了）：換成最新的
 			const stale = this.offline;
@@ -680,6 +670,56 @@ export class CloudSteps {
 			const dropped = this.#dropQueue();
 			this.#reset(m.flow as Flow, sentBack(m, label), dropped);
 		}
+	}
+
+	/** 連回來先核對這個人、這支流程。確實存過、這頁之後沒改的才照這台現在的記號；待傳的已不在就照伺服器的紀錄。 */
+	async #reconcileReady(early: RoomMessage[], keep: KeepUnsent) {
+		await this.#writing;
+		const wrote = this.#wrote;
+		const pending = new Map<string, UnsentRecords['records'][number]>();
+		const read = await keep.store.updateUnsent(keep.flowId, keep.owner, (now) => {
+			for (const r of now?.records ?? []) pending.set(r.record.attempt.id, r);
+			return null;
+		});
+		if (this.#closed || this.#early !== early) return;
+		if (read) {
+			const current = unsentById(this.keptUnsent!);
+			for (const id of this.#unsent.keys()) {
+				if (wrote.get(id) !== current.get(id)) continue;
+				const saved = pending.get(id);
+				if (saved) this.#unsent.set(id, saved);
+				else {
+					this.#unsent.delete(id);
+					this.#wrote.delete(id);
+				}
+			}
+		}
+		this.#finishReady(early);
+	}
+
+	#finishReady(early: RoomMessage[]) {
+		this.#early = null;
+		for (const e of early) this.#heard(e);
+		this.#ready = true;
+		const back = this.offline;
+		// 先當有新版擋著（knownNewVersion），伺服器卻讓進來了（例：伺服器換回舊版）：不擋了
+		if (this.newVersion) {
+			this.newVersion = false;
+			this.#lock();
+		}
+		if (this.offline) {
+			this.offline = false;
+			this.#lock();
+			this.#session.notice = this.#lostOnReconnect ? joinSentences([t.cloud_back(), this.#lostOnReconnect]) : t.cloud_back();
+			this.#lostOnReconnect = '';
+		}
+		this.#sendHead();
+		this.#reportRun();
+		this.syncing = this.unsentIds.length > 0;
+		this.#sendRecords([...this.#unsent.keys()]);
+		for (const { ids, request } of this.#amends.splice(0)) this.#send(ids, request);
+		this.#touch();
+		if (back) this.onback();
 	}
 
 	/**
