@@ -160,6 +160,8 @@ export class CloudSteps {
 	#early: RoomMessage[] | null = null;
 	/** 不再聽分頁回到前面、App 回到前景（關掉時叫）。 */
 	#stopLooking: () => void = () => {};
+	/** 關掉了（換流程）：看完這台登入的是誰才回來的不算。 */
+	#closed = false;
 	/** 這次打開記過了（加到主畫面的提醒只在第一次記之後看一次）。 */
 	#recordedOnce = false;
 	/** 房間連得上嗎（#260）。 */
@@ -202,6 +204,8 @@ export class CloudSteps {
 	runRefused = $state.raw<RunRefused | null>(null);
 	/** 斷線後又連上了（伺服器說可以送步，#261）：從離線副本打開的，流程檔接上換成最新的。 */
 	onback: () => void = () => {};
+	/** 換人了、本人連回來了（#447）：這台登入的是誰變了，流程檔接上（首頁重問「我是誰」，不清這台存的）。 */
+	onswitched: () => void = () => {};
 	/**
 	 * 斷線後連回來才知道有新版、或伺服器回答前改了（#368）：畫面可能是舊的（離線副本、斷線前的樣子）或有沒存的改動，流程檔接上換成伺服器上最新的。
 	 * lost 是沒送到、不算了的步有幾步（換的時候提示）。
@@ -400,6 +404,7 @@ export class CloudSteps {
 
 	/** 換流程：不再收發。 */
 	close() {
+		this.#closed = true;
 		this.#stopLooking();
 		this.leaveRun();
 		this.#room.onmessage = () => {};
@@ -520,19 +525,23 @@ export class CloudSteps {
 			this.#lock();
 			if (!this.#session.practicing()) this.#session.notice = t.cloud_switched();
 			this.#touch();
+			this.onswitched();
 		}
 		if (hangUp) this.#room.hangUp();
 	}
 
 	/**
 	 * 分頁回到前面、App 回到前景（#447）：看這台記著的登入的是誰（不用連房間，斷網、已登出的分頁也看得到）。
-	 * 是別人：換人了。是打開的人、這個分頁是換人了的：再連一次（連上了照舊能改、能記）。
+	 * 是別人：斷著就是換人了；連著就掛掉，讓房間問伺服器「我是誰」（這台記的可能是舊的，例：別的分頁首頁寫的），換人了它會說。
+	 * 是打開的人、這個分頁是換人了的：再連一次（連上了照舊能改、能記）。
 	 */
 	async #lookWhoIsHere() {
 		const here = (await this.#keep?.store.signedInHere())?.me.id;
-		if (here === undefined || this.#me === undefined) return;
-		if (here !== this.#me) this.#switch(false);
-		else if (this.switched) this.#room.retry();
+		if (this.#closed || here === undefined || this.#me === undefined) return;
+		if (here === this.#me) {
+			if (this.switched) this.#room.retry();
+		} else if (this.offline) this.#switch(false);
+		else this.#room.hangUp();
 	}
 
 	#push(step: Queued) {
@@ -560,6 +569,7 @@ export class CloudSteps {
 			const me = (m as { me?: number }).me;
 			if (me !== undefined && this.#me !== undefined && me !== this.#me) return this.#switch(true);
 			if (this.#me === undefined && me !== undefined) this.#room.me = this.#me = me;
+			if (this.switched) this.onswitched();
 			this.link = 'online';
 			const early = this.#early ?? [];
 			this.#early = null;

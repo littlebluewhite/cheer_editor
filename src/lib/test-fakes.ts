@@ -638,11 +638,11 @@ export function fakeServer(
 		r.conn = nextConn++;
 		r.room.onconnection(true);
 	};
-	/** 房間斷了問為什麼（跟真的 openRoom 一樣的順序）：斷網、伺服器沒回應、沒登入、換人了（#447）；都不是當斷網。 */
+	/** 房間斷了問為什麼（跟真的 openRoom 一樣的順序）：斷網、伺服器沒回應、沒登入、換人了（#447）；都不是是伺服器沒回應。 */
 	const whyDown = (r: OpenRoom): RoomDown => {
 		if (state.link !== 'online') return state.link;
 		if (!state.signedIn) return 'expired';
-		return r.room.me !== undefined && userIdOf(state.signedIn) !== r.room.me ? 'switched' : 'offline';
+		return r.room.me !== undefined && userIdOf(state.signedIn) !== r.room.me ? 'switched' : 'unreachable';
 	};
 	/** 斷掉這個人開著的房間。 */
 	const disconnect = (email = state.signedIn ?? '') => {
@@ -1068,8 +1068,11 @@ export function fakeServer(
 					else room.onconnection(false, state.link);
 				},
 				hangUp() {
-					// 跟真的一樣：關掉這條連線、問為什麼（換人了、沒登入、斷網）
-					if (!down.has(room)) cut(open, whyDown(open));
+					// 跟真的一樣：關掉這條連線、問為什麼（換人了、沒登入、斷網）；都不是（伺服器沒回應）就自己再連
+					if (down.has(room)) return;
+					const why = whyDown(open);
+					cut(open, why);
+					if (why === 'unreachable' && state.link === 'online') queueMicrotask(() => bringBack(open));
 				},
 				send(sent) {
 					// 這條連線是誰（連回來時換成那時登入的人，#447）

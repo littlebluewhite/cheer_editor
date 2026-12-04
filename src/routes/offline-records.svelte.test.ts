@@ -401,6 +401,36 @@ describe('開著的分頁換別人登入了（#447）：只能看，什麼都不
 		expect(present && present.kind === 'present' && present.people.map((p) => p.name)).toEqual([]);
 	});
 
+	it('連著的時候（沒斷線）陳教練登入、回到分頁：掛掉，在場名單上沒有林教練；林教練再登入回來、回到分頁：能記、傳得上去', async () => {
+		const s = await openWith('editor');
+		await chenSignsIn(s);
+		document.dispatchEvent(new Event('visibilitychange'));
+		await settle();
+		expect(bars()).toEqual([SWITCHED]);
+		const w = s.joinAs('c1', wang.email);
+		await settle();
+		const present = w.heard.filter((m) => m.kind === 'present').at(-1);
+		expect(present && present.kind === 'present' && present.people.map((p) => p.name)).toEqual([]);
+
+		s.state.signedIn = lin.email;
+		await s.offline.store.saveSignedInHere({ me: { id: 1, email: lin.email, name: lin.name, isAdmin: false }, cloudIds: ['c1'] });
+		document.dispatchEvent(new Event('visibilitychange'));
+		await settle();
+		await recordOne();
+		expect(stored(s).map((r) => r.by)).toEqual([lin.email]);
+	});
+
+	it('換人了的分頁按「首頁」：首頁是陳教練的，這台記著登入的還是陳教練（不寫回林教練）', async () => {
+		const s = await openWith('editor');
+		await chenSignsIn(s);
+		document.dispatchEvent(new Event('visibilitychange'));
+		await settle();
+		expect(bars()).toEqual([SWITCHED]);
+		await fireEvent.click(screen.getByRole('button', { name: '首頁' }));
+		await settle();
+		expect(s.offline.signedInHere()?.me.id).toBe(3);
+	});
+
 	it('陳教練沒有權限：不跳「收回了你的權限」，林教練的還在這台', async () => {
 		const s = await openWith();
 		s.network('offline');
