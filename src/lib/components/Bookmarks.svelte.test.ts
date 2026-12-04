@@ -62,8 +62,40 @@ describe('書籤', () => {
 		expect(session.flow!.bookmarks!.at(-1)).toMatchObject({
 			name: '後空翻',
 			a: { segmentId: 's1', at: 48 },
-			b: { segmentId: 's1', at: 56 }
+			b: { segmentId: 's1', at: 56 },
+			repeatCount: 0,
+			repeatPauseSec: 0
 		});
+	});
+
+	it('存範圍書籤時記下次數和 B 停頓，之後調整播放設定、復原再重做都保留存下的值', async () => {
+		const { session, playback } = setup(sample());
+		playback.setRange(5, 6);
+		playback.setRepeatCount(3);
+		playback.setRepeatPause(2);
+		await fireEvent.click(screen.getByRole('button', { name: /存成書籤/ }));
+		const input = screen.getByRole('textbox', { name: '書籤名字' });
+		await fireEvent.input(input, { target: { value: '中段' } });
+		await fireEvent.keyDown(input, { key: 'Enter' });
+		playback.setRepeatCount(1);
+		playback.setRepeatPause(4);
+		const saved = { name: '中段', repeatCount: 3, repeatPauseSec: 2 };
+		expect(session.flow!.bookmarks!.at(-1)).toMatchObject(saved);
+		expect(session.undo()).toBe(true);
+		expect(session.flow!.bookmarks).toHaveLength(2);
+		expect(session.redo()).toBe(true);
+		expect(session.flow!.bookmarks!.at(-1)).toMatchObject(saved);
+	});
+
+	it('只存 A 時省略次數和 B 停頓', async () => {
+		const { session, playback } = setup(sample());
+		playback.setRepeatCount(3);
+		playback.setRepeatPause(2);
+		await fireEvent.click(screen.getByRole('button', { name: /存成書籤/ }));
+		const input = screen.getByRole('textbox', { name: '書籤名字' });
+		await fireEvent.input(input, { target: { value: '開場' } });
+		await fireEvent.keyDown(input, { key: 'Enter' });
+		expect(session.flow!.bookmarks!.at(-1)).toEqual({ id: 'k3', name: '開場', a: { segmentId: 's1', at: 0 }, b: null });
 	});
 
 	it('存在已經有書籤的地方：一按存成書籤就提示位置重複、那顆書籤閃一下，不開打名字的欄位（U75）', async () => {

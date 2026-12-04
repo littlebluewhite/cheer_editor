@@ -74,6 +74,7 @@ describe('練習：記錄頁記分段練', () => {
 		frames.step();
 		await flush();
 		expect(screen.getByLabelText('目前位置').textContent).toBe('音樂 1 3-1');
+		expect(screen.getByText('第 1 次 / ∞')).toBeTruthy();
 		const who = '第 1 組 小美';
 		await tap(who, '下法', '小失誤');
 		await fireEvent.click(card(who).getByRole('button', { name: '全部 ✓ 存' }));

@@ -384,7 +384,7 @@ await sleep(200);
 // 6 整個編輯畫面
 await shot('editor', [
 	// 號碼放在「編排｜練習」和播放區中間的空白（上方列一行：左邊是選單、流程名字、編排｜練習）
-	[1, `q('.topbar')`, { x: 0.27, y: 0.5 }],
+	[1, `q('.topbar')`, { x: 0.22, y: 0.5, fixed: true }],
 	[2, `q('.field-host')`, { x: 0, y: 0 }],
 	[3, `q('.inspector')`, { x: 0, y: 0 }],
 	[4, `q('.timeline-host')`]

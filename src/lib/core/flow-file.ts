@@ -3,7 +3,7 @@
 
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
 import { ACTION_CATEGORIES, actionWhy, type Action } from './action-types';
-import { bookmarkSeconds } from './bookmarks';
+import { bookmarkSeconds, validBookmarkRepeat } from './bookmarks';
 import { CUE_KINDS, cueProblem } from './cues';
 import { newId } from './ids';
 import type { Flow } from './flow';
@@ -17,7 +17,7 @@ import { phasesOverlap } from './beat-range';
 import { fitPhaseKinds, perPerson, PRACTICE_KINDS, squadsOf, successRateProblem, v10RateProblem, v6RateProblem } from './success-rate';
 
 /** 這個編輯器寫出的流程檔版本。改了流程檔格式就加 1，並在 UPGRADES 補一步。 */
-export const FORMAT_VERSION = 17;
+export const FORMAT_VERSION = 18;
 
 /** 流程檔裡那份 JSON 的檔名。 */
 const JSON_FILE = 'flow.json';
@@ -59,6 +59,7 @@ export type Upgrade = (doc: FlowDocument) => FlowDocument;
  *   全上的一次多了可有可無的 runThroughStartedAt（開的時間），動作多了可有可無的 squadOrder（新寫法的組 id 發出的先後）。
  * 第 16 版：流程多了可有可無的 bookmarks（書籤），沒有就是沒有書籤，所以資料不用動。
  * 第 17 版：音樂段多了可有可無的 fitBpm（最後一次照音樂長度算八拍數時的 BPM），沒有就是沒照音樂長度算過，所以資料不用動。
+ * 第 18 版：範圍書籤可以記住重複次數和 B 停頓秒數。舊書籤省略兩個值，沿用原來的播放方式。
  */
 const UPGRADES: Record<number, Upgrade> = {
 	1: (doc) => ({ formatVersion: 2, flow: doc.flow }),
@@ -76,7 +77,8 @@ const UPGRADES: Record<number, Upgrade> = {
 	13: (doc) => ({ formatVersion: 14, flow: phasesShareBeatsBefore14(doc.flow) ? null : doc.flow }),
 	14: (doc) => ({ formatVersion: 15, flow: withoutLastIds(doc.flow) }),
 	15: (doc) => ({ formatVersion: 16, flow: doc.flow }),
-	16: (doc) => ({ formatVersion: 17, flow: doc.flow })
+	16: (doc) => ({ formatVersion: 17, flow: doc.flow }),
+	17: (doc) => ({ formatVersion: 18, flow: doc.flow })
 };
 
 /** 第 14 → 15 版：拿掉「已經發到第幾號」（lastIds）。新的 id 是亂數，不會撞到舊的 x1 這種 id。 */
@@ -380,6 +382,12 @@ const position: Check = (v) => Array.isArray(v) && v.length === 2 && v.every(num
 const timePosition = shape({ segmentId: str, at: (v) => int(v) && (v as number) >= 0 });
 // 書籤的格子在段外（負的也算）不算資料壞掉：開檔時拿掉那一個（fixBookmarks），傳上雲端照樣擋（structureProblem）
 const bookmarkPosition = shape({ segmentId: str, at: int });
+const bookmark: Check = (v) => {
+	if (!isObject(v) || !str(v.id) || !str(v.name) || !bookmarkPosition(v.a)) return false;
+	const noRepeatSettings = v.repeatCount === undefined && v.repeatPauseSec === undefined;
+	if (v.b === null) return noRepeatSettings;
+	return bookmarkPosition(v.b) && (noRepeatSettings || validBookmarkRepeat(v.repeatCount, v.repeatPauseSec));
+};
 const walks: Check = (v) =>
 	v === undefined ||
 	(isObject(v) && Object.values(v).every(shape({ depart: timePosition, arrive: timePosition })));
@@ -451,7 +459,7 @@ const flowShape = shape({
 	),
 	customRoles: listOf(shape({ id: str, name: str, meaning: str })),
 	markers: (v) => v === undefined || oneOf(['number', 'initial'])(v),
-	bookmarks: (v) => v === undefined || listOf(shape({ id: str, name: str, a: bookmarkPosition, b: nullOr(bookmarkPosition) }))(v),
+	bookmarks: (v) => v === undefined || listOf(bookmark)(v),
 	actions: listOf(
 		shape({
 			id: str,

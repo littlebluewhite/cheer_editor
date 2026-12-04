@@ -9,6 +9,7 @@ import {
 	checkFlowDocument,
 	createFlow,
 	deleteBookmark,
+	FORMAT_VERSION,
 	flowProblem,
 	insertBeats,
 	lostBookmarks,
@@ -160,13 +161,14 @@ describe('改段時書籤跟著動', () => {
 
 	it('切段：開始在切點以後的搬到新段，結尾剛好在切點的留在前一段', () => {
 		const flow = flowOf(addBookmark(sample(), '前半', at('s1', 0), at('s1', 16)));
-		const withLate = flowOf(addBookmark(flow, '後半', at('s1', 16), at('s1', 32)));
+		const withLate = flowOf(addBookmark(flow, '後半', at('s1', 16), at('s1', 32), { repeatCount: 3, repeatPauseSec: 5 }));
 		const done = flowOf(run(withLate, { name: 'splitSegment', args: ['s1', 4] }));
 		const added = done.segments[1].id;
 		expect(done.bookmarks!.map((b) => [b.a, b.b])).toEqual([
 			[at('s1', 0), at('s1', 16)],
 			[at(added, 0), at(added, 16)]
 		]);
+		expect(done.bookmarks![1]).toMatchObject({ repeatCount: 3, repeatPauseSec: 5 });
 	});
 
 	it('插入八拍：開始在插入點以後的往後延，結尾在插入點以後的也延；結尾在段尾的留在段尾', () => {
@@ -206,14 +208,45 @@ describe('改段時書籤跟著動', () => {
 	});
 });
 
-describe('流程檔（第 16 版）', () => {
+describe('流程檔裡的書籤', () => {
 	const zipOf = (doc: unknown) => zipSync({ 'flow.json': strToU8(JSON.stringify(doc)) });
 	const withBookmark = () => flowOf(addBookmark(sample(), '翻騰', at('s1', 8), at('s2', 4)));
 
-	it('書籤存進檔，讀得回來', () => {
-		const flow = withBookmark();
+	it.each([[3, 5], [0, 0]])('範圍書籤播 %i 次、在 B 停 %i 秒，存檔再開也留著', (repeatCount, repeatPauseSec) => {
+		const flow = flowOf(addBookmark(sample(), '翻騰', at('s1', 8), at('s2', 4), { repeatCount, repeatPauseSec }));
 		const r = readFlowFile(writeFlowFile(flow, {}));
-		expect(r.kind === 'ok' && r.flow.bookmarks).toEqual(flow.bookmarks);
+		expect(r.kind === 'ok' && r.flow.bookmarks).toEqual([
+			{ id: 'k1', name: '翻騰', a: at('s1', 8), b: at('s2', 4), repeatCount, repeatPauseSec }
+		]);
+	});
+
+	it('第 17 版的範圍書籤讀進來、存檔再開都保留原樣', () => {
+		const r = readFlowFile(zipOf({ formatVersion: 17, flow: withBookmark() }));
+		expect(r.kind).toBe('ok');
+		if (r.kind !== 'ok') return;
+		const reopened = readFlowFile(writeFlowFile(r.flow, {}));
+		expect(reopened.kind === 'ok' && reopened.flow.bookmarks).toEqual([
+			{ id: 'k1', name: '翻騰', a: at('s1', 8), b: at('s2', 4) }
+		]);
+	});
+
+	it.each([
+		[at('s2', 4), { repeatCount: 1 }],
+		[at('s2', 4), { repeatPauseSec: 0 }],
+		[at('s2', 4), { repeatCount: -1, repeatPauseSec: 2 }],
+		[at('s2', 4), { repeatCount: 1, repeatPauseSec: 0.5 }],
+		[at('s2', 4), { repeatCount: Number.MAX_SAFE_INTEGER + 1, repeatPauseSec: 0 }],
+		[at('s2', 4), { repeatCount: 0, repeatPauseSec: '2' }],
+		[at('s2', 4), { repeatCount: null, repeatPauseSec: 0 }],
+		[null, { repeatCount: 1, repeatPauseSec: 0 }]
+	] as const)('B 是 %j、重複設定不合法 %j：指令、開檔、上傳都擋下', (b, settings) => {
+		const flow = sample();
+		const a = at('s1', 8);
+		const command = { name: 'addBookmark', args: ['翻騰', a, b, settings] } as Command;
+		expect.soft(run(flow, command).kind).toBe('blocked');
+		const doc = { formatVersion: FORMAT_VERSION, flow: { ...flow, bookmarks: [{ id: 'k1', name: '翻騰', a, b, ...settings }] } };
+		expect.soft(readFlowFile(zipOf(doc)).kind).toBe('error');
+		expect(checkFlowDocument(doc).kind).toBe('error');
 	});
 
 	it('第 15 版的檔沒有書籤：資料不用動', () => {

@@ -208,7 +208,7 @@ describe('使用說明', () => {
 		render(Guide);
 		const row = (word: string) =>
 			[...document.querySelectorAll('#words tr')].find((tr) => tr.querySelector('td b')?.textContent === word)!.textContent!;
-		expect(row('上方列')).toContain('練習時播放區只留播放鍵和目前位置');
+		expect(row('上方列')).toContain('練習時播放區保留播放鍵和目前位置，重複播放時也看得到第幾次');
 		expect(row('拍點格子')).toContain('環節列');
 		const keys = document.getElementById('keys')!.textContent!;
 		expect(keys).toContain('Tab 停到場上的人，再按 Enter');

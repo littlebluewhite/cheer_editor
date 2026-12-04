@@ -129,7 +129,11 @@ describe('書籤：別人的改動套上去跟伺服器一樣', () => {
 
 	it.each<[string, () => Flow, (f: Flow) => CommandResult]>([
 		['存第一個書籤', sample, (f) => addBookmark(f, '翻騰', { segmentId: 's1', at: 8 }, null)],
-		['再存一個書籤', withBookmark, (f) => addBookmark(f, '前半', { segmentId: 's1', at: 0 }, { segmentId: 's1', at: 16 })],
+		[
+			'再存一個有重複設定的書籤',
+			withBookmark,
+			(f) => addBookmark(f, '前半', { segmentId: 's1', at: 0 }, { segmentId: 's1', at: 16 }, { repeatCount: 3, repeatPauseSec: 1 })
+		],
 		['改書籤名字', withBookmark, (f) => renameBookmark(f, 'k1', '開場')],
 		['刪書籤', withBookmark, (f) => deleteBookmark(f, 'k1')],
 		['刪段連帶刪書籤', () => withBookmark('s2'), (f) => deleteSegment(f, 's2', { confirmed: true })]

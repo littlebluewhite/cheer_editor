@@ -121,7 +121,8 @@
 		const n = naming;
 		if (!n) return;
 		if (n.kind === 'add') {
-			const r = session.ask.send({ name: 'addBookmark', args: [text, n.a, n.b] });
+			const repeat = n.b && { repeatCount: playback.repeatCount, repeatPauseSec: playback.repeatPauseSec };
+			const r = session.ask.send({ name: 'addBookmark', args: [text, n.a, n.b, repeat] });
 			if (r.kind === 'ok') naming = null;
 			// 只有位置重複才閃：別的原因（例：段被刪了，秒數算成 0）會閃到不相干的書籤。
 			// 欄位收起來：這個位置換什麼名字都存不了；開著時上方列 1600 寬以下書籤那排會被擠到 0 寬，閃了也看不到（check:layout 量）

@@ -66,6 +66,36 @@ describe('上方列永遠一行', () => {
 		}
 	});
 
+	it('重複次數預設無限，可輸入正整數，按 ∞ 或輸入 0 改回無限', async () => {
+		windowOf(1440, 900);
+		const { editor, props } = editorPage(libSample());
+		render(Page, props);
+		const bar = within(topbar());
+		const count = bar.getByRole('spinbutton', { name: '重複次數' }) as HTMLInputElement;
+		const unlimited = bar.getByRole('button', { name: '無限次重複' }) as HTMLButtonElement;
+		expect(count.disabled).toBe(true);
+		expect(unlimited.disabled).toBe(true);
+		editor.playback.setRange(0, 2);
+		await tick();
+		expect(count.disabled).toBe(false);
+		expect(count.placeholder).toBe('∞');
+		expect(unlimited.getAttribute('aria-pressed')).toBe('true');
+		count.value = '4';
+		await fireEvent.keyDown(count, { key: 'Enter' });
+		expect(editor.playback.repeatCount).toBe(4);
+		expect(unlimited.getAttribute('aria-pressed')).toBe('false');
+		for (const value of ['', '-1', '1.5']) {
+			await fireEvent.change(count, { target: { value } });
+			expect(count.value).toBe('4');
+		}
+		await fireEvent.click(unlimited);
+		expect(editor.playback.repeatCount).toBe(0);
+		expect(count.value).toBe('');
+		await fireEvent.change(count, { target: { value: '1' } });
+		await fireEvent.change(count, { target: { value: '0' } });
+		expect(unlimited.getAttribute('aria-pressed')).toBe('true');
+	});
+
 	it('字收成圖示的按鈕，滑鼠移上去看得到名字（title），報讀軟體讀得到名字', async () => {
 		render(Page, editorPage(libSample()).props);
 		await tick();

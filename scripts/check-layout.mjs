@@ -420,22 +420,23 @@ for (const [w, h, touch] of [[1024, 768], [1280, 720], [1366, 768], [1440, 900],
 	});
 }
 
-await check('B 後停：播放列放得下就在 A、B 旁，擠不下時從「⋯」點得到', async () => {
-	await setViewport(1280, 900);
+await check('重複次數和 B 後停：播放列放得下就在 A、B 旁，擠不下時從「⋯」點得到', async () => {
+	await setViewport(1920, 1080);
 	await openSample();
-	const inline = () => js(`return !!document.querySelector('.topbar .repeat-group + div .repeat-pause input')?.checkVisibility()`);
+	const controls = '.repeat-count input, .repeat-infinite, .repeat-pause input';
+	const inline = () => js(`return [...document.querySelector('.topbar').querySelectorAll('${controls}')].filter(el => el.checkVisibility()).length`);
 	const roomy = await inline();
 	await renameFlowTo('二〇二七全國賽決賽版本第三版');
 	await setViewport(1024, 768);
 	const crowded = await inline();
 	const more = await rectOf('.topbar .more');
 	await click(more.x, more.y);
-	const inMore = await js(`const input = document.querySelector('.more-pop .repeat-pause input');
-		if (!input) return false;
-		const r = input.getBoundingClientRect();
-		return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === input;`);
+	const inMore = await js(`return [...document.querySelector('.more-pop').querySelectorAll('${controls}')].filter(el => {
+		const r = el.getBoundingClientRect();
+		return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+	}).length`);
 	await click(more.x, more.y);
-	return { ok: roomy && !crowded && inMore, value: { 有空間時在播放列: roomy, 擁擠時在播放列: crowded, 選單裡點得到: inMore } };
+	return { ok: roomy === 3 && crowded === 0 && inMore === 3, value: { 有空間時在播放列: roomy, 擁擠時在播放列: crowded, 選單裡點得到: inMore } };
 });
 
 // 收字的寬度剛好還沒到的那一點最擠（字還在、間距還沒收）：長名字加「未存」、檢視模式也量（#280）
@@ -1966,12 +1967,34 @@ for (const [w, h] of [[390, 664], [320, 640], [844, 390]]) {
 		const closed = await js(`return !document.querySelector('.menu-pop')`);
 		const more = await rectOf('.phone-view .transport .more');
 		await tap(more.x, more.y);
-		const morePop = await pop('.more-pop', '.more-play > button, label.toggle, button.ab, .repeat-pause input, .latency input, label.return-on-stop', '.more-play > button, label.toggle, button.ab');
+		const morePop = await pop('.more-pop', '.more-play > button, label.toggle, button.ab, .repeat-pause input, .repeat-count input, .repeat-infinite, .latency input, label.return-on-stop', '.more-play > button, label.toggle, button.ab');
 		const fine = (p, n) => !!p && p.幾項 === n && p.在畫面裡 && p.不合格.length === 0;
-		// 選單：開啟流程檔、回首頁、存檔、八拍表、使用說明；⋯：回開頭、節拍器、重複、A、B、✕、B 後停、延遲校正、停下來回到起播點
-		return { ok: fine(menuPop, 5) && closed && fine(morePop, 9), value: { 選單: menuPop, 再點一下選單收起來: closed, '⋯': morePop } };
+		// 選單：開啟流程檔、回首頁、存檔、八拍表、使用說明；⋯：回開頭、節拍器、重複、A、B、✕、B 後停、重複次數、∞、延遲校正、停下來回到起播點
+		return { ok: fine(menuPop, 5) && closed && fine(morePop, 11), value: { 選單: menuPop, 再點一下選單收起來: closed, '⋯': morePop } };
 	});
 }
+
+await check('320 寬手機播放重複書籤：第 1 次與 B 倒數同時可見，回 A 顯示第 2 次，播滿自動停止', async () => {
+	await setTouchViewport(320, 640);
+	await openPracticeFlow(`flow = core.addBookmark(flow, '翻騰', { segmentId: 's1', at: 0 }, { segmentId: 's1', at: 10 }, { repeatCount: 2, repeatPauseSec: 2 }).flow;`);
+	const mark = await rectOf('.phone-view .bookmarks .chip button');
+	await tap(mark.x, mark.y);
+	const play = await rectOf('.phone-view .play');
+	await tap(play.x, play.y);
+	await waitFor(() => js(`return !!document.querySelector('.phone-view #repeat-countdown')`), 40);
+	const waiting = await js(`const count = document.querySelector('.phone-view .repeat-pass'), countdown = document.querySelector('.phone-view #repeat-countdown');
+		const rect = el => { const text = document.createRange(); text.selectNodeContents(el); return text.getBoundingClientRect(); };
+		const c = rect(count), d = rect(countdown), board = count.closest('.board').getBoundingClientRect();
+		const fits = r => r.width > 0 && r.left >= board.left - 1 && r.right <= board.right + 1 && r.right <= innerWidth && r.top >= board.top - 1 && r.bottom <= board.bottom + 1;
+		return { 次數: count.textContent, 倒數: countdown.textContent, 顯示完整: fits(c) && fits(d),
+			次數上下緣: [c.top, c.bottom], 倒數上下緣: [d.top, d.bottom], 播放位置框上下緣: [board.top, board.bottom],
+			沒有重疊: c.right <= d.left + 1 || d.right <= c.left + 1 || c.bottom <= d.top + 1 || d.bottom <= c.top + 1 };`);
+	await waitFor(() => js(`return !document.querySelector('.phone-view #repeat-countdown') && /第\\s*2/.test(document.querySelector('.phone-view .repeat-pass')?.textContent)`), 30);
+	await waitFor(() => js(`return !document.querySelector('.phone-view .play.on')`), 30);
+	const clock = await js(`return document.querySelector('.phone-view .clock')?.textContent.trim()`);
+	await clearTouch();
+	return { ok: /第\s*1/.test(waiting.次數) && waiting.顯示完整 && waiting.沒有重疊 && /^0:02/.test(clock), value: { ...waiting, 停止位置: clock } };
+});
 
 await check('390×664（觸控）手機的檢視畫面放大場地：點兩下空白處放大兩倍，圓點還是 22 px，隔 0.9 公尺的兩個人不再疊在一起；放大後一根手指拖是移動畫面、兩根手指張開再放大，頁面不跟著動；右下角「整個場地」點得到、不蓋到左下角的字，點了回到整個場地', async () => {
 	await setTouchViewport(390, 664);

@@ -872,6 +872,110 @@ describe('播放：慢速、重複', () => {
 		expect(playback.repeatPauseSec).toBe(0);
 	});
 
+	it('從重複範圍中間起播算第 1 次，B 倒數仍顯示第 1 次；播滿直接停在 B，下次從 A 重新計數', () => {
+		const { playback, engine, frames } = setup();
+		playback.setRange(3.2, 6.4);
+		playback.seek(4.8);
+		playback.setRepeatCount(2);
+		playback.setRepeatPause(3);
+		playback.setReturnOnStop(true);
+		playback.play();
+		expect(playback.repeatPass).toBe(1);
+		const start = engine.clicks[0].when;
+		const step = (elapsed: number) => {
+			engine.time = engine.audible = start + elapsed;
+			frames.step();
+		};
+		step(1.4);
+		expect(playback.repeatPass).toBe(1);
+		step(1.7);
+		expect(playback.waitSeconds).toBe(3);
+		expect(playback.repeatPass).toBe(1);
+		playback.setRate(0.5);
+		step(3);
+		expect(playback.repeatPass).toBe(1);
+		step(4.6);
+		expect(playback.sec).toBeCloseTo(3.2);
+		expect(playback.repeatPass).toBe(2);
+		step(11);
+		expect(playback.playing).toBe(false);
+		expect(playback.sec).toBeCloseTo(6.4);
+		expect(playback.waitSeconds).toBe(0);
+		expect(playback.repeatPass).toBe(0);
+		playback.play();
+		expect(playback.sec).toBeCloseTo(3.2);
+		expect(playback.repeatPass).toBe(1);
+	});
+
+	it('從流程結尾前最後 5 毫秒起播一次，兩格畫面之間播滿也會停在 B', () => {
+		const flow = sample();
+		const { playback, engine } = setup(flow);
+		const end = totalSeconds(flow);
+		playback.setRange(end - 1.6, end);
+		playback.seek(end - 0.005);
+		playback.setRepeatCount(1);
+		playback.play();
+		expect(playback.sec).toBeCloseTo(end - 0.005, 6);
+		engine.time = engine.audible = 0.11;
+		playback.toggle();
+		expect(playback.playing).toBe(false);
+		expect(playback.sec).toBeCloseTo(end, 6);
+	});
+
+	it('無限重複也計數；換速度、編輯段和跳播放頭沿用次數，暫停或換重複範圍重新計數', () => {
+		const { session, playback, engine, frames } = setup();
+		playback.setRange(0, 0.4);
+		expect(playback.repeatCount).toBe(0);
+		playback.play();
+		const start = engine.clicks[0].when;
+		engine.time = engine.audible = start + 0.45;
+		// 還沒到下一格畫面，音訊已經播到第 2 次。
+		playback.setRate(0.5);
+		expect(playback.repeatPass).toBe(2);
+		session.change(flowOf(updateSegment(session.flow!, 's2', { seconds: 5 })));
+		expect(playback.repeatPass).toBe(2);
+		playback.seek(0.1);
+		expect(playback.repeatPass).toBe(2);
+		expect(playback.startSec).toBe(0.1);
+		playback.pause();
+		expect(playback.repeatPass).toBe(0);
+		playback.play();
+		expect(playback.repeatPass).toBe(1);
+		engine.time = engine.audible = start + 1.1;
+		frames.step();
+		engine.time = engine.audible = start + 1.2;
+		frames.step();
+		expect(playback.repeatPass).toBe(2);
+		playback.setRange(0.8, 1.6);
+		expect(playback.repeatPass).toBe(1);
+	});
+
+	it('在 B 倒數時把次數改為已播完的次數，直接停在 B', () => {
+		const { playback, engine, frames } = setup();
+		playback.setRange(0, 0.4);
+		playback.setRepeatPause(3);
+		playback.play();
+		engine.time = engine.audible = engine.clicks[0].when + 0.6;
+		frames.step();
+		playback.setRate(0.5);
+		playback.setRepeatCount(1);
+		expect(playback.playing).toBe(false);
+		expect(playback.sec).toBeCloseTo(0.4);
+		expect(playback.waitSeconds).toBe(0);
+		expect(engine.clicks).toHaveLength(0);
+	});
+
+	it('重複次數接受 0 或正整數，換流程後預設無限', () => {
+		const { session, playback } = setup();
+		playback.setRepeatCount(3);
+		for (const n of [-1, 0.5, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1]) playback.setRepeatCount(n);
+		expect(playback.repeatCount).toBe(3);
+		session.open(session.flow, true, false);
+		expect(playback.repeatCount).toBe(3);
+		session.open(sample());
+		expect(playback.repeatCount).toBe(0);
+	});
+
 	it('最短的重複範圍（170 BPM 的一拍，0.35 秒）、畫面卡到一秒只有 2.5 格：一拍一聲，圈和圈之間不斷', () => {
 		const flow = flowOf(updateSegment(sample(), 's1', { bpm: 170 }));
 		const { playback, engine, frames } = setup(flow);
@@ -1042,6 +1146,27 @@ describe('播放：書籤', () => {
 		return flowOf(addBookmark(flow, '翻騰', { segmentId: 's1', at: 8 }, { segmentId: 's1', at: 16 }));
 	}
 	const bookmark = (flow: Flow, name: string) => flow.bookmarks!.find((b) => b.name === name)!;
+
+	it('叫出有設定的書籤會重新計數並還原次數和停留；舊範圍書籤沿用停留和無限次', () => {
+		const { playback, engine, frames } = setup();
+		playback.setRange(0, 0.4);
+		playback.play();
+		engine.time = engine.audible = engine.clicks[0].when + 0.45;
+		frames.step();
+		expect(playback.repeatPass).toBe(2);
+		const spot = { a: { segmentId: 's1', at: 0 }, b: { segmentId: 's1', at: 2 } };
+		playback.useBookmark({ ...spot, repeatCount: 3, repeatPauseSec: 2 });
+		expect(playback.repeatPass).toBe(1);
+		expect(playback.repeatCount).toBe(3);
+		expect(playback.repeatPauseSec).toBe(2);
+		playback.useBookmark({ a: spot.a, b: null });
+		expect(playback.repeatPass).toBe(0);
+		expect(playback.repeatCount).toBe(3);
+		playback.useBookmark(spot);
+		expect(playback.repeatPass).toBe(1);
+		expect(playback.repeatCount).toBe(0);
+		expect(playback.repeatPauseSec).toBe(2);
+	});
 
 	it('用有 B 的：重複範圍換成 A 到 B、重複打開、播放頭跳到 A；它就是正在播的書籤，重複關掉就不是', () => {
 		const { session, playback } = setup(withBookmarks());

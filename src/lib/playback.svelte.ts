@@ -21,6 +21,7 @@ import {
 	totalSeconds,
 	type Action,
 	type AnchoredRange,
+	type Bookmark,
 	type Flow,
 	type RepeatRange
 } from '#lib/core';
@@ -68,8 +69,10 @@ export class Playback implements SessionPlayback {
 	#metronome = $state(false);
 	/** 播放速度：1、0.75、0.5（音高不變）。不進流程檔。 */
 	#rate = $state(1);
-	/** 重複：開著就一直播重複範圍。要有完整的重複範圍才開得了。不進流程檔。 */
+	/** 重複：有完整的重複範圍才開得了。重複次數 0 表示無限。 */
 	#repeat = $state(false);
+	#repeatCount = $state(0);
+	#repeatPass = $state(0);
 	#repeatPauseSec = $state(0);
 	#waitSeconds = $state(0);
 	/** 重複範圍（A 到 B）；只放了 A 時 b 是 null。不進流程檔，換流程就拿掉。 */
@@ -147,11 +150,27 @@ export class Playback implements SessionPlayback {
 		return this.#repeatPauseSec;
 	}
 
+	get repeatCount(): number {
+		return this.#repeatCount;
+	}
+
+	get repeatPass(): number {
+		return this.#repeatPass;
+	}
+
+	setRepeatCount(count: number) {
+		if (!Number.isSafeInteger(count) || count < 0 || count === this.#repeatCount) return;
+		if (this.#repeat) this.#readPlayer();
+		this.#repeatCount = count;
+		const endedAt = this.#player?.setRepeatCount(count);
+		if (endedAt != null) this.#readPlayer(endedAt);
+	}
+
 	get waitSeconds(): number {
 		return this.#waitSeconds;
 	}
 
-	/** 這次開著流程時，每次播到 B 要停幾秒。已開始的倒數照原來的時間回 A。 */
+	/** 兩次播放之間在 B 等幾秒。已開始的倒數照原來的時間回 A。 */
 	setRepeatPause(seconds: number) {
 		if (!Number.isSafeInteger(seconds) || seconds < 0 || seconds === this.#repeatPauseSec) return;
 		this.#repeatPauseSec = seconds;
@@ -224,37 +243,47 @@ export class Playback implements SessionPlayback {
 
 	/**
 	 * 從播放頭開始播；已經播完就從頭。沒有段時沒東西可以播。一定由按鈕或空白鍵觸發。
-	 * 重複開著：只播到 B，接著從 A 一直重複（兩圈之間等設定的秒數）；播放頭不在範圍裡就從 A 開始。
+	 * 重複開著：只播到 B，還有下一次才等設定的秒數、從 A 重播；播放頭不在範圍裡就從 A 開始。
 	 */
 	play() {
+		this.#playFromHead(1);
+	}
+
+	#playFromHead(firstPass: number) {
 		if (this.#musicLoading()) return;
 		// 試聽換成播放：試聽的那格畫面不再跑（播放器換成播流程了）
 		this.#previewing = false;
-		this.#run();
+		this.#run(firstPass);
 		this.#startSec = this.#at;
 	}
 
 	/** 照現在的設定從播放頭排聲音（開始播，或播放中改了速度、流程時重排）；起播點不動。 */
-	#run(keepWait = false) {
+	#run(firstPass = 1, keepWait = false) {
 		const f = this.#flow();
 		if (!f?.segments.length) return;
-		let fromSec = playStartSec(f, this.#sec);
 		const span = this.#activeRange();
+		let fromSec = span ? this.#sec : playStartSec(f, this.#sec);
 		// 重複開著只在範圍裡播：播放頭、起播點在外面就是 A
-		if (span && outside(span, fromSec)) fromSec = span.a;
+		const holding = keepWait && span !== null && this.#waitSeconds > 0;
+		if (span && (holding || outside(span, fromSec))) fromSec = span.a;
 		if (span && outside(span, this.#startSec)) this.#startSec = span.a;
-		if (!keepWait || !this.#waitSeconds) {
+		if (holding) this.#sec = span.b;
+		else {
 			this.#sec = fromSec;
 			this.#waitSeconds = 0;
 		}
-		this.#getPlayer().start(playbackPlan(f, fromSec, span?.b), {
+		const player = this.#getPlayer();
+		player.start(playbackPlan(f, fromSec, span?.b), {
 			fromSec,
-			keepWait,
+			firstPass,
+			keepWait: holding,
+			repeatCount: this.#repeatCount,
 			repeatPauseSec: this.#repeatPauseSec,
 			metronome: this.#metronome,
 			rate: this.#rate,
 			loop: span ? this.#nextLap : undefined
 		});
+		this.#repeatPass = player.repeatPass;
 		if (!this.#playing) {
 			this.#playing = true;
 			this.#loop();
@@ -263,12 +292,13 @@ export class Playback implements SessionPlayback {
 
 	/** 停下。播放頭先照喇叭撥到現在：App 鎖螢幕、切到別的 App 時畫面沒在走，播放頭還停在那一刻（#389）。 */
 	pause() {
-		if (this.#playing && this.#player) this.#sec = this.#player.tick(this.#delayMs);
+		this.#readPlayer();
 		this.#stop();
 	}
 
 	/** 停下，播放頭不動（跳到結尾、換流程：播放頭已經放好了）。 */
 	#stop() {
+		this.#repeatPass = 0;
 		this.#waitSeconds = 0;
 		this.#playing = false;
 		this.#previewing = false;
@@ -291,7 +321,9 @@ export class Playback implements SessionPlayback {
 		// 段設定的試聽在響：播放鍵、空白鍵先停掉它（暫停），不另外開始播
 		if (this.#previewing) return this.stopPreview();
 		if (!this.#playing) return this.play();
-		this.pause();
+		this.#readPlayer();
+		if (this.#repeat && !this.#playing) return;
+		this.#stop();
 		if (this.#returnOnStop !== flip) this.#backToStart();
 	}
 
@@ -336,13 +368,18 @@ export class Playback implements SessionPlayback {
 	 * 重複開著時只在範圍裡播：播放中跳到範圍外面（包括結尾）就跳回 A；停著時可以跳出去看，按播放還是從 A 播。
 	 */
 	seek(sec: number) {
+		if (this.#repeat) this.#readPlayer();
+		this.#seek(sec, this.#repeatPass || 1);
+	}
+
+	#seek(sec: number, firstPass: number) {
 		const f = this.#flow();
 		if (!f) return;
 		const { sec: at, ended } = resumeSec(f, sec);
 		this.#sec = at;
 		if (!this.#playing) return;
 		if (ended && !this.#activeRange()) this.#stop();
-		else this.play();
+		else this.#playFromHead(firstPass);
 	}
 
 	/** 跳到流程開頭（Home）。 */
@@ -452,13 +489,17 @@ export class Playback implements SessionPlayback {
 	 * 只有 A 的：重複範圍拿掉、重複關掉（A 在不在範圍裡都一樣）。最後播放頭跳到 A。
 	 * 書籤放不下（段不見了）就不動。
 	 */
-	useBookmark(bm: AnchoredRange) {
+	useBookmark(bm: Pick<Bookmark, 'a' | 'b' | 'repeatCount' | 'repeatPauseSec'>) {
 		const f = this.#flow();
 		const s = f && bookmarkSeconds(f, bm);
 		if (!s) return;
 		this.#range = bm.b ? { a: bm.a, b: bm.b } : null;
 		this.#repeat = bm.b !== null;
-		this.seek(s.a);
+		if (bm.b) {
+			this.#repeatCount = bm.repeatCount ?? 0;
+			this.#repeatPauseSec = bm.repeatPauseSec ?? this.#repeatPauseSec;
+		}
+		this.#seek(s.a, 1);
 	}
 
 	/** 正在播的書籤（重複開著，範圍跟它在同一個地方）的 id；沒有是 null。只有 A 的書籤不算。 */
@@ -529,8 +570,9 @@ export class Playback implements SessionPlayback {
 
 	/** 換播放速度；播放中就照新的速度重排。 */
 	setRate(rate: number) {
+		if (this.#repeat) this.#readPlayer();
 		this.#rate = rate;
-		if (this.#playing) this.#run(true);
+		if (this.#playing) this.#run(this.#repeatPass, true);
 	}
 
 	/**
@@ -549,7 +591,10 @@ export class Playback implements SessionPlayback {
 	/** 換一支流程（開檔、新建、救回草稿、回首頁）：播放、試聽停下，播放頭回到開頭，重複範圍拿掉（段的 id 會跟上一支重複）。 */
 	opened(switched: boolean) {
 		this.#stop();
-		if (switched) this.#repeatPauseSec = 0;
+		if (switched) {
+			this.#repeatPauseSec = 0;
+			this.#repeatCount = 0;
+		}
 		this.#sec = 0;
 		this.#range = null;
 		this.#repeat = false;
@@ -574,6 +619,7 @@ export class Playback implements SessionPlayback {
 	changed(before: Flow): RangeFate {
 		const f = this.#flow();
 		if (!f || f.segments === before.segments) return null;
+		if (this.#repeat) this.#readPlayer();
 		let fate: RangeFate = null;
 		if (this.#range && !rangeSeconds(f, this.#range)) {
 			const clamped = clampRange(f, this.#range);
@@ -584,8 +630,8 @@ export class Playback implements SessionPlayback {
 		const { sec, ended } = resumeSec(f, this.#sec);
 		this.#sec = sec;
 		if (this.#playing) {
-			if (ended) this.#stop();
-			else this.#run();
+			if (ended && !(this.#waitSeconds && this.#activeRange())) this.#stop();
+			else this.#run(this.#repeatPass, true);
 		}
 		return fate;
 	}
@@ -598,10 +644,6 @@ export class Playback implements SessionPlayback {
 		return { plan: playbackPlan(f, span.a, span.b), fromSec: span.a };
 	};
 
-	/**
-	 * 每一格畫面：照喇叭正在播的時間移動播放頭；播完就停，開著「停下來回到起播點」就回去
-	 * （重複開著時播放器自己一圈接一圈播，不會停）。
-	 */
 	/** 排下一格（#frame）：已經排了就不再排。一格之內按停再按播，舊的那格還在排著，不然每按一次就多一條。 */
 	#loop() {
 		if (this.#framePending) return;
@@ -612,13 +654,20 @@ export class Playback implements SessionPlayback {
 
 	#frame = () => {
 		this.#framePending = false;
-		if (!this.#playing || !this.#player) return;
-		this.#sec = this.#player.tick(this.#delayMs);
-		this.#waitSeconds = this.#player.waitSeconds;
-		if (this.#player.playing) return this.#loop();
-		this.#playing = false;
-		if (this.#returnOnStop) this.#backToStart();
+		if (!this.#playing) return;
+		this.#readPlayer();
+		if (this.#playing) return this.#loop();
+		if (this.#returnOnStop && !this.#repeat) this.#backToStart();
 	};
+
+	/** 每格畫面與播放中改設定都對一次音訊時鐘，才不會拿上一格的重複次數重排。 */
+	#readPlayer(endedAt?: number) {
+		if (!this.#playing || !this.#player) return;
+		this.#sec = endedAt ?? this.#player.tick(this.#delayMs);
+		this.#waitSeconds = this.#player.waitSeconds;
+		this.#repeatPass = this.#player.repeatPass;
+		this.#playing = this.#player.playing;
+	}
 
 	/** 試聽播完了沒（播放頭不動，只看播完）。 */
 	#previewFrame = () => {
@@ -631,5 +680,5 @@ export class Playback implements SessionPlayback {
 
 /** sec 在不在重複範圍外面（剛好在 B 也算外面：從 B 播沒東西可以播）。 */
 function outside(span: { a: number; b: number }, sec: number): boolean {
-	return sec < span.a - 1e-6 || sec >= span.b - 0.01;
+	return sec < span.a - 1e-6 || sec >= span.b - 1e-6;
 }

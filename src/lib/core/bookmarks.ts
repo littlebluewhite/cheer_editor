@@ -26,7 +26,15 @@ import { tooLong } from './text-length';
 import { EPS, toSeconds, type TimePosition } from './time';
 import { said, type Why } from './why';
 
-export interface Bookmark {
+interface BookmarkRepeat {
+	/** A 到 B 總共播幾次，0 是無限次。 */
+	repeatCount: number;
+	/** 兩次之間在 B 等的秒數。 */
+	repeatPauseSec: number;
+}
+
+/** 只有 A 的書籤和舊版範圍書籤省略兩個重複設定。 */
+export interface Bookmark extends Partial<BookmarkRepeat> {
 	id: string;
 	name: string;
 	/** 開始：段內的格子在段裡（不在段尾）。 */
@@ -37,6 +45,11 @@ export interface Bookmark {
 
 const NO_NAME: Why = { code: 'bookmarks_no_name' };
 const NOT_FOUND: Why = { code: 'bookmarks_not_found' };
+
+/** 存書籤的指令和讀檔都要求兩個值是非負的安全整數。 */
+export function validBookmarkRepeat(count: unknown, pauseSec: unknown): boolean {
+	return [count, pauseSec].every((n) => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0);
+}
 
 /** 流程的書籤（舊流程沒有這個欄位）。 */
 export function bookmarksOf(flow: Flow): Bookmark[] {
@@ -88,7 +101,8 @@ export function addBookmark(
 	flow: Flow,
 	name: string,
 	a: TimePosition,
-	b: TimePosition | null = null
+	b: TimePosition | null = null,
+	repeat: BookmarkRepeat | null = null
 ): CommandResult<{ bookmarkId: string }> {
 	if (!onGrid(flow, a)) return blocked({ code: 'bookmarks_start_outside' });
 	if (b && !onGrid(flow, b)) return blocked({ code: 'bookmarks_end_outside' });
@@ -100,8 +114,12 @@ export function addBookmark(
 	const trimmed = name.trim();
 	const problem = nameProblem(trimmed);
 	if (problem) return blocked(problem);
+	if (repeat != null && (!b || !validBookmarkRepeat(repeat.repeatCount, repeat.repeatPauseSec))) {
+		return blocked({ code: 'flow_file_shape' });
+	}
 	const id = newId('k', bookmarksOf(flow).map((x) => x.id));
-	return ok({ ...flow, bookmarks: [...bookmarksOf(flow), { id, name: trimmed, ...bm }] }, { bookmarkId: id });
+	const settings = repeat && { repeatCount: repeat.repeatCount, repeatPauseSec: repeat.repeatPauseSec };
+	return ok({ ...flow, bookmarks: [...bookmarksOf(flow), { id, name: trimmed, ...bm, ...settings }] }, { bookmarkId: id });
 }
 
 /** 改書籤的名字。 */

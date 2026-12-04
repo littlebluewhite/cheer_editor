@@ -474,6 +474,19 @@
 		input.value = String(playback.repeatPauseSec);
 	}
 
+	function applyRepeatCount(input: HTMLInputElement) {
+		playback.setRepeatCount(input.valueAsNumber);
+		input.value = String(playback.repeatCount || '');
+	}
+
+	const repeatPassText = $derived.by(() => {
+		const { repeatPass, repeatCount } = playback;
+		if (!repeatPass) return '';
+		// 播到一半把次數調低，這次會播完才停；下次起播才用較小的總次數。
+		const count = repeatCount ? Math.max(repeatPass, repeatCount) : '∞';
+		return m.editor_repeat_pass({ pass: repeatPass, count });
+	});
+
 	/** 開發版的 App（#388）：網頁讀的系統延遲（毫秒），給 #390 跟殼讀的比。不是 running 時是 0，所以小窗開著就每 0.5 秒讀一次。 */
 	let webLatencyMs = $state(0);
 	function readWebLatency() {
@@ -599,9 +612,9 @@
 	// ---------- 場地和右邊欄的分界：沒拖過時自動分（場地吃得到的寬度給場地，剩下給右邊欄）；
 	// 拖它（或 ←→）自己定寬度，照視窗寬的比例存在這台電腦；雙擊回到自動 ----------
 	let windowW = $state(0);
-	let pauseCrowded = $state(false);
+	let repeatSettingsCrowded = $state(false);
 	/** 書籤展開或翻譯變長時，優先留八個字給流程名字。用欄位真的寬度量，同一格畫面內量完就還原。 */
-	function fitRepeatPause(slot: HTMLElement) {
+	function fitRepeatSettings(slot: HTMLElement) {
 		if (typeof ResizeObserver === 'undefined') return;
 		const bar = slot.closest<HTMLElement>('.topbar')!;
 		const name = bar.querySelector<HTMLElement>('.title b')!;
@@ -609,7 +622,7 @@
 			const hidden = slot.hidden;
 			slot.hidden = false;
 			const clipped = name.scrollHeight > name.clientHeight + 1;
-			pauseCrowded = bar.scrollWidth > bar.clientWidth + 1 ||
+			repeatSettingsCrowded = bar.scrollWidth > bar.clientWidth + 1 ||
 				(clipped && name.offsetWidth < 8 * parseFloat(getComputedStyle(name).fontSize));
 			slot.hidden = hidden;
 		});
@@ -954,17 +967,34 @@
 				{:else}
 					<span class="clock">{clockText(playback.sec)} <i>/ {clockText(totalSeconds(flow))}</i></span>
 				{/if}
+				{#if playback.repeat}
+					<span class="repeat-pass" id="repeat-pass">{repeatPassText}</span>
+				{/if}
 			{/snippet}
 			{#snippet arrangeControls()}
-				{#snippet repeatPause()}
-					<label class="repeat-pause">
-						{m.editor_pause_after_b()}
-						<input type="number" data-scratch min="0" step="1"
-							aria-label={m.editor_pause_after_b_seconds()} disabled={!playback.repeat}
-							value={playback.repeatPauseSec} onchange={(e) => applyRepeatPause(e.currentTarget)}
-							onkeydown={(e) => { if (e.key === 'Enter' && !composing(e)) applyRepeatPause(e.currentTarget); }} />
-						{m.editor_seconds_unit()}
-					</label>
+				{#snippet repeatSettings()}
+					<div class="repeat-settings">
+						<span class="repeat-count">
+							<label>
+								{m.editor_passes()}
+								<input type="number" data-scratch min="0" step="1" placeholder="∞"
+									aria-label={m.editor_repeat_count()} disabled={!playback.repeat}
+									value={playback.repeatCount || ''} onchange={(e) => applyRepeatCount(e.currentTarget)}
+									onkeydown={(e) => { if (e.key === 'Enter' && !composing(e)) applyRepeatCount(e.currentTarget); }} />
+							</label>
+							<button type="button" class="repeat-infinite" disabled={!playback.repeat}
+								title={m.editor_repeat_unlimited()} aria-label={m.editor_repeat_unlimited()}
+								aria-pressed={playback.repeatCount === 0} onclick={() => playback.setRepeatCount(0)}>∞</button>
+						</span>
+						<label class="repeat-pause">
+							{m.editor_pause_after_b()}
+							<input type="number" data-scratch min="0" step="1"
+								aria-label={m.editor_pause_after_b_seconds()} disabled={!playback.repeat}
+								value={playback.repeatPauseSec} onchange={(e) => applyRepeatPause(e.currentTarget)}
+								onkeydown={(e) => { if (e.key === 'Enter' && !composing(e)) applyRepeatPause(e.currentTarget); }} />
+							{m.editor_seconds_unit()}
+						</label>
+					</div>
 				{/snippet}
 				<!-- 節拍器、重複：電腦放在播放列上；手機的播放列只有一排，收在「⋯」裡 -->
 				{#snippet toggles()}
@@ -1006,7 +1036,7 @@
 						<button type="button" class="ab" aria-label={m.editor_clear_range()} title={m.editor_clear_range()} disabled={!playback.range} onclick={() => playback.clearRange()}>✕</button>
 					</span>
 					{#if !narrow}
-						<div hidden={pauseCrowded} {@attach fitRepeatPause}>{@render repeatPause()}</div>
+						<div hidden={repeatSettingsCrowded} {@attach fitRepeatSettings}>{@render repeatSettings()}</div>
 					{/if}
 				{/snippet}
 				{#if narrow}
@@ -1093,7 +1123,7 @@
 							</div>
 							<hr />
 						{/if}
-						{#if narrow || pauseCrowded}{@render repeatPause()}{/if}
+						{#if narrow || repeatSettingsCrowded}{@render repeatSettings()}{/if}
 						<label class="latency">
 							<span class="latency-text">{m.editor_latency()}</span>
 							<input
@@ -1149,6 +1179,7 @@
 					class:on={playback.playing}
 					class:loading={musicLoading}
 					aria-label={playLabel}
+					aria-describedby={playback.repeatPass && (jumpText === null || view === 'practice') ? 'repeat-pass' : undefined}
 					title={musicLoading ? m.editor_music_loading() : flow.segments.length ? playHint : m.editor_add_segment_first()}
 					disabled={(!flow.segments.length && !playback.playing) || musicLoading}
 					onclick={() => playback.toggle()}><Icon name={playback.playing ? 'pause' : 'play'} size={18} /></button
@@ -2796,7 +2827,29 @@
 		color: #ffda86;
 		font-weight: 600;
 	}
-	.repeat-pause {
+	/* 開著重複就留一行給次數，起播、等回 A 和進下一次時播放鍵都在同一個位置。 */
+	.board:has(.repeat-pass) {
+		padding-block: 1px;
+		row-gap: 3px;
+		line-height: 1.05;
+	}
+	/* 電腦上方列上下各有 8px，借其中 3px 放行距，播放列仍維持同樣高。 */
+	:where(.editor:not(.narrow)) .topbar .board:has(.repeat-pass) {
+		margin-block: -3px;
+	}
+	.repeat-pass {
+		min-height: 1.1em;
+		font-size: 11px;
+		line-height: 1.1;
+		font-weight: 600;
+		color: #c9d2e6;
+		contain: inline-size;
+		white-space: normal;
+		overflow-wrap: anywhere;
+	}
+	.repeat-settings,
+	.repeat-count,
+	.repeat-settings label {
 		display: inline-flex;
 		align-items: center;
 		gap: 4px;
@@ -2804,7 +2857,13 @@
 		font-size: 12px;
 		color: #c9d2e6;
 	}
-	.repeat-pause input {
+	.repeat-settings {
+		gap: 8px;
+	}
+	.more-pop .repeat-settings {
+		flex-wrap: wrap;
+	}
+	.repeat-settings input {
 		width: 4em;
 		padding: 4px;
 		border-color: #63738d;
@@ -2812,8 +2871,21 @@
 		color: white;
 		text-align: center;
 	}
+	.repeat-infinite {
+		padding: 2px 6px;
+		border-color: #63738d;
+		background: transparent;
+		color: #c9d2e6;
+		font-size: 16px;
+	}
+	.repeat-infinite[aria-pressed='true'] {
+		background: var(--sel);
+		color: var(--ink);
+	}
 	@media (pointer: coarse) {
-		.repeat-pause input { min-height: 38px; }
+		.repeat-settings input,
+		.repeat-infinite { min-height: 40px; }
+		.repeat-infinite { min-width: 40px; }
 	}
 
 	.clock i {

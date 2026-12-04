@@ -132,6 +132,9 @@ describe('播放器', () => {
 		// t0 = 0.1；喇叭在第一圈的 0.25 秒，畫面提早 1 秒 = 第 1.25 秒 = 第 4 圈的 0.05 秒
 		engine.audible = 0.35;
 		expect(player.tick(-1000)).toBeCloseTo(0.05, 6);
+		expect(player.repeatPass).toBe(4);
+		player.tick(0);
+		expect(player.repeatPass).toBe(1);
 	});
 
 	it('重複、播放中把負的延遲校正改回 0：播放頭跟著喇叭走，不會卡在 A', () => {
@@ -142,6 +145,22 @@ describe('播放器', () => {
 		engine.audible = 0.35; // 喇叭在第一圈的 0.25 秒
 		player.tick(-1000);
 		expect(player.tick(0)).toBeCloseTo(0.25, 6);
+	});
+
+	it('畫面提早走到第 4 次時減為 1 次，播完第 4 次才停', () => {
+		const engine = createFakeEngine();
+		const player = createPlayer(engine);
+		const lap = { plan: { clips: [], clicks: [], endSec: 0.4 }, fromSec: 0 };
+		player.start(lap.plan, { fromSec: 0, metronome: false, loop: () => lap });
+		engine.time = engine.audible = 0.35;
+		player.tick(-1000);
+		expect(player.repeatPass).toBe(4);
+		player.setRepeatCount(1);
+		expect(player.tick(-1000)).toBeCloseTo(0.05);
+		expect(player.repeatPass).toBe(4);
+		engine.time = engine.audible = 1.7;
+		expect(player.tick(-1000)).toBe(0.4);
+		expect(player.playing).toBe(false);
 	});
 
 	it('半速播放到 B 後，音樂和節拍器安靜 3 個實際秒，畫面在 B 倒數再回 A', () => {
@@ -177,5 +196,35 @@ describe('播放器', () => {
 		player.start(first, { fromSec: 5.2, metronome: false, rate: 0.5, loop: () => lap });
 		expect(prepared).toContain('a1');
 		expect(prepared).toContain('a2');
+	});
+
+	it('縮短重複次數會撤掉已排好的音樂和節拍；在 B 前增加次數可以繼續播', () => {
+		const engine = createFakeEngine();
+		const player = createPlayer(engine);
+		const lap = {
+			fromSec: 0,
+			plan: { clips: [{ audioId: 'a1', sec: 0, fileSec: 0, durationSec: 0.2 }], clicks: [{ sec: 0, accent: true }], endSec: 0.2 }
+		};
+		player.start(lap.plan, { fromSec: 0, metronome: true, loop: () => lap });
+		const start = engine.clips[0].when;
+		engine.time = engine.audible = start + 0.25;
+		player.tick(0);
+		expect(player.repeatPass).toBe(2);
+		expect(engine.clips.length).toBeGreaterThan(2);
+		player.setRepeatCount(1);
+		expect(engine.clips).toHaveLength(2);
+		expect(engine.clicks).toHaveLength(2);
+		expect(player.playing).toBe(true);
+		player.setRepeatCount(3);
+		expect(engine.clips).toHaveLength(3);
+		expect(engine.clicks).toHaveLength(3);
+		const lastStart = engine.clips[2].when;
+		engine.time = engine.audible = lastStart;
+		player.tick(0);
+		expect(player.repeatPass).toBe(3);
+		expect(engine.clips).toHaveLength(3);
+		engine.time = engine.audible = lastStart + 0.2;
+		expect(player.tick(0)).toBe(0.2);
+		expect(player.playing).toBe(false);
 	});
 });
