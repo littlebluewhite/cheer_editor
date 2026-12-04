@@ -1528,10 +1528,16 @@ export class FlowFile {
 			() => true,
 			() => false
 		);
-		const musicWrite = same && this.#musicWrite?.id === id ? this.#musicWrite.done : null;
+		const musicWrite = same && this.#musicWrite?.id === id ? this.#musicWrite : null;
 		if (!same) this.#musicWrite = { id, done };
-		// 只寫流程：音樂靠前面連音樂寫的那次。那次沒寫進去（例：空間不夠），草稿裡的流程就缺音樂：連音樂再寫一次（codex 審查）
-		else if (musicWrite) done = Promise.all([done, musicWrite]).then(([ok, musicOk]) => ok && (musicOk || this.#rewriteDraft(id)));
+		// 只寫流程：音樂靠前面連音樂寫的那次。那次沒寫進去（例：空間不夠），草稿裡的流程就缺音樂：連音樂再寫一次（codex 審查）；
+		// 排在同一次後面的已經重寫了（連音樂寫的換了一次），就等那次，不再重寫（#446）
+		else if (musicWrite)
+			done = Promise.all([done, musicWrite.done]).then(([ok, musicOk]) => {
+				if (!ok || musicOk) return ok;
+				const again = this.#musicWrite;
+				return again !== musicWrite && again?.id === id ? again.done : this.#rewriteDraft(id);
+			});
 		this.#lastWrite = { id, done };
 		if (!(await done)) {
 			// 沒存進去：不知道草稿裡有什麼音樂了，下次連音樂一起寫
