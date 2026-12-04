@@ -70,6 +70,8 @@ export class Playback implements SessionPlayback {
 	#rate = $state(1);
 	/** 重複：開著就一直播重複範圍。要有完整的重複範圍才開得了。不進流程檔。 */
 	#repeat = $state(false);
+	#repeatPauseSec = $state(0);
+	#waitSeconds = $state(0);
 	/** 重複範圍（A 到 B）；只放了 A 時 b 是 null。不進流程檔，換流程就拿掉。 */
 	#range = $state<RepeatRange | null>(null);
 	/** 段設定的「從第一拍聽」正在響：按鈕換成停止，關掉段設定就停。 */
@@ -141,6 +143,21 @@ export class Playback implements SessionPlayback {
 		return this.#rate;
 	}
 
+	get repeatPauseSec(): number {
+		return this.#repeatPauseSec;
+	}
+
+	get waitSeconds(): number {
+		return this.#waitSeconds;
+	}
+
+	/** 這次開著流程時，每次播到 B 要停幾秒。已開始的倒數照原來的時間回 A。 */
+	setRepeatPause(seconds: number) {
+		if (!Number.isSafeInteger(seconds) || seconds < 0 || seconds === this.#repeatPauseSec) return;
+		this.#repeatPauseSec = seconds;
+		this.#player?.setRepeatPause(seconds);
+	}
+
 	get repeat(): boolean {
 		return this.#repeat;
 	}
@@ -207,7 +224,7 @@ export class Playback implements SessionPlayback {
 
 	/**
 	 * 從播放頭開始播；已經播完就從頭。沒有段時沒東西可以播。一定由按鈕或空白鍵觸發。
-	 * 重複開著：只播到 B，接著從 A 一直重複（下一圈先排好，圈和圈之間不停）；播放頭不在範圍裡就從 A 開始。
+	 * 重複開著：只播到 B，接著從 A 一直重複（兩圈之間等設定的秒數）；播放頭不在範圍裡就從 A 開始。
 	 */
 	play() {
 		if (this.#musicLoading()) return;
@@ -217,17 +234,23 @@ export class Playback implements SessionPlayback {
 		this.#startSec = this.#at;
 	}
 
-	/** 照現在的設定從播放頭排聲音（開始播，或播放中改了節拍器、速度、流程時重排）；起播點不動。 */
-	#run() {
+	/** 照現在的設定從播放頭排聲音（開始播，或播放中改了速度、流程時重排）；起播點不動。 */
+	#run(keepWait = false) {
 		const f = this.#flow();
 		if (!f?.segments.length) return;
-		this.#sec = playStartSec(f, this.#sec);
+		let fromSec = playStartSec(f, this.#sec);
 		const span = this.#activeRange();
 		// 重複開著只在範圍裡播：播放頭、起播點在外面就是 A
-		if (span && outside(span, this.#sec)) this.#sec = span.a;
+		if (span && outside(span, fromSec)) fromSec = span.a;
 		if (span && outside(span, this.#startSec)) this.#startSec = span.a;
-		this.#getPlayer().start(playbackPlan(f, this.#sec, span?.b), {
-			fromSec: this.#sec,
+		if (!keepWait || !this.#waitSeconds) {
+			this.#sec = fromSec;
+			this.#waitSeconds = 0;
+		}
+		this.#getPlayer().start(playbackPlan(f, fromSec, span?.b), {
+			fromSec,
+			keepWait,
+			repeatPauseSec: this.#repeatPauseSec,
 			metronome: this.#metronome,
 			rate: this.#rate,
 			loop: span ? this.#nextLap : undefined
@@ -246,6 +269,7 @@ export class Playback implements SessionPlayback {
 
 	/** 停下，播放頭不動（跳到結尾、換流程：播放頭已經放好了）。 */
 	#stop() {
+		this.#waitSeconds = 0;
 		this.#playing = false;
 		this.#previewing = false;
 		this.#player?.stop();
@@ -355,10 +379,10 @@ export class Playback implements SessionPlayback {
 		this.#player?.stop();
 	}
 
-	/** 開關節拍器；播放中就照新的設定重排。 */
+	/** 播放中開關節拍器，只改拍聲，音樂和倒數照原本的時間走。 */
 	setMetronome(on: boolean) {
 		this.#metronome = on;
-		if (this.#playing) this.#run();
+		if (this.#playing) this.#player?.setMetronome(on);
 	}
 
 	/**
@@ -432,8 +456,8 @@ export class Playback implements SessionPlayback {
 		const f = this.#flow();
 		const s = f && bookmarkSeconds(f, bm);
 		if (!s) return;
-		if (bm.b) this.useRange({ a: bm.a, b: bm.b });
-		else this.clearRange();
+		this.#range = bm.b ? { a: bm.a, b: bm.b } : null;
+		this.#repeat = bm.b !== null;
 		this.seek(s.a);
 	}
 
@@ -491,7 +515,10 @@ export class Playback implements SessionPlayback {
 
 	#setRepeatOn(on: boolean) {
 		this.#repeat = on;
-		if (this.#playing) this.#run();
+		if (!this.#playing) return;
+		const f = this.#flow();
+		if (!on && this.#waitSeconds && f && resumeSec(f, this.#sec).ended) this.#stop();
+		else this.#run();
 	}
 
 	/** 正在重複的範圍（全域秒數）；重複關著、範圍不完整是 null。 */
@@ -503,7 +530,7 @@ export class Playback implements SessionPlayback {
 	/** 換播放速度；播放中就照新的速度重排。 */
 	setRate(rate: number) {
 		this.#rate = rate;
-		if (this.#playing) this.#run();
+		if (this.#playing) this.#run(true);
 	}
 
 	/**
@@ -520,8 +547,9 @@ export class Playback implements SessionPlayback {
 	// ---------- session 叫的 ----------
 
 	/** 換一支流程（開檔、新建、救回草稿、回首頁）：播放、試聽停下，播放頭回到開頭，重複範圍拿掉（段的 id 會跟上一支重複）。 */
-	opened() {
+	opened(switched: boolean) {
 		this.#stop();
+		if (switched) this.#repeatPauseSec = 0;
 		this.#sec = 0;
 		this.#range = null;
 		this.#repeat = false;
@@ -586,6 +614,7 @@ export class Playback implements SessionPlayback {
 		this.#framePending = false;
 		if (!this.#playing || !this.#player) return;
 		this.#sec = this.#player.tick(this.#delayMs);
+		this.#waitSeconds = this.#player.waitSeconds;
 		if (this.#player.playing) return this.#loop();
 		this.#playing = false;
 		if (this.#returnOnStop) this.#backToStart();

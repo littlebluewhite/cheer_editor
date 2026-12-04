@@ -9,8 +9,10 @@ import {
 	createFlow,
 	deleteSegment,
 	insertFormation,
+	loadSegmentAudio,
 	moveSegment,
 	positionWhy,
+	totalSeconds,
 	updateAction,
 	updateSegment,
 	type Flow
@@ -747,6 +749,126 @@ describe('播放：慢速、重複', () => {
 		session.open(sample());
 		expect(playback.range).toBeNull();
 		expect(playback.repeat).toBe(false);
+	});
+
+	it.each([[-1000, 1.2], [1000, 5.7]])('倒數中切換節拍器，音樂繼續照原時間播（延遲校正 %i 毫秒）', (latency, elapsed) => {
+		const { playback, engine, frames } = setup(flowOf(loadSegmentAudio(sample(), 's1', 'test.mp3')));
+		playback.setLatency(latency);
+		playback.setRange(0, 2);
+		playback.setRepeatPause(3);
+		playback.play();
+		const start = engine.clips[0].when;
+		if (elapsed > 2) {
+			engine.time = engine.audible = start + 1.8;
+			frames.step(); // 先排好第二圈，讓 A 在第五秒準時響
+		}
+		engine.time = engine.audible = start + elapsed;
+		frames.step();
+		expect(playback.waitSeconds).toBeGreaterThan(0);
+		const playingOrQueued = () => engine.clips.filter((c) => c.when + c.duration / c.rate > engine.time);
+		const clips = playingOrQueued();
+		const upcomingClicks = () => engine.clicks.filter((c) => c.when >= engine.time);
+		const beats = upcomingClicks();
+		expect(beats.length).toBeGreaterThan(0);
+		playback.setMetronome(false);
+		expect(playingOrQueued()).toEqual(clips);
+		expect(upcomingClicks()).toEqual([]);
+		playback.setMetronome(true);
+		expect(playingOrQueued()).toEqual(clips);
+		expect(engine.clicks).toEqual(beats);
+	});
+
+	it('倒數中改速度、節拍器或秒數：這次仍照原時間回 A，下一次用新秒數', () => {
+		const { playback, engine, frames } = setup();
+		playback.setRange(3.2, 6.4);
+		playback.setRepeatPause(3);
+		playback.play();
+		const start = engine.clicks[0].when;
+		const step = (elapsed: number) => {
+			engine.time = engine.audible = start + elapsed;
+			frames.step();
+		};
+		step(3.3);
+		expect(playback.sec).toBeCloseTo(6.4);
+		expect(playback.waitSeconds).toBe(3);
+		playback.setRate(0.5);
+		playback.setMetronome(false);
+		playback.setRepeatPause(5);
+		step(5.8);
+		expect(playback.sec).toBeCloseTo(6.4);
+		expect(playback.waitSeconds).toBe(1);
+		step(6.4);
+		expect(playback.sec).toBeCloseTo(3.3);
+		expect(playback.waitSeconds).toBe(0);
+		expect(engine.clicks).toEqual([]);
+		step(12.8);
+		expect(playback.waitSeconds).toBe(5);
+		playback.toggle();
+		step(20);
+		expect(playback.playing).toBe(false);
+		expect(playback.waitSeconds).toBe(0);
+		expect(playback.sec).toBeCloseTo(3.2);
+	});
+
+	it.each([1, 3])('播放了 %s 秒時設定停留，這一圈的聲音不重新起播，下一圈準時響', (elapsed) => {
+		const { playback, engine, frames } = setup();
+		playback.setRange(3.2, 6.4);
+		playback.play();
+		const start = engine.clicks[0].when;
+		engine.time = engine.audible = start + elapsed;
+		frames.step();
+		playback.setRepeatPause(2);
+		expect(engine.clicks[0].when).toBe(start);
+		engine.time = engine.audible = start + 3.3;
+		frames.step();
+		expect(playback.waitSeconds).toBe(2);
+		expect(engine.clicks.filter((c) => c.when >= start + 3.2)[0].when).toBeCloseTo(start + 5.2);
+	});
+
+	it('在流程結尾倒數時清掉重複範圍，播放就在結尾停下', () => {
+		const flow = sample();
+		const { playback, engine, frames } = setup(flow);
+		const end = totalSeconds(flow);
+		playback.setRange(end - 1.6, end);
+		playback.setRepeatPause(3);
+		playback.play();
+		engine.time = engine.audible = engine.clicks[0].when + 1.8;
+		frames.step();
+		expect(playback.waitSeconds).toBe(3);
+		playback.clearRange();
+		expect(playback.playing).toBe(false);
+		expect(playback.waitSeconds).toBe(0);
+		expect(playback.sec).toBeCloseTo(end);
+	});
+
+	it.each([null, { segmentId: 's1', at: 32 }])('在流程結尾倒數時換書籤，從新書籤接著播並沿用停留秒數（B = %o）', (b) => {
+		const flow = sample();
+		const { playback, engine, frames } = setup(flow);
+		const end = totalSeconds(flow);
+		playback.setRange(end - 1.6, end);
+		playback.setRepeatPause(3);
+		playback.play();
+		engine.time = engine.audible = engine.clicks[0].when + 1.8;
+		frames.step();
+		expect(playback.waitSeconds).toBe(3);
+		playback.useBookmark({ a: { segmentId: 's1', at: 16 }, b });
+		expect(playback.sec).toBeCloseTo(3.2);
+		expect(playback.playing).toBe(true);
+		expect(playback.waitSeconds).toBe(0);
+		expect(playback.repeatPauseSec).toBe(3);
+	});
+
+	it('停留秒數在同一次開著流程時沿用，重新開檔回到 0 秒', () => {
+		const { session, playback } = setup();
+		expect(playback.repeatPauseSec).toBe(0);
+		playback.setRepeatPause(5);
+		playback.clearRange();
+		playback.useBookmark({ a: { segmentId: 's1', at: 16 }, b: { segmentId: 's1', at: 32 } });
+		expect(playback.repeatPauseSec).toBe(5);
+		session.open(session.flow, true, false); // 同一支流程換成伺服器上的最新內容
+		expect(playback.repeatPauseSec).toBe(5);
+		session.open(sample());
+		expect(playback.repeatPauseSec).toBe(0);
 	});
 
 	it('最短的重複範圍（170 BPM 的一拍，0.35 秒）、畫面卡到一秒只有 2.5 格：一拍一聲，圈和圈之間不斷', () => {

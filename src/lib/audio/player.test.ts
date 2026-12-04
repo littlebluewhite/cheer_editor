@@ -144,6 +144,29 @@ describe('播放器', () => {
 		expect(player.tick(0)).toBeCloseTo(0.25, 6);
 	});
 
+	it('半速播放到 B 後，音樂和節拍器安靜 3 個實際秒，畫面在 B 倒數再回 A', () => {
+		const engine = createFakeEngine();
+		const player = createPlayer(engine);
+		const lap = {
+			fromSec: 2,
+			plan: { clips: [{ audioId: 'a1', sec: 2, fileSec: 2, durationSec: 1 }], clicks: [{ sec: 2, accent: true }], endSec: 3 }
+		};
+		player.start(lap.plan, { fromSec: 2, rate: 0.5, metronome: true, loop: () => lap, repeatPauseSec: 3 });
+		const start = engine.clips[0].when;
+		engine.time = engine.audible = start + 1.9;
+		player.tick(0);
+		expect(engine.clips.map((c) => c.when)).toEqual([start, start + 5]);
+		expect(engine.clicks.map((c) => c.when)).toEqual([start, start + 5]);
+		for (const [elapsed, left] of [[2.25, 3], [3.25, 2], [4.25, 1]]) {
+			engine.time = engine.audible = start + elapsed;
+			expect(player.tick(200)).toBe(3);
+			expect(player.waitSeconds).toBe(left);
+		}
+		engine.time = engine.audible = start + 5.2;
+		expect(player.tick(200)).toBeCloseTo(2, 8);
+		expect(player.waitSeconds).toBe(0);
+	});
+
 	it('慢速重複：下一圈要用的音樂檔也先拉長（不然第一次跳回 A 時才拉，聲音會晚）', () => {
 		const engine = createFakeEngine();
 		const prepared: string[] = [];

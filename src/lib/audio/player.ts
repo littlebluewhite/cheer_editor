@@ -18,15 +18,20 @@ export interface Lap {
 
 export interface Player {
 	readonly playing: boolean;
+	/** 上一格畫面在 B 還要等幾個整秒（向上取整）。 */
+	readonly waitSeconds: number;
 	/**
 	 * 從流程第 fromSec 秒播 plan。一定要在使用者動作（按鈕、空白鍵）裡呼叫。
 	 * rate：播放速度（0.5 = 慢一半；沒給是 1）。音樂交給引擎拉長，音高不變。
-	 * loop：「重複」；播完 plan 緊接著一直播 loop 給的下一圈（每一圈快播完時才問，圈和圈之間不停）。給 null 就播完這圈停。
+	 * loop 提供下一圈。repeatPauseSec 是兩圈之間的實際秒數，keepWait 讓倒數中的設定變更沿用原本回 A 的時刻。
 	 */
 	start(
 		plan: PlaybackPlan,
-		options: { fromSec: number; metronome: boolean; rate?: number; loop?: () => Lap | null }
+		options: { fromSec: number; metronome: boolean; rate?: number; loop?: () => Lap | null; repeatPauseSec?: number; keepWait?: boolean }
 	): void;
+	/** 更新還沒開始的停留，正在播的這一圈照常播到 B。 */
+	setRepeatPause(seconds: number): void;
+	setMetronome(on: boolean): void;
 	stop(): void;
 	/**
 	 * 每一格畫面呼叫一次：喇叭正在播的那一刻（流程秒數），扣掉延遲校正（毫秒）。
@@ -35,39 +40,62 @@ export interface Player {
 	tick(latencyMs: number): number;
 }
 
+/** 一圈之前的安靜時間（音訊時鐘），以及這時場地要顯示的 B。 */
+interface RepeatWait {
+	start: number;
+	until: number;
+	atSec: number;
+}
+
 /** 排進引擎的一圈：流程第 fromSec 秒在 AudioContext 的 t0。 */
 interface Scheduled {
+	clicks: PlaybackPlan['clicks'];
+	wait?: RepeatWait;
 	t0: number;
 	fromSec: number;
 	endSec: number;
 }
 
 export function createPlayer(engine: AudioEngine): Player {
-	let session: { laps: Scheduled[]; rate: number; metronome: boolean; loop: (() => Lap | null) | null } | null = null;
+	let session: { laps: Scheduled[]; repeatPauseSec: number; rate: number; metronome: boolean; loop: (() => Lap | null) | null } | null = null;
+
+	let waiting: RepeatWait | undefined;
+	let waitSeconds = 0;
 
 	function stop() {
+		waiting = undefined;
+		waitSeconds = 0;
 		engine.stopAll();
 		session = null;
 	}
 
+	/** 開啟節拍器時只排音訊時鐘還沒過的拍，沿用原本每圈的起播時間。 */
+	function scheduleClicks(lap: Scheduled, rate: number, from: number) {
+		for (const click of lap.clicks) {
+			const when = lap.t0 + (click.sec - lap.fromSec) / rate;
+			if (when >= from) engine.click(when, click.accent);
+		}
+	}
+
 	/** 把一圈排進引擎：流程第 fromSec 秒 = AudioContext 的 t0；慢速時流程 1 秒是 1 / rate 秒。 */
 	function schedule({ plan, fromSec }: Lap, t0: number, rate: number, metronome: boolean): Scheduled {
-		const at = (sec: number) => t0 + (sec - fromSec) / rate;
-		for (const c of plan.clips) engine.playClip(c.audioId, at(c.sec), c.fileSec, c.durationSec, rate);
-		if (metronome) for (const c of plan.clicks) engine.click(at(c.sec), c.accent);
-		return { t0, fromSec, endSec: plan.endSec };
+		const lap = { t0, fromSec, endSec: plan.endSec, clicks: plan.clicks };
+		for (const c of plan.clips) engine.playClip(c.audioId, t0 + (c.sec - fromSec) / rate, c.fileSec, c.durationSec, rate);
+		if (metronome) scheduleClicks(lap, rate, -Infinity);
+		return lap;
 	}
 
 	/**
-	 * 重複：喇叭（audible）快播到最後排好的那一圈結尾，就跟 loop 要下一圈，緊接著排在結尾。
+	 * 重複：喇叭（audible）快播到最後排好的那一圈結尾，就跟 loop 要下一圈，排在結尾加上停留秒數的位置。
 	 * 舊的圈留到畫面（扣掉延遲校正）播過它才丟（tick 裡丟）：圈很短、延遲校正很大時，畫面還在好幾圈前。
 	 */
 	function queueLap(audible: number) {
 		// 圈比 LAP_AHEAD_SEC 短、畫面又卡（一格比一圈久）時，一次要排好幾圈才接得上
 		while (session?.loop) {
 			const last = session.laps.at(-1)!;
-			let t0 = last.t0 + (last.endSec - last.fromSec) / session.rate;
-			if (audible < t0 - LAP_AHEAD_SEC) return;
+			const end = last.t0 + (last.endSec - last.fromSec) / session.rate;
+			if (audible < end - LAP_AHEAD_SEC) return;
+			let t0 = end + session.repeatPauseSec;
 			// 分頁在背景、好一陣子沒有畫面：錯過的圈不補，從現在接著播（排在過去的時間會馬上一起響）
 			if (t0 < engine.currentTime()) t0 = engine.currentTime() + LEAD_SEC;
 			const lap = session.loop();
@@ -76,7 +104,9 @@ export function createPlayer(engine: AudioEngine): Player {
 				session.loop = null;
 				return;
 			}
-			session.laps = [...session.laps, schedule(lap, t0, session.rate, session.metronome)];
+			const next = schedule(lap, t0, session.rate, session.metronome);
+			if (session.repeatPauseSec > 0) next.wait = { start: end, until: t0, atSec: last.endSec };
+			session.laps.push(next);
 		}
 	}
 
@@ -84,7 +114,11 @@ export function createPlayer(engine: AudioEngine): Player {
 		get playing() {
 			return session !== null;
 		},
-		start(plan, { fromSec, metronome, rate = 1, loop }) {
+		get waitSeconds() {
+			return waitSeconds;
+		},
+		start(plan, { fromSec, metronome, rate = 1, loop, repeatPauseSec = 0, keepWait = false }) {
+			const hold = keepWait ? waiting : undefined;
 			stop();
 			engine.resume();
 			// 慢速的音樂先拉長（可能要一點時間），拉好才定 t0，第一個音才對得上。
@@ -93,9 +127,33 @@ export function createPlayer(engine: AudioEngine): Player {
 				const clips = [...plan.clips, ...(loop?.()?.plan.clips ?? [])];
 				engine.prepare([...new Set(clips.map((c) => c.audioId))], rate);
 			}
-			const t0 = engine.currentTime() + LEAD_SEC;
-			session = { laps: [schedule({ plan, fromSec }, t0, rate, metronome)], rate, metronome, loop: loop ?? null };
-			queueLap(t0);
+			const now = engine.currentTime();
+			const t0 = hold ? Math.max(now, hold.until) : now + LEAD_SEC;
+			const first = schedule({ plan, fromSec }, t0, rate, metronome);
+			first.wait = hold;
+			waiting = hold;
+			session = { laps: [first], rate, metronome, repeatPauseSec, loop: loop ?? null };
+			queueLap(now);
+		},
+		setMetronome(on) {
+			if (!session || on === session.metronome) return;
+			session.metronome = on;
+			if (!on) return engine.stopClicks();
+			const now = engine.currentTime();
+			for (const lap of session.laps) scheduleClicks(lap, session.rate, now);
+		},
+		setRepeatPause(seconds) {
+			if (!session?.loop) return;
+			session.repeatPauseSec = seconds;
+			const now = engine.currentTime();
+			// 接近 B 時下一圈可能已經排進引擎。只重排尚未開始等的圈，保留已開始的倒數和這一圈的音樂。
+			const index = session.laps.findIndex((lap, i) =>
+				i > 0 && (lap.wait?.start ?? lap.t0) > now && (!waiting || lap.wait !== waiting));
+			if (index > 0) {
+				engine.stopAll(session.laps[index].t0);
+				session.laps.splice(index);
+				queueLap(now);
+			}
 		},
 		stop,
 		tick(latencyMs) {
@@ -111,7 +169,12 @@ export function createPlayer(engine: AudioEngine): Player {
 			const passed = Math.min(audible, shownAt);
 			while (session.laps.length > 1 && session.laps[1].t0 <= passed) session.laps.shift();
 			// 剛好在接縫（差一點點浮點誤差）算下一圈的開頭，不顯示成上一圈的結尾
-			const lap = session.laps.findLast((l) => l.t0 <= shownAt + 1e-6) ?? session.laps[0];
+			const index = session.laps.findLastIndex((l) => l.t0 <= shownAt + 1e-6);
+			const gap = session.laps[index + 1]?.wait;
+			waiting = gap && shownAt + 1e-6 >= gap.start ? gap : undefined;
+			waitSeconds = waiting ? Math.ceil(waiting.until - shownAt - 1e-6) : 0;
+			if (waiting) return waiting.atSec;
+			const lap = session.laps[Math.max(0, index)];
 			const { t0, fromSec, endSec } = lap;
 			const sec = fromSec + (audible - t0) * rate;
 			const shown = fromSec + (shownAt - t0) * rate;

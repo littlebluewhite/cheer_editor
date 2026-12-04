@@ -58,7 +58,7 @@ export interface SessionPlayback {
 	/** 播放頭（全域秒數）：復原、重做改到的東西在不在畫面上（U19）。 */
 	readonly sec: number;
 	/** 換一支流程（開檔、新建、救回草稿、回首頁）。 */
-	opened(): void;
+	opened(switched: boolean): void;
 	/** 換上改過、復原、重做的流程；before 是換之前的。回傳重複範圍怎麼了（見 RangeFate）。 */
 	changed(before: Flow): RangeFate | void;
 	/** 改完要跳播放頭：跳到 sec；replay = 播放中從那裡重播。 */
@@ -549,7 +549,7 @@ export class EditorSession {
 			this.view = freshView();
 			this.notice = '';
 			this.#clearAsks();
-			this.#playback.opened();
+			this.#playback.opened(swap.switched || !flow);
 			this.onflow();
 			this.#updated('open');
 			this.onswap({ switched: swap.switched, lostSegments });
