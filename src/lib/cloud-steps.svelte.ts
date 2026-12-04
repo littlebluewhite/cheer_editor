@@ -505,20 +505,22 @@ export class CloudSteps {
 
 	/**
 	 * 換別人登入了（#447）：不能改、不能記、什麼都不送；送出去還沒回答的紀錄留著（跟斷線一樣），這台存的不清（不叫 onsignedout）。
-	 * hangUp：這條連線是換上來的人的，掛掉（房間不自己再連，本人回來時「現在再試」、分頁回到前面才連）。
+	 * hangUp：這條連線是換上來的人的，掛掉（房間不自己再連，本人回來時「現在再試」、分頁回到前面才連）；
+	 * 已經是換人了、又用換上來的人連上（例：網路斷了又回來）也一樣掛掉。
 	 */
 	#switch(hangUp: boolean) {
 		this.#early = null;
-		if (this.switched) return;
-		this.link = 'switched';
-		this.#ready = false;
-		this.syncing = false;
-		this.#amends = [...this.#pendingAmends()];
-		this.#batches = [];
-		this.offline = true;
-		this.#lock();
-		if (!this.#session.practicing()) this.#session.notice = t.cloud_switched();
-		this.#touch();
+		if (!this.switched) {
+			this.link = 'switched';
+			this.#ready = false;
+			this.syncing = false;
+			this.#amends = [...this.#pendingAmends()];
+			this.#batches = [];
+			this.offline = true;
+			this.#lock();
+			if (!this.#session.practicing()) this.#session.notice = t.cloud_switched();
+			this.#touch();
+		}
 		if (hangUp) this.#room.hangUp();
 	}
 

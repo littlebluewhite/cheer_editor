@@ -380,6 +380,27 @@ describe('開著的分頁換別人登入了（#447）：只能看，什麼都不
 		});
 	}
 
+	it('換人了之後網路斷了又回來（又用陳教練連上）：照樣掛掉，在場名單上沒有陳教練', async () => {
+		const s = await openWith('editor');
+		await chenSignsIn(s);
+		s.network('offline');
+		await settle();
+		s.network('online');
+		await settle();
+		expect(bars()).toEqual([SWITCHED]);
+		s.network('offline');
+		await settle();
+		s.network('online');
+		await settle();
+
+		expect(bars()).toEqual([SWITCHED]);
+		// 王教練這時打開：在場名單上沒有別人
+		const w = s.joinAs('c1', wang.email);
+		await settle();
+		const present = w.heard.filter((m) => m.kind === 'present').at(-1);
+		expect(present && present.kind === 'present' && present.people.map((p) => p.name)).toEqual([]);
+	});
+
 	it('陳教練沒有權限：不跳「收回了你的權限」，林教練的還在這台', async () => {
 		const s = await openWith();
 		s.network('offline');

@@ -629,7 +629,8 @@ export function fakeServer(
 	 */
 	const bringBack = (r: OpenRoom) => {
 		if (!down.has(r.room)) return;
-		const email = state.signedIn ?? '';
+		// 別人在別的地方開的（joinAs）照舊是他
+		const email = r.elsewhere ? r.email : (state.signedIn ?? '');
 		const f = state.flows.find((g) => g.id === r.flowId);
 		if (f && !roleOf(f, email) && r.room.me !== undefined && userIdOf(email) !== r.room.me) return r.room.onconnection(false, 'switched');
 		down.delete(r.room);
@@ -1232,6 +1233,7 @@ export function fakeServer(
 		state.signedIn = email;
 		const room = server.openRoom(flowId);
 		state.signedIn = signedIn;
+		rooms.find((r) => r.room === room)!.elsewhere = true;
 		const heard: RoomMessage[] = [];
 		room.onmessage = (m) => heard.push(m);
 		room.send({ kind: 'hello', fingerprint: state.fingerprint, tabId: `tab-${email}`, seen: 0, editing, records: false });
@@ -1270,6 +1272,8 @@ interface OpenRoom {
 	sentBack?: number;
 	/** 這個連線的號碼（一起記全上的表記誰連著）：斷線連回來換一個新的（跟真的一樣是新的連線）。 */
 	conn: number;
+	/** 別人在別的地方開的（joinAs）：連回來照舊是他，不換成這台登入的人。 */
+	elsewhere?: boolean;
 }
 
 /** 手動撥的畫面時鐘：排到下一格的先記著，測試 step() 撥一格才跑。 */
