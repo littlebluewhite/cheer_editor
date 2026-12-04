@@ -388,6 +388,8 @@ export class FlowFile {
 		const later = musicLater ? this.#editor.musicLater(r.audio) : null;
 		const music = later ? later.music : await this.#editor.readMusic(r.audio);
 		if (blocked?.()) return;
+		// 殼交來的檔：全上表 blocked 剛問過了（答應丟掉的那張），#leave 不再問
+		const asked = blocked ? session.practiceLeave : null;
 		this.#leave('open', () => {
 			// 新建後沒改過的草稿（#406）：跟剛建好一樣，不算未存（不在檔案裡）
 			this.#start(r.flow, fileName !== null ? 'file' : asCreated(r.flow, draftId) ? 'new' : 'draft', draftId, music, saver);
@@ -405,7 +407,7 @@ export class FlowFile {
 			const said = parts.filter((x): x is string => !!x);
 			session.notice = said.length ? joinNotes(said) : '';
 			if (r.missingSegmentIds.length) this.#noteMissing();
-		});
+		}, asked);
 		// 音樂後來才解碼好（不等它）：還是這支流程的音樂才說有解不開的
 		void later?.decoded.then(() => {
 			if (this.#editor.music === music && music.hasBroken && !r.missingSegmentIds.length) {
@@ -948,7 +950,7 @@ export class FlowFile {
 
 	/**
 	 * 「回首頁」（選單、雲端流程的上方列、窄螢幕）：改過沒存的留在草稿裡，首頁的最近的流程寫「還沒存」，不問（U10）；
-	 * 只有草稿裡也沒有的（表單裡打了還沒送出的字、還沒回答的確認）才先問（#leave）。
+	 * 只有草稿裡也沒有的（表單裡打了還沒送出的字、還沒回答的確認、全上表改過的格子）才先問（#leave）。
 	 */
 	leaveToHome() {
 		this.#leave('home', () => this.#editor.session.open(null));
@@ -960,8 +962,12 @@ export class FlowFile {
 	 * 新建、開檔問了按「不存了」：改過沒存的修改不要了，這支的草稿跟著丟掉（重新整理不會又列出來；只丟這支的）。
 	 * 其他（沒改過、回首頁、先存檔存好了、只丟掉打了沒送出的字）：這支留在草稿裡，換掉之前現在就寫，
 	 * 不等停手 1 秒（首頁的最近的流程有它：剛建好沒改就按新建也一樣，U61）。
+	 * 全上表改過格子（session.practiceLeave，不在草稿裡）：回首頁也先問那一句，丟掉才往下（新建、開檔接著問存不存，#445）；
+	 * asked：答應丟掉的那張，表還沒收掉也不再問。
 	 */
-	#leave(how: Leave, then: () => void) {
+	#leave(how: Leave, then: () => void, asked: ((go: () => void) => void) | null = null) {
+		const grid = this.#editor.session.practiceLeave;
+		if (grid && grid !== asked) return grid(() => this.#leave(how, then, grid));
 		const asking = this.#losing(how);
 		const go = (discard: boolean) => {
 			const session = this.#editor.session;
