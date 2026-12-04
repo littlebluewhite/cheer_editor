@@ -25,7 +25,8 @@ steps.push('新建了');
 // 2. 加一段音樂段
 addLast.click();
 (await until('「＋音樂段」', () => byText('[role=menuitem]', '音樂段'))).click();
-const input = await until('載入音樂的檔案欄', () => document.querySelector('input[type=file][accept*=".wav"]'));
+// 找段設定（對話框）裡的那一欄：還沒有段時，時間軸上也有一欄「放入音樂」（#419），加了段就拿掉，選到它檔案送不進去（#449）
+const input = await until('段設定裡載入音樂的檔案欄', () => document.querySelector('[role=dialog] input[type=file][accept*=".wav"]'));
 
 // 3. 3 秒、8000 Hz 的 wav（每 0.5 秒一聲）
 const rate = 8000, seconds = 3, n = rate * seconds;

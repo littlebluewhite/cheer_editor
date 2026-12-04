@@ -237,6 +237,30 @@ describe('手指拖色條（docs/adr/0005-ipad-touch.md）', () => {
 		expect(session.flow!.actions[1]).toMatchObject({ id: 'x2', start: 6 });
 	});
 
+	// #450：換選時改色條本身的 touch-action（連加動作每次換 40 條），Chrome 播放時每格重分合成層越來越慢；
+	// 改成選中的色條裡多放一塊蓋滿的（拉長度的把手在它裡面），換選是拿掉、放進這一塊，色條本身不變。
+	it('選中的色條裡有一塊蓋滿的（手指不捲畫面，把手在裡面）；換選時拿掉舊的、放進新的，色條還是同一個', async () => {
+		const hold = (bar: HTMLElement) => bar.querySelector<HTMLElement>(':scope > [data-touch-hold]');
+		setup(0, 'x1');
+		const lib = bars(lanes()[0])[0];
+		expect(hold(lib)?.querySelector('[data-resize]')).toBeTruthy();
+		expect(hold(tumble())).toBeNull();
+		await fireEvent.click(tumble());
+		expect(bars(lanes()[0])[0]).toBe(lib);
+		expect(hold(lib)).toBeNull();
+		expect(lib.querySelector('[data-resize]')).not.toBeNull();
+		expect(hold(tumble())?.querySelector('[data-resize]')).toBeTruthy();
+	});
+
+	it('手指按在選中色條蓋滿的那一塊上：拖得動', async () => {
+		const { session } = setup(0, 'x2');
+		const hold = tumble().querySelector<HTMLElement>('[data-touch-hold]')!;
+		await fireEvent.pointerDown(hold, { ...touch, clientX: 100 });
+		await fireEvent.pointerMove(window, { ...touch, clientX: 95 });
+		await fireEvent.pointerUp(window, { ...touch, clientX: 95 });
+		expect(session.flow!.actions[1]).toMatchObject({ id: 'x2', start: 6 });
+	});
+
 	it('拖的時候多放一根手指，不會把色條搶走；系統打斷就還原', async () => {
 		const { session } = setup(0, 'x2');
 		await fireEvent.pointerDown(tumble(), { ...touch, clientX: 100 });
