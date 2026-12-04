@@ -1000,6 +1000,43 @@ describe('流程檔：兩個分頁（每支流程一份草稿）', () => {
 			expect(drafts.latest()).toBe(saved);
 		});
 
+		it('B 點最近的流程、讀草稿的時候 A 改了、回首頁了：B 不開讀到的舊的，說另一個分頁正在編；再點開的是 A 最後改的（codex 審查）', async () => {
+			const drafts = fakeDraftStore();
+			const tabs = fakeTabs({ locks: true });
+			const a = await openTab(drafts, tabs);
+			a.editor.file.create(newFlow('全國賽'));
+			await vi.advanceTimersByTimeAsync(1000);
+			let meanwhile: (() => Promise<void>) | null = null;
+			const store = {
+				...drafts.store,
+				async load(id: string) {
+					const d = await drafts.store.load(id);
+					const then = meanwhile;
+					meanwhile = null;
+					await then?.();
+					return d;
+				}
+			};
+			const b = testEditor(null, { draftStore: store, openTabChannel: tabs });
+			b.editor.file.connect();
+			await vi.advanceTimersByTimeAsync(0);
+			const { id } = b.editor.file.recent[0];
+
+			// B 讀草稿讀到一半（讀到的是 A 還沒改的），A 改了、回首頁（寫好草稿、放開鎖）
+			meanwhile = async () => {
+				a.session.change(addChant(a.session.flow!));
+				a.editor.file.leaveToHome();
+				await vi.advanceTimersByTimeAsync(0);
+			};
+			await b.editor.file.openRecent(id);
+			expect(a.session.flow).toBeNull();
+			expect(b.session.flow).toBeNull();
+			expect(b.editor.file.openError).toBe('打不開「全國賽」：另一個分頁正在編這支流程');
+
+			await b.editor.file.openRecent(id);
+			expect(b.session.flow?.segments).toHaveLength(1);
+		});
+
 		it('分頁 A 關了、沒說「不編了」（被系統收掉）：鎖自己放開，B 打得開、丟得掉', async () => {
 			const drafts = fakeDraftStore();
 			const tabs = fakeTabs({ locks: true });
@@ -1040,6 +1077,65 @@ describe('流程檔：兩個分頁（每支流程一份草稿）', () => {
 			await b.editor.file.open(new File([a.saves[0] as Uint8Array<ArrayBuffer>], '全國賽.zip'));
 			expect(b.session.flow).toBeNull();
 			expect(b.editor.file.openError).toBe('打不開「全國賽.zip」：另一個分頁正在編這支流程');
+		});
+
+		it('分頁 A 存檔、還沒存好時 B 開了存好的那個檔、改了：A 不拿存好的檔蓋掉 B 的草稿，回首頁、說另一個分頁正在編（codex 審查）', async () => {
+			const drafts = fakeDraftStore();
+			const tabs = fakeTabs({ locks: true });
+			let b: Awaited<ReturnType<typeof openTab>> | undefined;
+			const a = testEditor(null, {
+				draftStore: drafts.store,
+				openTabChannel: tabs,
+				createSaver: () => ({
+					async save(bytes, fileName) {
+						b = await openTab(drafts, tabs);
+						await b.editor.file.open(new File([bytes as Uint8Array<ArrayBuffer>], fileName));
+						b.session.change(addChant(b.session.flow!));
+						await vi.advanceTimersByTimeAsync(1000);
+						return 'saved';
+					}
+				})
+			});
+			a.editor.file.connect();
+			await vi.advanceTimersByTimeAsync(0);
+			a.editor.file.create(newFlow('全國賽'));
+			await vi.advanceTimersByTimeAsync(1000);
+
+			await a.editor.file.save();
+			await vi.advanceTimersByTimeAsync(1000);
+			expect(b!.session.flow?.segments).toHaveLength(1);
+			expect(draftFlow(drafts.latest()).segments).toHaveLength(1);
+			expect(a.session.flow).toBeNull();
+			expect(a.session.notice).toBe('另一個分頁正在編這支流程');
+		});
+
+		it('分頁 A 開檔、正在問要不要丟掉現在的時進上一頁快取，B 開了那個檔、改了，A 回來按「不存了」：A 不拿檔蓋掉 B 的草稿，回首頁、說另一個分頁正在編（codex 審查）', async () => {
+			const drafts = fakeDraftStore();
+			const tabs = fakeTabs({ locks: true });
+			// 同一個檔（每次包 zip 時間不一樣，草稿 id 就不一樣）
+			const same = zip(audioFlow());
+			const a = await openTab(drafts, tabs);
+			a.editor.file.create(newFlow('全國賽'));
+			a.session.change(addChant(a.session.flow!));
+			await a.editor.file.open(same);
+			expect(a.editor.file.asking).toBe(true);
+			a.editor.file.pageHidden();
+			a.editor.file.pageClosed();
+			tabs.opened[0].asleep = true;
+
+			const b = await openTab(drafts, tabs);
+			await b.editor.file.open(same);
+			b.session.change(addChant(b.session.flow!));
+			await vi.advanceTimersByTimeAsync(1000);
+			const edited = drafts.latest();
+
+			tabs.opened[0].asleep = false;
+			await a.editor.file.pageShown();
+			await a.editor.file.answer('discard');
+			await vi.advanceTimersByTimeAsync(1000);
+			expect(drafts.latest()).toBe(edited);
+			expect(a.session.flow).toBeNull();
+			expect(a.session.notice).toBe('另一個分頁正在編這支流程');
 		});
 
 		it('分頁 A 進上一頁快取、B 打開同一支、A 回來：A 回首頁、說另一個分頁正在編；B 改的還在草稿裡', async () => {
@@ -1104,6 +1200,31 @@ describe('流程檔：兩個分頁（每支流程一份草稿）', () => {
 			expect(b.session.flow?.name).toBe('練習用');
 		});
 
+		it('分頁 A 開檔、正在問時 B 的首頁標那一列正在編：A 取消了，B 那一列不再標（codex 審查）', async () => {
+			const drafts = fakeDraftStore();
+			const tabs = fakeTabs({ locks: true });
+			// 同一個檔（每次包 zip 時間不一樣，草稿 id 就不一樣）
+			const same = zip(audioFlow());
+			const file = () => same;
+			// 之前開過這個檔（草稿裡有它），那個分頁關了
+			const before = await openTab(drafts, tabs);
+			await before.editor.file.open(file());
+			await vi.advanceTimersByTimeAsync(1000);
+			before.close();
+			const a = await openTab(drafts, tabs);
+			a.editor.file.create(newFlow('全國賽'));
+			a.session.change(addChant(a.session.flow!));
+			await a.editor.file.open(file());
+			expect(a.editor.file.asking).toBe(true);
+			const b = await openTab(drafts, tabs);
+			const row = () => b.editor.file.recent.find((f) => f.name === '練習用');
+			expect(row()?.busy).toBe(true);
+
+			await a.editor.file.answer('cancel');
+			await vi.advanceTimersByTimeAsync(0);
+			expect(row()?.busy).toBe(false);
+		});
+
 		it('分頁 A 全上表改過格子、開檔時正在問格子：B 開同一個檔被擋；A 按「繼續記」，B 打得開（#445）', async () => {
 			const drafts = fakeDraftStore();
 			const tabs = fakeTabs({ locks: true });
@@ -1123,6 +1244,37 @@ describe('流程檔：兩個分頁（每支流程一份草稿）', () => {
 			await b.editor.file.open(file());
 			expect(b.session.flow?.name).toBe('練習用');
 			expect(a.session.flow?.name).toBe('全國賽');
+		});
+
+		it('分頁 A 全上表正在問格子時又開了另一個檔（上一題當作繼續記）：B 開第二個檔照樣被擋；A 按「繼續記」，兩個檔別的分頁都打得開（codex 審查）', async () => {
+			const drafts = fakeDraftStore();
+			const tabs = fakeTabs({ locks: true });
+			// 同一個檔（每次包 zip 時間不一樣，草稿 id 就不一樣）
+			const files = [zip(audioFlow()), zip(newFlow('第二支'), {}, '第二支.zip')];
+			const first = () => files[0];
+			const second = () => files[1];
+			const a = await openTab(drafts, tabs);
+			a.editor.file.create(newFlow('全國賽'));
+			// 跟全上表一樣：又問了一次，上一個問的當作繼續記
+			let stay: (() => void) | undefined;
+			a.session.practiceLeave = (_go, keep) => {
+				stay?.();
+				stay = keep;
+			};
+			await a.editor.file.open(first());
+			await a.editor.file.open(second());
+			await vi.advanceTimersByTimeAsync(0);
+			const b = await openTab(drafts, tabs);
+			await b.editor.file.open(second());
+			expect(b.editor.file.openError).toBe('打不開「第二支.zip」：另一個分頁正在編這支流程');
+
+			stay!();
+			await vi.advanceTimersByTimeAsync(0);
+			await b.editor.file.open(second());
+			expect(b.session.flow?.name).toBe('第二支');
+			const c = await openTab(drafts, tabs);
+			await c.editor.file.open(first());
+			expect(c.session.flow?.name).toBe('練習用');
 		});
 
 		it('分頁 A 全上表改過格子、開檔時正在問格子：按「丟掉」，A 開好了、一直拿著鎖，B 開同一個檔被擋（#445）', async () => {
