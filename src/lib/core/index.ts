@@ -9,7 +9,7 @@ export { COMMAND_NAMES, runCommand, runCommands } from './commands';
 export { inStep } from './ids';
 export type { Command, CommandArgs, CommandName, CommandOutcome, StepResult } from './commands';
 
-export { adjustField, createFlow, flowNameProblem, memberName, renameFlow, sameFlow, stripsProblem } from './flow';
+export { adjustField, createFlow, flowNameProblem, memberName, renameFlow, same, sameFlow, stripsProblem } from './flow';
 export type { Flow, NewFlowInput } from './flow';
 
 export { MAX_CHARS, charCount, charLimit, charStart, firstChars, tooLong } from './text-length';
