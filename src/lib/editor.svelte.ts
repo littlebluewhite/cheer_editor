@@ -161,12 +161,13 @@ export class Editor {
 	}
 
 	/**
-	 * 有沒有沒存的東西：沒存的改動、改了還在等教練回答的、欄位或還沒送出的表單裡打了的字（在首頁打的不算），或雲端流程還沒送到伺服器的步。
-	 * 關分頁前的提醒、service worker 擋重新整理都看這個。
+	 * 有沒有沒存的東西：沒存的改動、改了還在等教練回答的、欄位或還沒送出的表單裡打了的字（在首頁打的不算），或雲端流程還沒送到伺服器的步，
+	 * 或全上表改過的格子（#445）。關分頁前的提醒、service worker 擋重新整理都看這個。
 	 */
 	get hasUnsavedWork(): boolean {
 		return (
 			this.session.unsavedOrAsking ||
+			!!this.session.practiceLeave ||
 			(!!this.session.flow && (this.adapters.pendingInput.pending || this.adapters.pendingInput.unsentForm)) ||
 			!!this.file.cloud?.unsent
 		);
