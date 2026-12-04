@@ -124,10 +124,10 @@ export function fakeDraftStore(initial: Uint8Array | null = null, savedAt: Date 
 				d.discard = token;
 				return true;
 			},
-			async settle(id, token, remove) {
+			async settle(id, token, action) {
 				const d = all.get(id);
 				if (!d || d.discard !== token) return false;
-				if (remove) all.delete(id);
+				if (action === 'remove') all.delete(id);
 				else delete d.discard;
 				return true;
 			}

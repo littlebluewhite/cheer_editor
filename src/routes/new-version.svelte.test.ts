@@ -190,6 +190,54 @@ async function staleWhileLoading(s: Awaited<ReturnType<typeof open>>, disconnect
 }
 
 describe('換成最新的時', () => {
+	it('離線副本連回後還在讀音樂時換人，林教練的沒傳紀錄不會以王教練名義送出', async () => {
+		const offline = fakeOfflineStore();
+		const fake = fakeServer({ users: [lin, wang], signedIn: lin.email, flows: [linsFlow()] });
+		close(await open(offline, fake));
+		vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+		fake.network('offline');
+		const s = await open(offline, fake);
+		await fireEvent.click(screen.getByRole('button', { name: '練習' }));
+		const release = holdMusic(s);
+		vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+		fake.network('online');
+		await settle();
+		// 副本已連回林教練的房間，換成最新編排前房間斷了。林教練又在這頁記了一次。
+		s.disconnect();
+		await settle();
+		await recordOne();
+		expect(offline.of('c1', 1)!.records).toHaveLength(1);
+		s.state.signedIn = wang.email;
+		await s.page.editor.home.load();
+		release();
+		await settle();
+		expect(stored(s)).toEqual([]);
+		expect(offline.of('c1', 2)).toBeNull();
+		expect(offline.of('c1', 1)!.records).toHaveLength(1);
+		expect(s.page.editor.file.cloud!.switched).toBe(true);
+		close(s);
+		const wangPage = await open(offline, fake);
+		expect(wangPage.page.editor.file.cloud!.unsentIds).toEqual([]);
+		expect(stored(s)).toEqual([]);
+	});
+
+	it('新版在 ready 前換了流程，別的分頁已經拿掉的那次不會隨下一次記錄存回', async () => {
+		const s = await open();
+		await fireEvent.click(screen.getByRole('button', { name: '練習' }));
+		s.disconnect();
+		await settle();
+		await recordOne();
+		const old = s.offline.of('c1', 1)!;
+		const release = await staleWhileLoading(s, false);
+		await s.offline.store.saveUnsent({ ...old, records: [] });
+		release();
+		await settle();
+		await recordOne();
+		const records = s.offline.of('c1', 1)!.records;
+		expect(records).toHaveLength(1);
+		expect(records[0].record.attempt.id).not.toBe(old.records[0].record.attempt.id);
+	});
+
 	it('換的時候在讀音樂、這時回首頁了：讀完不再打開那支', async () => {
 		const s = await open();
 		const release = await staleWhileLoading(s);

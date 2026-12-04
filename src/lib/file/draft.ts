@@ -42,7 +42,7 @@ export interface DraftStore {
 	/** 網頁版的待刪標記。結束時只動同一次標記的草稿；音樂與草稿一起刪。 */
 	discards?: {
 		mark(id: string, token: string): Promise<boolean>;
-		settle(id: string, token: string, remove: boolean): Promise<boolean>;
+		settle(id: string, token: string, action: 'keep' | 'remove'): Promise<boolean>;
 	};
 }
 
@@ -123,7 +123,7 @@ export function createIndexedDbDraftStore(): DraftStore {
 		},
 		discards: {
 			mark: (id, token) => changeDiscard(id, token, 'mark'),
-			settle: (id, token, remove) => changeDiscard(id, token, remove ? 'remove' : 'keep')
+			settle: changeDiscard
 		},
 		async clear(id) {
 			await run('readwrite', (s) => {

@@ -689,6 +689,7 @@ describe('練習：總表', () => {
 				const bytes = writeFlowFile(practiceFlow(), {});
 				const file = () => new File([bytes as Uint8Array<ArrayBuffer>], '練習用.zip');
 				await openFile(bytes);
+				await screen.findByRole('alertdialog');
 				expect(gridAsk().getByText('改過的格子還沒存，要丟掉嗎？')).toBeTruthy();
 				const other = testEditor(null, { openTabChannel: tabs });
 				other.editor.file.connect();
