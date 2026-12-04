@@ -39,7 +39,7 @@
 
 ### 結論
 
-1. **原因是選中的色條的 `touch-action: none`（量到）。** 原本寫在 `.bar.selected` 上（選中的色條手指拖得動，沒選中的手指一滑是捲畫面）。每次「新增動作」，選取從上一個動作換到新動作：上一個動作的 40 條色條 `touch-action` 從 `none` 變回 `manipulation`（`app.css` 給整頁的），新動作的 40 條變成 `none`。連加 40 次，就有 40 批色條各改過一次。
+1. **原因是選中的色條的 `touch-action: none`（量到）。** 原本寫在 `.bar.selected` 上（選中的色條手指拖得動，沒選中的手指一滑是捲畫面）。每次「新增動作」，選取從上一個動作換到新動作：上一個動作的 40 條色條 `touch-action` 從 `none` 變回沒設（`auto`；`app.css` 給 `html` 的是 `manipulation`，實際生效的是它），新動作的 40 條變成 `none`。連加 40 次，就有 40 批色條各改過一次。
    - 只把這件拿掉（新增時選取照換，但選中的色條不改 `touch-action`），連加 40 個後播放還是 60fps，每格 8.7ms（同一時段沒拿掉的：19.2fps、56.5ms）。
    - 換選時的其他改變（`z-index: 1`、外框陰影）、時間軸插進色條、提示、名字欄 `position: sticky` 都不是（下面第 2、3 點）。
 2. **為什麼 Chrome 會這樣，不知道（沒查 Chromium 原始碼）。** 量到的現象：
@@ -47,11 +47,11 @@
    - 新插進來的色條是 `none`、舊的不改回來，也不會慢。
    - 要「舊的改回來、新的改成 `none`」一批一批往後換才會慢。
    - 推論：每批改過 `touch-action` 的色條在 Chrome 畫好的資料（paint chunk 的點擊範圍資料）裡留下東西，播放時每一格重分合成層都要多算；整個泳道重畫（泳道上下移動）才清掉。沒證明。
-3. **修法：不改色條本身，改成在選中的色條裡放一塊蓋滿色條的 `<span class="touch-hold" data-touch-hold>`（`touch-action: none`），拉長度的把手（`.rz`）放在它裡面**（`Lanes.svelte`）。換選時是拿掉舊的那一塊、放進新的那一塊，色條本身的 `touch-action` 一直是 `manipulation`。手指按在選中的色條上（包括把手）一樣拖得動、不捲畫面；沒選中的一樣一滑是捲動。
+3. **修法：不改色條本身，改成在選中的色條裡放一塊蓋滿色條的 `<span class="touch-hold" data-touch-hold>`（`touch-action: none`），拉長度的把手（`.rz`）放在它裡面**（`Lanes.svelte`）。換選時是拿掉舊的那一塊、放進新的那一塊，色條本身一直沒設 `touch-action`。手指按在選中的色條上（包括把手）一樣拖得動、不捲畫面；沒選中的一樣一滑是捲動。
 4. **修好後量到（production，同一時段）：** 連加 40 個後播放 60fps，每格 8.1～9.5ms；同一份 41 個動作的流程用新分頁打開、播放頭在最後，每格 7.0～8.4ms。第 40 次新增 38～47ms；新分頁打開同一份、再加 5 個是 34～53ms。數字在下面。
 5. **沒做到：**
    - 真的 iPad（Safari）沒試。WebKit 的合成跟 Blink 不同，iPad 上有沒有這個問題、修了有沒有差，不知道。手指在選中的色條上拖、在沒選中的色條上捲，也要在 iPad 上試一次（jsdom 的測試看不到 `touch-action`）。
-   - 同樣「換選時改 `touch-action`」的寫法還有三處，這次沒量：走位條 `.walk.picked`（`Lanes.svelte`）、站位小圖 `.th.on.movable .pick`（`FormationRow.svelte`）、拍點格子 `.cell.sel`、`.slot.sel`（`CueGrid.svelte`）。推論：一次只換幾個元素，累積得慢；走位條是選人時換，選很多不同的人、換很多次才可能累積。
+   - 同樣「換選時改 `touch-action`」的寫法還有三處，這次沒量：走位條 `.walk.picked`（`Lanes.svelte`）、站位小圖 `.th.on.movable .pick`（`FormationRow.svelte`）、拍點格子 `.cell.sel`、`.slot.sel`（`CueGrid.svelte`）。推論：同一批來回改不會累積（下面第 3 點，同一批 40 條來回 60 次是 3.2ms），要一批一批換到不同的元素才會。站位小圖、拍點格子一次只換幾個；走位條是選人時換那些人的，一直換選不同的人才可能累積。
    - `#changeAsks`（結論 4）沒單獨試。修好後第 40 次新增跟新分頁同樣大小時差不多，推論它不是新增變慢的主因。
 
 ### 怎麼量的
@@ -111,8 +111,9 @@
 | 同上，所有色條都 `z-index: 0` | 32.4 |
 | 同上，`.trk { isolation: isolate }` | 30.6 |
 | 同上，選中的不畫外框陰影 | 31.7 |
-| 同上，選中的 `touch-action` 不改（`manipulation`） | **6.9** |
+| 同上，選中的 `touch-action` 改成 `manipulation`（跟沒選中的實際生效的一樣，等於不改） | **6.9** |
 | 同上，所有色條都 `touch-action: pan-x pan-y`（選中的還是 `none`） | 33.9 |
+| 同上，所有色條都明寫 `touch-action: manipulation`（選中的還是 `none`） | 33.8 |
 | 不插新的，同一批 40 條來回改 `touch-action` 60 次 | 3.2 |
 | 插新的、新的有 `.selected`，舊的不拿掉 | 7.9 |
 | 插新的、不改 class，新的裡面放一塊 `touch-action: none` 的 span、拿掉舊的裡面那塊 | **6.9** |
@@ -125,9 +126,19 @@
 | | 第 10 次 | 第 20 次 | 第 30 次 | 第 40 次 | 第 40 次新增 |
 | --- | --- | --- | --- | --- | --- |
 | 沒改 | 7.6ms | 16.3ms | 31.6ms（32.6fps） | 56.5ms（19.2fps） | 88ms |
-| 選中的色條不改 `touch-action`（CSS 蓋掉） | 4.5ms | 5.8ms | 7.1ms | 8.7ms（60fps） | 47ms |
+| 選中的色條不改 `touch-action`（CSS 蓋成 `manipulation`） | 4.5ms | 5.8ms | 7.1ms | 8.7ms（60fps） | 47ms |
 
 **5. trace 沒用上。** 照 #441 建議開 `disabled-by-default-devtools.timeline.layers`、`disabled-by-default-cc.debug` 錄，錄的那一次播放就恢復了（59.5fps、每格 15.8ms，錄之前 31.5fps、33.3ms），只跑了一次。推論：跟 `LayerTree.enable` 一樣，要 Chrome 輸出合成層的資料就會整個重分一次。慢的時候的合成層、paint chunk 數還是沒量到。
+
+### 修好後還有沒有累積、手指還拖不拖得動（量到，合進 `spec/444-450` 後的 production）
+
+- 連加 40 個後播放每格 6.6ms；接著把段列 `display: none` 一格再改回來（會讓泳道整個重畫，修好前這樣會從約 32ms 降到約 7ms），再播是 6.3ms。沒有東西可清，就是沒有累積。單獨跑一次，那時機器比較閒（load average 約 9～20）。
+- Chrome 的觸控模擬（CDP `Emulation.setTouchEmulationEnabled`、`Input.dispatchTouchEvent`，headless），流程第 1 個動作有 4 個拍點，接著加 1 個動作（選著它）：
+  - 手指在選中的色條上往右拖 80px：動作往右挪 80px，時間軸沒捲。
+  - 手指在選中的色條的把手上往右拖 80px：長度從 51.2px 變 131.2px，時間軸沒捲。
+  - 手指在沒選中的色條上往左拖 80px：時間軸捲了 90px，動作沒動。
+  - 選有拍點的那個動作，在色條上每 2px、上中下三排點一下（`elementFromPoint`，75 點）：除了播放頭的線蓋住的 6 點，都落在蓋滿的那一塊裡（拍點的字沒蓋過它）。
+  - 這是 Chrome 模擬的觸控，不是 iPad Safari。
 
 ### 修好前後（production，同一時段 5 個一起跑，跑兩輪）
 
