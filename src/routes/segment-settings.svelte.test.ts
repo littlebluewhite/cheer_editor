@@ -421,6 +421,28 @@ describe('段設定的拿掉音樂、重算八拍數、測速範圍（#230、#41
 		expect(dialog.getByText(/換了音樂/).textContent).toContain('要重算 BPM 和長度嗎？');
 	});
 
+	it('換一首、照音樂長度算後復原：復原掉算的那步又問；再復原回原本那首就不問（#446）', async () => {
+		let flow = flowOf(loadSegmentAudio(oneMusic(), 's1', '舊歌.mp3'));
+		flow = flowOf(addSegment(flow, 'music'));
+		flow = flowOf(loadSegmentAudio(flow, 's2', '新歌.m4a'));
+		const decode = async (): Promise<DecodedAudio> => ({ durationSec: 30, peaks: Array(300).fill(0.5) });
+		const page = editorPage(flow, { decode, createEngine: () => createFakeEngine() });
+		page.editor.switchMusic(await page.editor.readMusic({ a1: new Uint8Array(8), a2: new Uint8Array(8) }));
+		render(Page, page.props);
+		const dialog = await settings('音樂 1');
+		await fireEvent.change(dialog.getByLabelText(/用已載入的音樂/), { target: { value: 'a2' } });
+		await fireEvent.click(dialog.getByRole('button', { name: '照音樂長度算' }));
+		expect(dialog.queryByText(/換了音樂/)).toBeNull();
+
+		page.session.undo();
+		await tick();
+		expect(dialog.getByText(/換了音樂/).textContent).toContain('要重算 BPM 和長度嗎？');
+		page.session.undo();
+		await tick();
+		expect(page.session.flow!.segments[0]).toMatchObject({ audioId: 'a1' });
+		expect(dialog.queryByText(/換了音樂/)).toBeNull();
+	});
+
 	it('沒有音樂的段載入一首、改了 BPM，設定沒關又換一首：一樣問要不要重算（U06）', async () => {
 		await open(oneMusic(), 30);
 		const dialog = await settings('音樂 1');
