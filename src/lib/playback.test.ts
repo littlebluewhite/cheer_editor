@@ -12,6 +12,7 @@ import {
 	loadSegmentAudio,
 	moveSegment,
 	positionWhy,
+	renameFlow,
 	totalSeconds,
 	updateAction,
 	updateSegment,
@@ -905,6 +906,60 @@ describe('播放：慢速、重複', () => {
 		playback.play();
 		expect(playback.sec).toBeCloseTo(3.2);
 		expect(playback.repeatPass).toBe(1);
+	});
+
+	it.each([[0, 0.9], [500, 0.9], [-500, 0.6]])('輪次：畫面或喇叭已在 B 倒數時按回開頭，現在開始的是下一次（延遲校正 %i ms）', (latency, elapsed) => {
+		const { playback, engine, frames } = setup();
+		playback.setRange(0, 0.8);
+		playback.setRepeatCount(2);
+		playback.setRepeatPause(2);
+		playback.setLatency(latency);
+		playback.play();
+		engine.time = engine.audible = engine.clicks[0].when + elapsed;
+		frames.step();
+		expect(playback.waitSeconds > 0).toBe(latency <= 0);
+		playback.toStart();
+		expect(playback.repeatPass).toBe(2);
+		engine.time = engine.audible = engine.clicks[0].when + 1.4;
+		frames.step();
+		expect(playback.playing).toBe(false);
+		expect(playback.sec).toBeCloseTo(0.8);
+	});
+
+	it.each([-500, 0, 500])('輪次：延遲校正 %i ms，最後一輪調慢只播完剩下的聲音', (latency) => {
+		const { playback, engine, frames } = setup(flowOf(loadSegmentAudio(sample(), 's1', 'test.mp3')));
+		playback.setRange(0, 1.6);
+		playback.setRepeatCount(1);
+		playback.setLatency(latency);
+		playback.play();
+		const start = engine.clicks[0].when;
+		engine.time = engine.audible = start + 1.3;
+		frames.step();
+		expect(playback.sec).toBeCloseTo(Math.min(1.6, 1.3 - latency / 1000));
+		expect(playback.playing).toBe(true);
+		playback.setRate(0.5);
+		expect(engine.clips[0].offset).toBeCloseTo(1.3);
+		expect(engine.clips[0].duration).toBeCloseTo(0.3);
+		engine.time = engine.audible = start + 2.2 + Math.max(0, latency / 1000);
+		frames.step();
+		expect(playback.playing).toBe(false);
+		expect(playback.sec).toBeCloseTo(1.6);
+	});
+
+	it('輪次：拖曳期間流程改名，放開仍繼續；收到暫停後放開就留在原地', () => {
+		const { session, playback, engine, frames } = setup();
+		playback.setRange(0, 0.4);
+		playback.play();
+		engine.time = engine.audible = engine.clicks[0].when + 0.45;
+		frames.step();
+		playback.pauseForScrub();
+		session.change(flowOf(renameFlow(session.flow!, '練習')));
+		playback.resumeAfterScrub();
+		expect(playback.repeatPass).toBe(2);
+		playback.pauseForScrub();
+		playback.pause();
+		playback.resumeAfterScrub();
+		expect(playback.playing).toBe(false);
 	});
 
 	it('從流程結尾前最後 5 毫秒起播一次，兩格畫面之間播滿也會停在 B', () => {

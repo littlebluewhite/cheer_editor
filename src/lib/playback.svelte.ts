@@ -66,6 +66,7 @@ export class Playback implements SessionPlayback {
 
 	#at = $state(0);
 	#playing = $state(false);
+	#resumeScrub?: () => void;
 	#metronome = $state(false);
 	/** 播放速度：1、0.75、0.5（音高不變）。不進流程檔。 */
 	#rate = $state(1);
@@ -163,7 +164,7 @@ export class Playback implements SessionPlayback {
 		if (this.#repeat) this.#readPlayer();
 		this.#repeatCount = count;
 		const endedAt = this.#player?.setRepeatCount(count);
-		if (endedAt != null) this.#readPlayer(endedAt);
+		if (endedAt != null) this.#readPlayer({ endedAt });
 	}
 
 	get waitSeconds(): number {
@@ -250,6 +251,7 @@ export class Playback implements SessionPlayback {
 	}
 
 	#playFromHead(firstPass: number) {
+		this.#resumeScrub = undefined;
 		if (this.#musicLoading()) return;
 		// 試聽換成播放：試聽的那格畫面不再跑（播放器換成播流程了）
 		this.#previewing = false;
@@ -296,8 +298,22 @@ export class Playback implements SessionPlayback {
 		this.#stop();
 	}
 
+	/** 按住進度條時暫停聲音；記下放開時從哪一輪接著播。 */
+	pauseForScrub() {
+		const pass = this.#passAfterSeek();
+		if (!this.#playing) return;
+		const range = this.#range;
+		this.#stop();
+		this.#resumeScrub = () => this.#playFromHead(this.#range === range ? pass : 1);
+	}
+
+	resumeAfterScrub() {
+		this.#resumeScrub?.();
+	}
+
 	/** 停下，播放頭不動（跳到結尾、換流程：播放頭已經放好了）。 */
 	#stop() {
+		this.#resumeScrub = undefined;
 		this.#repeatPass = 0;
 		this.#waitSeconds = 0;
 		this.#playing = false;
@@ -368,8 +384,13 @@ export class Playback implements SessionPlayback {
 	 * 重複開著時只在範圍裡播：播放中跳到範圍外面（包括結尾）就跳回 A；停著時可以跳出去看，按播放還是從 A 播。
 	 */
 	seek(sec: number) {
-		if (this.#repeat) this.#readPlayer();
-		this.#seek(sec, this.#repeatPass || 1);
+		this.#seek(sec, this.#passAfterSeek());
+	}
+
+	/** 畫面或喇叭先走到 B 倒數，都算播完這一輪。跳轉會提前開始下一輪。 */
+	#passAfterSeek(): number {
+		if (this.#repeat) this.#readPlayer({ latencyMs: Math.min(0, this.#delayMs) });
+		return this.#waitSeconds ? this.#repeatPass + 1 : this.#repeatPass || 1;
 	}
 
 	#seek(sec: number, firstPass: number) {
@@ -570,7 +591,7 @@ export class Playback implements SessionPlayback {
 
 	/** 換播放速度；播放中就照新的速度重排。 */
 	setRate(rate: number) {
-		if (this.#repeat) this.#readPlayer();
+		if (this.#repeat) this.#readPlayer({ latencyMs: 0 });
 		this.#rate = rate;
 		if (this.#playing) this.#run(this.#repeatPass, true);
 	}
@@ -619,7 +640,7 @@ export class Playback implements SessionPlayback {
 	changed(before: Flow): RangeFate {
 		const f = this.#flow();
 		if (!f || f.segments === before.segments) return null;
-		if (this.#repeat) this.#readPlayer();
+		if (this.#repeat) this.#readPlayer({ latencyMs: 0 });
 		let fate: RangeFate = null;
 		if (this.#range && !rangeSeconds(f, this.#range)) {
 			const clamped = clampRange(f, this.#range);
@@ -660,10 +681,10 @@ export class Playback implements SessionPlayback {
 		if (this.#returnOnStop && !this.#repeat) this.#backToStart();
 	};
 
-	/** 每格畫面與播放中改設定都對一次音訊時鐘，才不會拿上一格的重複次數重排。 */
-	#readPlayer(endedAt?: number) {
+	/** 畫面照延遲校正顯示；要重排音訊時用 0，從喇叭真正播到的那一輪、那一秒接著播。 */
+	#readPlayer({ latencyMs = this.#delayMs, endedAt }: { latencyMs?: number; endedAt?: number } = {}) {
 		if (!this.#playing || !this.#player) return;
-		this.#sec = endedAt ?? this.#player.tick(this.#delayMs);
+		this.#sec = endedAt ?? this.#player.tick(latencyMs);
 		this.#waitSeconds = this.#player.waitSeconds;
 		this.#repeatPass = this.#player.repeatPass;
 		this.#playing = this.#player.playing;

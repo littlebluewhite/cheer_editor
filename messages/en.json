@@ -1149,7 +1149,7 @@
 	"editor_metronome": "Metronome",
 	"editor_repeat": "Loop",
 	"editor_passes": "Passes",
-	"editor_repeat_count": "Loop count",
+	"editor_repeat_count": "Repeat count",
 	"editor_repeat_unlimited": "Loop indefinitely",
 	"editor_repeat_pass": "Pass {pass} / {count}",
 	"editor_pause_after_b": "After B",

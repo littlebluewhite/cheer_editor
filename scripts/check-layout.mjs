@@ -1974,26 +1974,28 @@ for (const [w, h] of [[390, 664], [320, 640], [844, 390]]) {
 	});
 }
 
-await check('320 寬手機播放重複書籤：第 1 次與 B 倒數同時可見，回 A 顯示第 2 次，播滿自動停止', async () => {
+await check('320 寬手機播放重複書籤：次數和 B 倒數、跳轉輸入框都看得全，彼此不重疊', async () => {
 	await setTouchViewport(320, 640);
-	await openPracticeFlow(`flow = core.addBookmark(flow, '翻騰', { segmentId: 's1', at: 0 }, { segmentId: 's1', at: 10 }, { repeatCount: 2, repeatPauseSec: 2 }).flow;`);
+	await openPracticeFlow(`flow = core.addBookmark(flow, '翻騰', { segmentId: 's1', at: 0 }, { segmentId: 's1', at: 10 }, { repeatCount: 2, repeatPauseSec: 20 }).flow;`);
 	const mark = await rectOf('.phone-view .bookmarks .chip button');
 	await tap(mark.x, mark.y);
 	const play = await rectOf('.phone-view .play');
 	await tap(play.x, play.y);
 	await waitFor(() => js(`return !!document.querySelector('.phone-view #repeat-countdown')`), 40);
-	const waiting = await js(`const count = document.querySelector('.phone-view .repeat-pass'), countdown = document.querySelector('.phone-view #repeat-countdown');
+	const measure = (selector, other) => js(`const box = document.querySelector('.phone-view ${selector}');
+		const count = box.querySelector('.repeat-pass'), neighbor = box.querySelector('${other}');
 		const rect = el => { const text = document.createRange(); text.selectNodeContents(el); return text.getBoundingClientRect(); };
-		const c = rect(count), d = rect(countdown), board = count.closest('.board').getBoundingClientRect();
-		const fits = r => r.width > 0 && r.left >= board.left - 1 && r.right <= board.right + 1 && r.right <= innerWidth && r.top >= board.top - 1 && r.bottom <= board.bottom + 1;
-		return { 次數: count.textContent, 倒數: countdown.textContent, 顯示完整: fits(c) && fits(d),
-			次數上下緣: [c.top, c.bottom], 倒數上下緣: [d.top, d.bottom], 播放位置框上下緣: [board.top, board.bottom],
+		const c = rect(count), d = neighbor instanceof HTMLInputElement ? neighbor.getBoundingClientRect() : rect(neighbor);
+		const b = box.getBoundingClientRect();
+		const fits = r => r.width > 0 && r.left >= b.left - 1 && r.right <= b.right + 1 && r.right <= innerWidth && r.top >= b.top - 1 && r.bottom <= b.bottom + 1;
+		return { 次數: count.textContent, 顯示完整: fits(c) && fits(d),
 			沒有重疊: c.right <= d.left + 1 || d.right <= c.left + 1 || c.bottom <= d.top + 1 || d.bottom <= c.top + 1 };`);
-	await waitFor(() => js(`return !document.querySelector('.phone-view #repeat-countdown') && /第\\s*2/.test(document.querySelector('.phone-view .repeat-pass')?.textContent)`), 30);
-	await waitFor(() => js(`return !document.querySelector('.phone-view .play.on')`), 30);
-	const clock = await js(`return document.querySelector('.phone-view .clock')?.textContent.trim()`);
+	const waiting = await measure('.board', '#repeat-countdown');
+	const board = await rectOf('.phone-view button.board');
+	await tap(board.x, board.y);
+	const typing = await measure('.jump-to', 'input');
 	await clearTouch();
-	return { ok: /第\s*1/.test(waiting.次數) && waiting.顯示完整 && waiting.沒有重疊 && /^0:02/.test(clock), value: { ...waiting, 停止位置: clock } };
+	return { ok: [waiting, typing].every(v => v.顯示完整 && v.沒有重疊), value: { 倒數時: waiting, 打字時: typing } };
 });
 
 await check('390×664（觸控）手機的檢視畫面放大場地：點兩下空白處放大兩倍，圓點還是 22 px，隔 0.9 公尺的兩個人不再疊在一起；放大後一根手指拖是移動畫面、兩根手指張開再放大，頁面不跟著動；右下角「整個場地」點得到、不蓋到左下角的字，點了回到整個場地', async () => {

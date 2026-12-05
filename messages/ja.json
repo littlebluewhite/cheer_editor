@@ -1149,7 +1149,7 @@
 	"editor_metronome": "メトロノーム",
 	"editor_repeat": "ループ",
 	"editor_passes": "回数",
-	"editor_repeat_count": "ループ回数",
+	"editor_repeat_count": "リピート回数",
 	"editor_repeat_unlimited": "無限にループ",
 	"editor_repeat_pass": "{pass} 回目 / {count}",
 	"editor_pause_after_b": "B の後",

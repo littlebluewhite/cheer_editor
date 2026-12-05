@@ -14,10 +14,8 @@
 		/** 拖的時候浮在指頭上面的字（「3-1」）。 */
 		tip: string;
 		onseek: (sec: number) => void;
-		/** 正在播放嗎：按下時在播，按著的時候先停（onpause，播放頭留在手指那裡），放開接著播（onplay）。 */
-		playing: boolean;
-		onplay: () => void;
-		onpause: () => void;
+		onhold: () => void;
+		onrelease: () => void;
 		/** 重複範圍（秒，A 到 B）：條上畫一段，看得出一直跳回去是在重複（U118）；沒有 B 是 null。 */
 		range?: { a: number; b: number } | null;
 		/** 重複開著嗎：關著時那一段畫淡（範圍還在）。 */
@@ -26,7 +24,7 @@
 		fractionAt?: (bar: HTMLElement, clientX: number) => number;
 	}
 
-	let { flow, sec, valuetext, tip, onseek, playing, onplay, onpause, range = null, repeat = false, fractionAt = fromRect }: Props = $props();
+	let { flow, sec, valuetext, tip, onseek, onhold, onrelease, range = null, repeat = false, fractionAt = fromRect }: Props = $props();
 
 	/** 拖的時候最多到結尾前幾秒（比播放算「到結尾了」的誤差大）。 */
 	const BEFORE_END_SEC = 0.1;
@@ -49,12 +47,11 @@
 		const toSec = (ev: PointerEvent) => Math.min(Math.max(fractionAt(bar, ev.clientX), 0) * total, total - BEFORE_END_SEC);
 		let at = toSec(e);
 		// 播放中按住：先停，播放頭留在手指那裡（不然按著不動也一直往前跑）；放開照樣接著播
-		const wasPlaying = playing;
-		if (wasPlaying) onpause();
+		onhold();
 		const done = () => {
 			dragging = false;
 			onseek(nearestEightStart(flow, at));
-			if (wasPlaying) onplay();
+			onrelease();
 		};
 		dragging = true;
 		onseek(at);

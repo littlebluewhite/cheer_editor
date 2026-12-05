@@ -948,15 +948,19 @@
 				valuetext={position ? `${position.segment}${position.at ? ` ${position.at}` : ''}` : m.editor_no_segments()}
 				tip={position?.at || position?.segment || ''}
 				onseek={(s) => playback.seek(s)}
-				playing={playback.playing}
-				onplay={() => playback.play()}
-				onpause={() => playback.pause()}
+				onhold={() => playback.pauseForScrub()}
+				onrelease={() => playback.resumeAfterScrub()}
 				range={playback.range?.b != null ? { a: playback.range.a, b: playback.range.b } : null}
 				repeat={playback.repeat}
 				fractionAt={scrubAt}
 			/>
 		{/snippet}
 		{#snippet transport()}
+			{#snippet repeatPass()}
+				{#if playback.repeat}
+					<span class="repeat-pass" id="repeat-pass">{repeatPassText}</span>
+				{/if}
+			{/snippet}
 			{#snippet board()}
 				<span class="pos" aria-label={m.editor_position()}
 					>{#if position}<span class="pos-seg">{position.segment}</span
@@ -967,9 +971,7 @@
 				{:else}
 					<span class="clock">{clockText(playback.sec)} <i>/ {clockText(totalSeconds(flow))}</i></span>
 				{/if}
-				{#if playback.repeat}
-					<span class="repeat-pass" id="repeat-pass">{repeatPassText}</span>
-				{/if}
+				{@render repeatPass()}
 			{/snippet}
 			{#snippet arrangeControls()}
 				{#snippet repeatSettings()}
@@ -1057,6 +1059,7 @@
 							<input
 								type="text"
 								aria-label={m.editor_jump()}
+								aria-describedby={playback.repeatPass ? 'repeat-pass' : undefined}
 								data-scratch
 								placeholder={m.editor_jump_placeholder()}
 								enterkeyhint="go"
@@ -1067,6 +1070,7 @@
 								onblur={closeJump}
 								{@attach (el) => el.focus()}
 							/>
+							{@render repeatPass()}
 							{#if jumpError}<p class="jump-error" {@attach revealAlert(jumpError)}>{jumpError}</p>{/if}
 						</div>
 					{/if}
@@ -1179,7 +1183,7 @@
 					class:on={playback.playing}
 					class:loading={musicLoading}
 					aria-label={playLabel}
-					aria-describedby={playback.repeatPass && (jumpText === null || view === 'practice') ? 'repeat-pass' : undefined}
+					aria-describedby={playback.repeatPass ? 'repeat-pass' : undefined}
 					title={musicLoading ? m.editor_music_loading() : flow.segments.length ? playHint : m.editor_add_segment_first()}
 					disabled={(!flow.segments.length && !playback.playing) || musicLoading}
 					onclick={() => playback.toggle()}><Icon name={playback.playing ? 'pause' : 'play'} size={18} /></button

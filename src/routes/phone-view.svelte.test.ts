@@ -67,6 +67,21 @@ it('手機在「⋯」設定次數和停留秒數，播放與練習畫面都能�
 	expect(screen.getByText('第 2 次 / 2')).toBeTruthy();
 });
 
+it('輪次：手機輸入跳轉位置時，仍看得到無限重複播到第幾次', async () => {
+	const { editor, engine, frames } = await openOnPhone();
+	editor.playback.setMetronome(true);
+	editor.playback.setRange(0, 0.5);
+	await fireEvent.click(screen.getByRole('button', { name: '播放' }));
+	expect(screen.getByText('第 1 次 / ∞')).toBeTruthy();
+	await fireEvent.click(screen.getByRole('button', { name: '跳到哪裡' }));
+	engine.time = engine.audible = engine.clicks[0].when + 0.6;
+	frames.step();
+	await flush();
+	expect(screen.getByRole('textbox', { name: '跳到哪裡' })).toBeTruthy();
+	expect(editor.playback.repeatPass).toBe(2);
+	expect(screen.queryByText('第 2 次 / ∞')).toBeTruthy();
+});
+
 const row = () => screen.getByRole('region', { name: '前後八拍' });
 const me = () => screen.getByLabelText('我') as HTMLSelectElement;
 const dot = (id: string) => document.querySelector(`[data-member-id="${id}"]`)!;
@@ -813,6 +828,27 @@ describe('手機的進度條', () => {
 	// 假的座標換算（editorPage）：手指在 clientX 就是整支流程的 clientX%（範例 4 個八拍 16 秒，66 是 10.56 秒，在 3-6）
 	const bar = () => screen.getByRole('slider', { name: '進度條' });
 	const where = () => screen.getByLabelText('目前位置').textContent;
+
+	it('輪次：第二次播放中拖進度條，放開後播完這次就停', async () => {
+		const { editor, engine, frames } = await openOnPhone();
+		editor.playback.setMetronome(true);
+		editor.playback.setRange(0, 2);
+		editor.playback.setRepeatCount(2);
+		await fireEvent.click(screen.getByRole('button', { name: '播放' }));
+		engine.time = engine.audible = engine.clicks[0].when + 1.8;
+		frames.step();
+		engine.time = engine.audible = engine.clicks[0].when + 2.1;
+		frames.step();
+		await flush();
+		expect(screen.getByText('第 2 次 / 2')).toBeTruthy();
+		await fireEvent.pointerDown(bar(), { clientX: 2, button: 0 });
+		await fireEvent.pointerUp(window, { clientX: 2 });
+		expect(screen.queryByText('第 2 次 / 2')).toBeTruthy();
+		engine.time = engine.audible = engine.clicks[0].when + 2.1;
+		frames.step();
+		expect(editor.playback.playing).toBe(false);
+		expect(editor.playback.sec).toBeCloseTo(2);
+	});
 
 	it('拖到中間：播放頭跟著手指，看得到第幾個八拍；放開對齊最近的八拍開頭，前後八拍跟著換；不算改流程', async () => {
 		const { session } = await openOnPhone();
