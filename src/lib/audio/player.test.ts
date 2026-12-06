@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { PlaybackPlan } from '#lib/core';
+import { loadSegmentAudio, playbackPlan, rangeEnd, updateSegment, type PlaybackPlan } from '#lib/core';
+import { flowOf, libSample } from '#lib/test-flows.js';
 import { createPlayer } from './player.js';
 import { createFakeEngine } from './fake-engine.js';
 
@@ -155,7 +156,7 @@ describe('播放器', () => {
 		engine.time = engine.audible = 0.35;
 		player.tick(-1000);
 		expect(player.repeatPass).toBe(4);
-		player.setRepeatCount(1);
+		player.setRepeatCount(1, -1000);
 		expect(player.tick(-1000)).toBeCloseTo(0.05);
 		expect(player.repeatPass).toBe(4);
 		engine.time = engine.audible = 1.7;
@@ -209,6 +210,80 @@ describe('播放器', () => {
 		expect(player.waitSeconds).toBe(0);
 	});
 
+	it.each([-500, 0, 500])('最後一次中途改速度，只安排喇叭還沒播到的片段和拍聲（校正 %i ms）', (latencyMs) => {
+		const engine = createFakeEngine();
+		const player = createPlayer(engine);
+		const flow = flowOf(loadSegmentAudio(libSample(), 's1', 'test.mp3'));
+		const range = { a: rangeEnd(flow, 0), b: rangeEnd(flow, 1.6) };
+		const lap = { fromSec: 0, plan: playbackPlan(flow, 0, 1.6) };
+		player.start(lap.plan, { fromSec: 0, metronome: true, loop: () => lap, range, repeatCount: 2 });
+		const start = engine.clips[0].when;
+		engine.audible = start + 1.3;
+		engine.time = start + 1.35;
+		player.tick(latencyMs);
+		engine.audible = start + 2.6; // 第二次已播一秒，畫面還沒更新
+		engine.time = start + 2.7;
+		player.reconfigure(flow, range, 0.5);
+		expect(player.repeatPass).toBe(2);
+		expect(engine.clips).toEqual([expect.objectContaining({
+			offset: expect.closeTo(1), duration: expect.closeTo(0.6), rate: 0.5
+		})]);
+		const restart = engine.clips[0].when;
+		expect(engine.clicks.map(c => c.when)).toEqual([expect.closeTo(restart + 0.4)]);
+		engine.audible = restart + 1.7;
+		expect(player.tick(latencyMs)).toBeCloseTo(1.6);
+		expect(player.playing).toBe(false);
+	});
+
+	it('改 BPM 後沿用當次，當次剩下的聲音和下一次都照新的段播放', () => {
+		const engine = createFakeEngine();
+		const player = createPlayer(engine);
+		const flow = flowOf(loadSegmentAudio(libSample(), 's1', 'test.mp3'));
+		const range = { a: rangeEnd(flow, 0), b: rangeEnd(flow, 1.6) };
+		const lap = { fromSec: 0, plan: playbackPlan(flow, 0, 1.6) };
+		player.start(lap.plan, { fromSec: 0, metronome: true, loop: () => lap, range, repeatCount: 2 });
+		engine.audible = engine.clips[0].when + 1.1;
+		engine.time = engine.audible + 0.05;
+		player.reconfigure(flowOf(updateSegment(flow, 's1', { bpm: 120 })), range, 1);
+		expect(player.repeatPass).toBe(1);
+		const [tail] = engine.clips;
+		expect(tail.offset).toBeCloseTo(1.1);
+		expect(tail.duration).toBeCloseTo(0.9);
+		expect(engine.clicks.map(c => c.when)).toEqual([expect.closeTo(tail.when + 0.4)]);
+		engine.audible = tail.when + 0.7;
+		engine.time = engine.audible + 0.05;
+		player.tick(0);
+		expect(engine.clips[1]).toMatchObject({ when: expect.closeTo(tail.when + 0.9), offset: 0, duration: 2 });
+		engine.audible = tail.when + 2.9;
+		expect(player.tick(0)).toBe(2);
+		expect(player.playing).toBe(false);
+	});
+
+	it('兩格畫面之間已到 B 時改停留秒數、切節拍器，照原期限回 A；播滿後調低次數立即停在 B', () => {
+		const engine = createFakeEngine();
+		const player = createPlayer(engine);
+		const lap = { fromSec: 0, plan: {
+			clips: [{ audioId: 'a1', sec: 0, fileSec: 0, durationSec: 1 }],
+			clicks: [{ sec: 0, accent: true }], endSec: 1
+		} };
+		player.start(lap.plan, { fromSec: 0, metronome: true, loop: () => lap, repeatPauseSec: 2 });
+		const start = engine.clips[0].when;
+		engine.audible = start + 1.2;
+		engine.time = start + 1.3;
+		player.setRepeatPause(5, 500);
+		player.setMetronome(false);
+		expect(engine.clicks).toEqual([]);
+		expect(engine.clips.map(c => c.when)).toEqual([start, start + 3]);
+		player.setMetronome(true);
+		expect(engine.clicks.map(c => c.when)).toEqual([start + 3]);
+		engine.audible = start + 4.2;
+		engine.time = start + 4.3;
+		expect(player.setRepeatCount(2, 500)).toBe(1);
+		expect(player.playing).toBe(false);
+		expect(engine.clips).toEqual([]);
+		expect(engine.clicks).toEqual([]);
+	});
+
 	it('慢速重複：下一圈要用的音樂檔也先拉長（不然第一次跳回 A 時才拉，聲音會晚）', () => {
 		const engine = createFakeEngine();
 		const prepared: string[] = [];
@@ -234,11 +309,11 @@ describe('播放器', () => {
 		player.tick(0);
 		expect(player.repeatPass).toBe(2);
 		expect(engine.clips.length).toBeGreaterThan(2);
-		player.setRepeatCount(1);
+		player.setRepeatCount(1, 0);
 		expect(engine.clips).toHaveLength(2);
 		expect(engine.clicks).toHaveLength(2);
 		expect(player.playing).toBe(true);
-		player.setRepeatCount(3);
+		player.setRepeatCount(3, 0);
 		expect(engine.clips).toHaveLength(3);
 		expect(engine.clicks).toHaveLength(3);
 		const lastStart = engine.clips[2].when;

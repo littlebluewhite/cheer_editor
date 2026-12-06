@@ -827,7 +827,7 @@ describe('播放：慢速、重複', () => {
 		expect(engine.clicks.filter((c) => c.when >= start + 3.2)[0].when).toBeCloseTo(start + 5.2);
 	});
 
-	it('在流程結尾倒數時清掉重複範圍，播放就在結尾停下', () => {
+	it.each([true, false])('在流程結尾倒數時清掉重複範圍，播放就在結尾停下（更新過畫面 %s）', (updated) => {
 		const flow = sample();
 		const { playback, engine, frames } = setup(flow);
 		const end = totalSeconds(flow);
@@ -835,8 +835,10 @@ describe('播放：慢速、重複', () => {
 		playback.setRepeatPause(3);
 		playback.play();
 		engine.time = engine.audible = engine.clicks[0].when + 1.8;
-		frames.step();
-		expect(playback.waitSeconds).toBe(3);
+		if (updated) {
+			frames.step();
+			expect(playback.waitSeconds).toBe(3);
+		}
 		playback.clearRange();
 		expect(playback.playing).toBe(false);
 		expect(playback.waitSeconds).toBe(0);
