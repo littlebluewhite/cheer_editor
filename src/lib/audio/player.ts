@@ -1,7 +1,7 @@
 // 播放器：把流程核心算好的播放計畫排進音訊引擎，再把「喇叭正在播的時間」換回流程秒數。
 // 拍子和段的換算都在流程核心；這裡只做時鐘的加減。播放（#lib/playback.svelte.js）的內部，只有它在用。
 
-import type { PlaybackPlan, RepeatRange } from '#lib/core';
+import { playbackPlan, rangeSeconds, totalSeconds, type Flow, type PlaybackPlan, type RepeatRange } from '#lib/core';
 import type { AudioEngine } from './engine.js';
 
 /** 排程往後留一點時間，第一個音才不會被切掉。 */
@@ -16,7 +16,24 @@ export interface Lap {
 	fromSec: number;
 }
 
-export type StartIntent = 'play' | 'seek' | 'resumeScrub' | 'reconfigure';
+/** 每圈使用這次起播的流程；改段時由 reconfigure 換上新計畫。 */
+export function repeatLoop(flow: Flow, a: number, b: number): () => Lap {
+	return () => ({ fromSec: a, plan: playbackPlan(flow, a, b) });
+}
+
+export type StartIntent = 'play' | 'seek' | 'resumeScrub';
+
+interface StartOptions {
+	fromSec: number;
+	metronome: boolean;
+	rate?: number;
+	loop?: () => Lap | null;
+	repeatCount?: number;
+	repeatPauseSec?: number;
+	intent?: StartIntent;
+	latencyMs?: number;
+	range?: RepeatRange | null;
+}
 
 export interface Player {
 	readonly playing: boolean;
@@ -30,20 +47,15 @@ export interface Player {
 	/**
 	 * 從流程第 fromSec 秒播 plan。一定要在使用者動作（按鈕、空白鍵）裡呼叫。
 	 * rate：播放速度（0.5 = 慢一半；沒給是 1）。音樂交給引擎拉長，音高不變。
-	 * loop 提供下一圈。repeatPauseSec 是兩圈之間的實際秒數，keepWait 讓倒數中的設定變更沿用原本回 A 的時刻。
+	 * loop 提供下一圈。repeatPauseSec 是兩圈之間的實際秒數。
 	 */
-	start(
-		plan: PlaybackPlan,
-		options: {
-			fromSec: number; metronome: boolean; rate?: number; loop?: () => Lap | null;
-			repeatCount?: number; repeatPauseSec?: number; keepWait?: boolean;
-			intent?: StartIntent; latencyMs?: number; range?: RepeatRange | null
-		}
-	): void;
-	/** 改總次數，0 是無限。若已播滿且正在倒數，立即停下並回傳 B。 */
-	setRepeatCount(count: number): number | null;
+	start(plan: PlaybackPlan, options: StartOptions): void;
+	/** 變速或改段：從喇叭正在播的位置重排，回傳接續的位置或已停下的結尾。 */
+	reconfigure(flow: Flow, range: RepeatRange | null, rate: number): number;
+	/** 改總次數，0 是無限。回傳播放頭的位置；若已播滿且正在倒數，立即停在 B。 */
+	setRepeatCount(count: number, latencyMs: number): number | null;
 	/** 更新還沒開始的停留，正在播的這一圈照常播到 B。 */
-	setRepeatPause(seconds: number): void;
+	setRepeatPause(seconds: number, latencyMs: number): number | null;
 	setMetronome(on: boolean): void;
 	stop(): void;
 	/**
@@ -135,6 +147,28 @@ export function createPlayer(engine: AudioEngine): Player {
 		return { sec, pass: repeatPass + (waiting ? 1 : 0) };
 	}
 
+	function begin(plan: PlaybackPlan, options: StartOptions, firstPass: number, hold?: RepeatWait) {
+		const { fromSec, metronome, rate = 1, loop, repeatCount = 0, repeatPauseSec = 0, range = null } = options;
+		stop();
+		engine.resume();
+		// 慢速的音樂先拉長（可能要一點時間），拉好才定 t0，第一個音才對得上。
+		// 重複時下一圈的也先拉（範圍跨兩個音樂檔時，跳回 A 才拉會來不及）
+		if (rate !== 1) {
+			const next = !repeatCount || firstPass < repeatCount ? loop?.() : null;
+			const clips = [...plan.clips, ...(next?.plan.clips ?? [])];
+			engine.prepare([...new Set(clips.map((c) => c.audioId))], rate);
+		}
+		const now = engine.currentTime();
+		const t0 = hold ? Math.max(now, hold.until) : now + LEAD_SEC;
+		repeatPass = loop ? firstPass : 0;
+		const first = schedule({ plan, fromSec }, t0, rate, metronome, hold ? repeatPass + 1 : repeatPass);
+		first.wait = hold;
+		waiting = hold;
+		waitSeconds = hold ? Math.max(0, Math.ceil(hold.until - engine.audibleTime() - 1e-6)) : 0;
+		session = { range, laps: [first], rate, metronome, repeatCount, repeatPauseSec, loop: loop ?? null };
+		queueLap(now);
+	}
+
 	const player: Player = {
 		get scrubbing() {
 			return scrub !== undefined;
@@ -157,7 +191,8 @@ export function createPlayer(engine: AudioEngine): Player {
 		get waitSeconds() {
 			return waitSeconds;
 		},
-		start(plan, { fromSec, metronome, rate = 1, loop, repeatCount = 0, repeatPauseSec = 0, keepWait = false, intent = 'play', latencyMs = 0, range = null }) {
+		start(plan, options) {
+			const { intent = 'play', latencyMs = 0, range = null } = options;
 			let firstPass = 1;
 			if (intent === 'seek' && session?.loop) {
 				firstPass = positionForSeek(latencyMs).pass;
@@ -165,30 +200,32 @@ export function createPlayer(engine: AudioEngine): Player {
 			} else if (intent === 'resumeScrub') {
 				if (!scrub) return;
 				if (range === scrub.range) firstPass = scrub.pass || 1;
-			} else if (intent === 'reconfigure') {
-				firstPass = repeatPass || 1;
 			}
-			const hold = keepWait && waiting ? { ...waiting, atSec: plan.endSec } : undefined;
-			stop();
-			engine.resume();
-			// 慢速的音樂先拉長（可能要一點時間），拉好才定 t0，第一個音才對得上。
-			// 重複時下一圈的也先拉（範圍跨兩個音樂檔時，跳回 A 才拉會來不及）
-			if (rate !== 1) {
-				const next = !repeatCount || firstPass < repeatCount ? loop?.() : null;
-				const clips = [...plan.clips, ...(next?.plan.clips ?? [])];
-				engine.prepare([...new Set(clips.map((c) => c.audioId))], rate);
-			}
-			const now = engine.currentTime();
-			const t0 = hold ? Math.max(now, hold.until) : now + LEAD_SEC;
-			repeatPass = loop ? firstPass : 0;
-			const first = schedule({ plan, fromSec }, t0, rate, metronome, hold ? repeatPass + 1 : repeatPass);
-			first.wait = hold;
-			waiting = hold;
-			session = { range, laps: [first], rate, metronome, repeatCount, repeatPauseSec, loop: loop ?? null };
-			queueLap(now);
+			begin(plan, options, firstPass);
 		},
-		setRepeatCount(count) {
+		reconfigure(flow, range, rate) {
+			const sec = player.tick(0);
+			const end = totalSeconds(flow);
+			if (!session) return Math.min(sec, end);
+			const span = range && rangeSeconds(flow, range);
+			const b = span?.b;
+			const loop = span && b != null ? repeatLoop(flow, span.a, b) : undefined;
+			const hold = waiting && b != null ? { ...waiting, atSec: b } : undefined;
+			if (!hold && sec >= end) {
+				stop();
+				return end;
+			}
+			const fromSec = span?.b != null && (hold || sec < span.a - 1e-6 || sec >= span.b - 1e-6) ? span.a : sec;
+			begin(playbackPlan(flow, fromSec, b ?? undefined), {
+				fromSec, rate, range, loop, repeatCount: session.repeatCount,
+				repeatPauseSec: session.repeatPauseSec, metronome: session.metronome
+			}, repeatPass || 1, hold);
+			return hold?.atSec ?? fromSec;
+		},
+		setRepeatCount(count, latencyMs) {
 			if (!session?.loop) return null;
+			const sec = player.tick(latencyMs);
+			if (!session) return sec;
 			session.repeatCount = count;
 			const now = engine.audibleTime();
 			// 畫面和喇叭已走到的那次都播到 B；超出次數且還沒起播的音樂和拍聲一起撤掉。
@@ -203,8 +240,7 @@ export function createPlayer(engine: AudioEngine): Player {
 				engine.stopAll(next.t0);
 				session.laps.splice(index);
 			}
-			queueLap(now);
-			return null;
+			return player.tick(latencyMs);
 		},
 		setMetronome(on) {
 			if (!session || on === session.metronome) return;
@@ -213,18 +249,21 @@ export function createPlayer(engine: AudioEngine): Player {
 			const now = engine.currentTime();
 			for (const lap of session.laps) scheduleClicks(lap, session.rate, now);
 		},
-		setRepeatPause(seconds) {
-			if (!session?.loop) return;
+		setRepeatPause(seconds, latencyMs) {
+			if (!session?.loop) return null;
+			const sec = player.tick(latencyMs);
+			if (!session) return sec;
 			session.repeatPauseSec = seconds;
-			const now = engine.currentTime();
+			const started = engine.audibleTime() - Math.min(0, latencyMs) / 1000;
 			// 接近 B 時下一圈可能已經排進引擎。只重排尚未開始等的圈，保留已開始的倒數和這一圈的音樂。
 			const index = session.laps.findIndex((lap, i) =>
-				i > 0 && (lap.wait?.start ?? lap.t0) > now && (!waiting || lap.wait !== waiting));
+				i > 0 && (lap.wait?.start ?? lap.t0) > started);
 			if (index > 0) {
 				engine.stopAll(session.laps[index].t0);
 				session.laps.splice(index);
-				queueLap(now);
+				queueLap(started);
 			}
+			return sec;
 		},
 		stop,
 		tick(latencyMs) {

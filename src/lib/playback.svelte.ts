@@ -26,7 +26,7 @@ import {
 	type RepeatRange
 } from '#lib/core';
 import type { AudioEngine } from '#lib/audio/engine.js';
-import { createPlayer, type Lap, type Player, type StartIntent } from '#lib/audio/player.js';
+import { createPlayer, repeatLoop, type Player, type StartIntent } from '#lib/audio/player.js';
 import type { RangeFate, SessionPlayback } from '#lib/editor-session.svelte.js';
 import { loadReturnOnStop, MAX_LATENCY_MS, saveReturnOnStop } from '#lib/local-settings.js';
 import { host } from '#lib/host.js';
@@ -160,10 +160,9 @@ export class Playback implements SessionPlayback {
 
 	setRepeatCount(count: number) {
 		if (!Number.isSafeInteger(count) || count < 0 || count === this.#repeatCount) return;
-		if (this.#repeat) this.#readPlayer();
 		this.#repeatCount = count;
-		const endedAt = this.#player?.setRepeatCount(count);
-		if (endedAt != null) this.#readPlayer({ atSec: endedAt });
+		const sec = this.#player?.setRepeatCount(count, this.#delayMs);
+		if (sec != null) this.#readPlayer(sec);
 	}
 
 	get waitSeconds(): number {
@@ -174,7 +173,8 @@ export class Playback implements SessionPlayback {
 	setRepeatPause(seconds: number) {
 		if (!Number.isSafeInteger(seconds) || seconds < 0 || seconds === this.#repeatPauseSec) return;
 		this.#repeatPauseSec = seconds;
-		this.#player?.setRepeatPause(seconds);
+		const sec = this.#player?.setRepeatPause(seconds, this.#delayMs);
+		if (sec != null) this.#readPlayer(sec);
 	}
 
 	get repeat(): boolean {
@@ -257,15 +257,14 @@ export class Playback implements SessionPlayback {
 		this.#startSec = this.#at;
 	}
 
-	/** 照現在的設定從播放頭排聲音（開始播，或播放中改了速度、流程時重排）；起播點不動。 */
+	/** 照現在的設定從播放頭排聲音；起播點不動。 */
 	#run(intent: StartIntent = 'play') {
 		const f = this.#flow();
 		if (!f?.segments.length) return;
 		const span = this.#activeRange();
 		let fromSec = span ? this.#sec : playStartSec(f, this.#sec);
 		// 重複開著只在範圍裡播：播放頭、起播點在外面就是 A
-		const holding = intent === 'reconfigure' && span !== null && this.#waitSeconds > 0;
-		if (span && (holding || outside(span, fromSec))) fromSec = span.a;
+		if (span && outside(span, fromSec)) fromSec = span.a;
 		if (span && outside(span, this.#startSec)) this.#startSec = span.a;
 		const player = this.#getPlayer();
 		player.start(playbackPlan(f, fromSec, span?.b), {
@@ -273,18 +272,17 @@ export class Playback implements SessionPlayback {
 			intent,
 			range: span ? this.#range : null,
 			latencyMs: this.#delayMs,
-			keepWait: holding,
 			repeatCount: this.#repeatCount,
 			repeatPauseSec: this.#repeatPauseSec,
 			metronome: this.#metronome,
 			rate: this.#rate,
-			loop: span ? this.#nextLap : undefined
+			loop: span ? repeatLoop(f, span.a, span.b) : undefined
 		});
 		this.#repeatPass = player.repeatPass;
 		this.#playing = player.playing;
-		if (!holding) this.#waitSeconds = 0;
+		this.#waitSeconds = player.waitSeconds;
 		if (this.#playing) {
-			this.#sec = holding ? span.b : fromSec;
+			this.#sec = fromSec;
 			this.#loop();
 		}
 	}
@@ -299,7 +297,7 @@ export class Playback implements SessionPlayback {
 	pauseForScrub() {
 		if (!this.#playing || !this.#player) return;
 		const sec = this.#player.pauseForScrub(this.#delayMs);
-		this.#readPlayer({ atSec: sec });
+		this.#readPlayer(sec);
 	}
 
 	resumeAfterScrub() {
@@ -567,8 +565,8 @@ export class Playback implements SessionPlayback {
 		this.#repeat = on;
 		if (!this.#playing) return;
 		const f = this.#flow();
-		if (!on && this.#waitSeconds && f && resumeSec(f, this.#sec).ended) this.#stop();
-		else this.#run();
+		if (on) this.#run();
+		else if (f) this.#reconfigure(f);
 	}
 
 	/** 正在重複的範圍（全域秒數）；重複關著、範圍不完整是 null。 */
@@ -579,9 +577,9 @@ export class Playback implements SessionPlayback {
 
 	/** 換播放速度；播放中就照新的速度重排。 */
 	setRate(rate: number) {
-		if (this.#repeat) this.#readPlayer({ latencyMs: 0 });
 		this.#rate = rate;
-		if (this.#playing) this.#run('reconfigure');
+		const flow = this.#flow();
+		if (flow && this.#playing) this.#reconfigure(flow);
 	}
 
 	/**
@@ -628,7 +626,6 @@ export class Playback implements SessionPlayback {
 	changed(before: Flow): RangeFate {
 		const f = this.#flow();
 		if (!f || f.segments === before.segments) return null;
-		if (this.#repeat) this.#readPlayer({ latencyMs: 0 });
 		let fate: RangeFate = null;
 		if (this.#range && !rangeSeconds(f, this.#range)) {
 			const clamped = clampRange(f, this.#range);
@@ -636,22 +633,17 @@ export class Playback implements SessionPlayback {
 			this.#range = clamped;
 			if (!clamped) this.#repeat = false;
 		}
-		const { sec, ended } = resumeSec(f, this.#sec);
-		this.#sec = sec;
-		if (this.#playing) {
-			if (ended && !(this.#waitSeconds && this.#activeRange())) this.#stop();
-			else this.#run('reconfigure');
-		}
+		if (this.#playing) this.#reconfigure(f);
+		else this.#sec = resumeSec(f, this.#sec).sec;
 		return fate;
 	}
 
-	/** 重複的下一圈：照現在的流程和重複範圍。重複關掉了、範圍不能用了就不再重複。 */
-	#nextLap = (): Lap | null => {
-		const f = this.#flow();
+	#reconfigure(flow: Flow) {
 		const span = this.#activeRange();
-		if (!f || !span) return null;
-		return { plan: playbackPlan(f, span.a, span.b), fromSec: span.a };
-	};
+		if (span && outside(span, this.#startSec)) this.#startSec = span.a;
+		const atSec = this.#player!.reconfigure(flow, span ? this.#range : null, this.#rate);
+		this.#readPlayer(atSec);
+	}
 
 	/** 排下一格（#frame）：已經排了就不再排。一格之內按停再按播，舊的那格還在排著，不然每按一次就多一條。 */
 	#loop() {
@@ -669,10 +661,10 @@ export class Playback implements SessionPlayback {
 		if (this.#returnOnStop && !this.#repeat) this.#backToStart();
 	};
 
-	/** 畫面照延遲校正顯示；要重排音訊時用 0，從喇叭真正播到的那一輪、那一秒接著播。 */
-	#readPlayer({ latencyMs = this.#delayMs, atSec }: { latencyMs?: number; atSec?: number } = {}) {
+	/** 畫面照延遲校正顯示；操作已撥過時鐘時直接採用播放器回傳的位置。 */
+	#readPlayer(atSec?: number) {
 		if (!this.#playing || !this.#player) return;
-		this.#sec = atSec ?? this.#player.tick(latencyMs);
+		this.#sec = atSec ?? this.#player.tick(this.#delayMs);
 		this.#waitSeconds = this.#player.waitSeconds;
 		this.#repeatPass = this.#player.repeatPass;
 		this.#playing = this.#player.playing;
