@@ -1019,6 +1019,16 @@ describe('播放：慢速、重複', () => {
 		expect(playback.playing).toBe(false);
 	});
 
+	it('拖曳期間刪除最後一段，放開後結束暫停接播狀態', () => {
+		const { session, playback } = setup();
+		playback.play();
+		playback.pauseForScrub();
+		for (const segment of session.flow!.segments) session.change(flowOf(deleteSegment(session.flow!, segment.id)));
+		playback.resumeAfterScrub();
+		expect(playback.canPause).toBe(false);
+		expect(playback.playing).toBe(false);
+	});
+
 	it('最後一次已在兩格畫面之間播完，跳到範圍外就停在選的位置', () => {
 		const { playback, engine } = setup();
 		playback.setRange(0, 0.8);

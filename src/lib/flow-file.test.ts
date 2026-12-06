@@ -829,6 +829,27 @@ describe('流程檔：兩個分頁（每支流程一份草稿）', () => {
 		expect(draftNames(drafts)).toEqual(['全國賽', '第 1 支', '第 2 支', '第 3 支', '練習用']);
 	});
 
+	it('清第六支草稿時最舊的一支已被別頁刪掉，其餘五支都保留', async () => {
+		const drafts = fakeDraftStore();
+		const tab = await openTab(drafts, fakeTabs());
+		for (const name of ['第一支', '第二支', '第三支', '第四支', '第五支']) {
+			tab.editor.file.create(newFlow(name));
+			await vi.advanceTimersByTimeAsync(1000);
+		}
+		const list = drafts.store.list;
+		drafts.store.list = async () => {
+			const rows = await list();
+			if (rows.length === 6) {
+				drafts.store.list = list;
+				await drafts.store.clear(rows.find((d) => read(drafts.all.get(d.id)!.bytes).flow.name === '第一支')!.id);
+			}
+			return rows;
+		};
+		tab.editor.file.create(newFlow('第六支'));
+		await vi.advanceTimersByTimeAsync(1500);
+		expect(draftNames(drafts)).toEqual(['第二支', '第三支', '第四支', '第五支', '第六支'].sort());
+	});
+
 	it('超過 5 支：新建後沒改過的也算沒改過，先刪最舊的；新建後改過的就算最舊也留著（#406）', async () => {
 		const drafts = fakeDraftStore();
 		const tab = await openTab(drafts, fakeTabs());
@@ -1639,6 +1660,42 @@ describe('流程檔：「回首頁」（選單、雲端流程的上方列、窄�
 		};
 	}
 
+	it('取消開另一份已存的流程後，原草稿仍會補寫音樂', async () => {
+		const { editor, session, drafts } = await connected();
+		const other = zip(newFlow('另一支'));
+		await editor.file.open(other);
+		await editor.file.open(zip(audioFlow(), { a1: new Uint8Array([7, 7]) }));
+		const held = musicWriteHeld(drafts);
+		session.change(addChant(session.flow!));
+		await vi.advanceTimersByTimeAsync(0);
+		session.change(addChant(session.flow!));
+		await vi.advanceTimersByTimeAsync(1000);
+		await editor.file.open(other);
+		await editor.file.answer('cancel');
+		held.fail(held.save);
+		await vi.advanceTimersByTimeAsync(0);
+		const draft = [...drafts.all.values()].find(d => read(d.bytes).flow.name === session.flow!.name)!;
+		expect(Object.values(draft.music ?? {})).toEqual([new Uint8Array([7, 7])]);
+	});
+
+	it('只寫編排也失敗，但最新編排和音樂補寫成功，便可回首頁', async () => {
+		const { editor, session, drafts } = await connected();
+		await editor.file.open(zip(audioFlow(), { a1: new Uint8Array([7, 7]) }));
+		const held = musicWriteHeld(drafts);
+		session.change(addChant(session.flow!));
+		await vi.advanceTimersByTimeAsync(0);
+		drafts.store.save = async () => { throw new Error('寫入編排失敗'); };
+		session.change(addChant(session.flow!));
+		editor.file.leaveToHome();
+		await vi.advanceTimersByTimeAsync(0);
+		held.fail(held.save);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(session.flow).toBeNull();
+		await editor.file.openRecent(editor.file.recent[0].id);
+		expect(session.flow!.segments).toHaveLength(3);
+		expect(editor.music.bytes(session.flow!)).toEqual({ a1: new Uint8Array([7, 7]) });
+	});
+
 	it('回首頁時音樂還在寫、之後只寫流程的寫好了、音樂才寫失敗：連音樂再寫一次，草稿裡有音樂才回首頁（codex 審查）', async () => {
 		const { editor, session, drafts } = await connected();
 		await editor.file.open(zip(audioFlow(), { a1: new Uint8Array([7, 7]) }));
@@ -1681,6 +1738,25 @@ describe('流程檔：「回首頁」（選單、雲端流程的上方列、窄�
 		await editor.file.openRecent(editor.file.recent[0].id);
 		expect(session.flow!.segments.map((segment) => segment.kind)).toEqual(['music', 'chant', 'chant', 'chant']);
 		expect(editor.music.bytes(session.flow!)).toEqual({ a1: new Uint8Array([7, 7]) });
+	});
+
+	it('補寫音樂當下拋錯，留在流程並能再次回首頁', async () => {
+		const { editor, session, drafts } = await connected();
+		await editor.file.open(zip(audioFlow(), { a1: new Uint8Array([7, 7]) }));
+		const held = musicWriteHeld(drafts);
+		session.change(addChant(session.flow!));
+		await vi.advanceTimersByTimeAsync(0);
+		session.change(addChant(session.flow!));
+		editor.file.leaveToHome();
+		await vi.advanceTimersByTimeAsync(0);
+		held.fail(() => { throw new Error('無法產生完整草稿'); });
+		await vi.advanceTimersByTimeAsync(0);
+		expect(session.flow).not.toBeNull();
+		expect(editor.file.savingHome).toBe(false);
+		drafts.store.save = held.save;
+		editor.file.leaveToHome();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(session.flow).toBeNull();
 	});
 
 	it('回首頁時音樂寫失敗、連音樂再寫一次也失敗：不關掉流程，說存不進草稿（codex 審查）', async () => {

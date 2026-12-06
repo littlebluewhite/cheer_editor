@@ -7,7 +7,7 @@ interface DraftWrite {
 	flow: Flow | null;
 	key: string;
 	/** 後續只寫流程的草稿共用這次音樂的結果，含必要的補寫。 */
-	musicDone: Promise<boolean>;
+	musicDone: Promise<boolean | 'repaired'>;
 	/** 音樂寫入失敗，下次寫入須連音樂一起補。 */
 	needsRepair?: boolean;
 	done: Promise<boolean>;
@@ -48,16 +48,16 @@ export class DraftWriter {
 		this.#latest = current;
 		if (sameMusic) {
 			current.musicDone = previous.musicDone;
-			current.done = Promise.all([written, previous.musicDone]).then(([flowOk, musicOk]) => flowOk && musicOk);
+			current.done = Promise.all([written, previous.musicDone]).then(([flowOk, music]) => music === 'repaired' || (flowOk && music));
 		} else {
-			current.musicDone = written.then((ok) => {
+			current.musicDone = written.then(async (ok) => {
 				const latest = this.#latest;
 				if (ok || repairing || latest === current || latest?.musicDone !== current.musicDone) return ok;
 				// 已有後續編排靠這次存音樂：用當前編排與音樂補寫一次，所有等待者都拿同一個結果。
 				latest.needsRepair = true;
-				return this.retryLatest(id);
-			});
-			current.done = current.musicDone;
+				return await this.retryLatest(id) ? 'repaired' as const : false;
+			}).catch(() => false);
+			current.done = current.musicDone.then((result) => result !== false);
 		}
 		const ok = await current.done;
 		if (ok) await this.afterSaved(id);

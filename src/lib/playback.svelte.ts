@@ -306,7 +306,9 @@ export class Playback implements SessionPlayback {
 	}
 
 	resumeAfterScrub() {
-		if (this.#player?.scrubbing) this.#playFromHead('resumeScrub');
+		if (!this.#player?.scrubbing) return;
+		this.#playFromHead('resumeScrub');
+		if (!this.#playing) this.#stop();
 	}
 
 	/** 停下，播放頭不動（跳到結尾、換流程：播放頭已經放好了）。 */

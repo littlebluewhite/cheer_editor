@@ -30,7 +30,7 @@ import { reasonText, whyText } from '#lib/reason-text.js';
 import { CloudSteps } from '#lib/cloud-steps.svelte.js';
 import { UnsentJournal, withUnsent } from '#lib/unsent-journal.js';
 import { joinNotes, joinSentences, type PracticeLeave } from '#lib/editor-session.svelte.js';
-import { newestFirst, withMusic, type DraftMusic } from '#lib/file/draft.js';
+import { newestFirst, withMusic, type Draft, type DraftMusic } from '#lib/file/draft.js';
 import { DraftWriter } from '#lib/file/draft-writer.js';
 import { flowFileName, type FileSaver, type PickedFile, type SaveOutcome } from '#lib/file/save.js';
 import type { Editor } from '#lib/editor.svelte.js';
@@ -332,7 +332,8 @@ export class FlowFile {
 		draftId = fileDraftId(bytes),
 		blocked?: () => boolean,
 		read?: ReadFlowFileResult,
-		musicLater = false
+		musicLater = false,
+		stored?: { draft: Draft; flow: Flow | null } | null
 	): Promise<void> {
 		const session = this.#editor.session;
 		const r = read ?? readFlowFile(bytes);
@@ -358,15 +359,16 @@ export class FlowFile {
 		try {
 			// 從檔案開的、這台電腦上有這個檔改過沒存的草稿（不是這個分頁正開著的）：先問，不蓋掉修改
 			if (fileName !== null && !(session.flow && draftId === this.#draftId)) {
-				const changed = await this.#changedDraft(draftId);
-				if (changed) {
+				stored ??= await this.#storedDraft(draftId);
+				if (stored?.flow) {
+					const changed = stored.draft;
 					const choice = await new Promise<DraftChoice>((resolve) => {
 						this.answerDraft('cancel');
 						this.#draftAsk = { name: r.flow.name, savedAt: changed.savedAt, resolve };
 					});
 					if (choice === 'cancel') return;
 					// 救回修改：App 裡存檔照樣蓋回這個檔（殼給的書籤，#385）；電腦上的 Chrome、Edge 照舊第一次存檔問存到哪
-					if (choice === 'draft') return await this.#openBytes(withMusic(changed.bytes, changed.music), null, saver?.remembered ? saver : null, draftId, blocked);
+					if (choice === 'draft') return await this.#openBytes(withMusic(changed.bytes, changed.music), null, saver?.remembered ? saver : null, draftId, blocked, undefined, false, stored);
 				}
 			}
 			// 檔案裡的音樂解碼好（這個瀏覽器解不開的標成壞的），換流程時換上
@@ -377,6 +379,7 @@ export class FlowFile {
 			const asked = blocked ? session.practiceLeave : null;
 			prompting = true;
 			this.#leave('open', () => {
+				if (stored) this.#draftWriter.remember(stored.draft, stored.flow);
 				// 新建後沒改過的草稿（#406）：跟剛建好一樣，不算未存（不在檔案裡）
 				this.#start(r.flow, fileName !== null ? 'file' : asCreated(r.flow, draftId) ? 'new' : 'draft', draftId, music, saver);
 				// 從檔案開的：當下就把這個檔存成草稿，重新整理後首頁的最近的流程裡有它
@@ -1219,10 +1222,9 @@ export class FlowFile {
 				this.#openError = m.file_cannot_open({ name: unchanged ? flowFileName(r.flow.name) : r.flow.name, reason: m.file_other_tab() });
 				return true;
 			}
-			this.#draftWriter.remember(draft, unchanged ? null : r.flow);
 			// App 裡記著存到哪（#385）：存檔照樣蓋回那個檔
 			const target = loadSaveTarget(id);
-			await this.#openBytes(bytes, unchanged ? flowFileName(r.flow.name) : null, target ? this.#editor.adapters.createSaver(target) : null, id, undefined, r, musicLater);
+			await this.#openBytes(bytes, unchanged ? flowFileName(r.flow.name) : null, target ? this.#editor.adapters.createSaver(target) : null, id, undefined, r, musicLater, { draft, flow: unchanged ? null : r.flow });
 			return true;
 		} finally {
 			release?.();
@@ -1553,21 +1555,13 @@ export class FlowFile {
 		}).catch(() => {});
 	}
 
-	/** 這支流程（草稿 id）有改過沒存的草稿（跟檔案不一樣、打得開）就給它，沒有是 null。讀不到就當作沒有。 */
-	async #changedDraft(id: string) {
-		try {
-			const d = await this.#editor.adapters.draftStore.load(id);
-			// 草稿就是這個檔本身（開過、沒改）：記下來，再開同一個檔不重寫草稿、「最後改」不變（B27）
-			if (d && fileDraftId(d.bytes) === id) this.#draftWriter.remember(d, null);
-			const r = d && fileDraftId(d.bytes) !== id ? readFlowFile(d.bytes) : null;
-			if (d && r?.kind === 'ok') {
-				this.#draftWriter.remember(d, r.flow);
-				return d;
-			}
-		} catch {
-			// 草稿只是保險
-		}
-		return null;
+	/** 讀取候選草稿。實際換上流程才交給寫入器，取消開檔時原草稿仍能補寫音樂。 */
+	async #storedDraft(id: string) {
+		const draft = await this.#editor.adapters.draftStore.load(id).catch(() => null);
+		if (!draft) return null;
+		if (fileDraftId(draft.bytes) === id) return { draft, flow: null };
+		const read = readFlowFile(draft.bytes);
+		return read.kind === 'ok' ? { draft, flow: read.flow } : null;
 	}
 
 	/** 丟掉一支流程的草稿：先看別的分頁，有分頁正在編它就不丟。 */

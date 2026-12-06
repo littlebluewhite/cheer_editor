@@ -170,7 +170,12 @@ export class DraftTabs {
 			if (extra <= 0) break;
 			if (info.discard || this.#discarded?.id === info.id || this.#access.has(info.id)) continue;
 			const draft = await store.load(info.id);
-			if (!draft || draft.savedAt?.getTime() !== info.savedAt?.getTime() || !unchanged(info.id, draft.bytes)) continue;
+			if (!draft) {
+				// 列出清單後已消失的草稿，不佔保留名額。
+				extra--;
+				continue;
+			}
+			if (draft.savedAt?.getTime() !== info.savedAt?.getTime() || !unchanged(info.id, draft.bytes)) continue;
 			const undo = !this.hasLocks && this.#channel ? this.otherTabEditing(undoLock(info.id)) : false;
 			const claim = await this.#checkRemoval(info.id, async (claim) => {
 				if (claim !== 'free' || await undo) return 'busy';

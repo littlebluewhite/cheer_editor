@@ -111,9 +111,9 @@ export class Home {
 		const me = await server.me();
 		const unreachable = me === undefined && !(askedOnline && this.#editor.online);
 		const account = me ?? (unreachable ? ((await offline.signedInHere())?.me ?? null) : null);
-		if (request !== this.#accountRequest || (current && !current())) return;
-		// 問的時候還在首頁，回來時 App 已開好離線副本。用新連線重問，避免拿舊回覆鎖住剛開的分頁。
-		if (me && !cloud && this.#editor.file.cloud) return this.#load();
+		if (request !== this.#accountRequest) return;
+		// 查詢期間開關流程或換了連線：重新確認目前帳號，舊回覆不套到新畫面。
+		if ((current && !current()) || (me && !cloud && this.#editor.file.cloud)) return this.#load();
 		this.#accountConfirmed = !!me;
 		this.#account = account;
 		if (me) {

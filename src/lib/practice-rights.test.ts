@@ -275,6 +275,24 @@ it.each(['重新連線', '重新查詢登入者'])('%s後，較早問到的登�
 	expect(s.state.recordRequests).toHaveLength(1);
 });
 
+it('查詢登入者期間回首頁，重新確認目前帳號才列出待傳紀錄', async () => {
+	const s = await cloudEditor();
+	await s.editor.home.load();
+	const read = s.server.me;
+	const gate = Promise.withResolvers<void>();
+	s.server.me = async () => {
+		s.server.me = read;
+		await gate.promise;
+		return { id: 1, email: LIN, name: '林教練', isAdmin: false };
+	};
+	const loading = s.editor.home.load();
+	s.editor.file.leaveToHome();
+	s.state.signedIn = WANG;
+	gate.resolve();
+	await loading;
+	expect(await s.editor.home.myId()).toBe(2);
+});
+
 it.each([true, false])('App 先開離線副本時，已確認換人就不能用原教練的名義記錄（回覆先抵達 %s）', async (beforeOpen) => {
 	const offline = fakeOfflineStore();
 	const s = await cloudEditor({}, { offline: offline.store });
