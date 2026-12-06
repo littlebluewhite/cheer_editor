@@ -60,13 +60,17 @@ export class UnsentJournal {
 
 	/** undefined 是讀不到，null 是確實讀到空值。等先前的寫入，才知道哪些操作要照裝置上的。 */
 	async #read(): Promise<UnsentRecords | null | undefined> {
-		await this.#writing;
-		let persisted: UnsentRecords | null = null;
-		const ok = await this.store.updateUnsent(this.flowId, this.owner, (now) => {
-			persisted = now;
-			return null;
-		});
-		return ok ? persisted : undefined;
+		for (;;) {
+			const writing = this.#writing;
+			await writing;
+			let persisted: UnsentRecords | null = null;
+			const ok = await this.store.updateUnsent(this.flowId, this.owner, (now) => {
+				persisted = now;
+				return null;
+			});
+			// 若讀取期間本頁又寫了，原快照已不能和新的寫入基準比較。
+			if (writing === this.#writing) return ok ? persisted : undefined;
+		}
 	}
 
 	/** 換成最新的同一支流程。沿用打開時的存放位置，等讀完才取本頁最新的操作。 */
@@ -89,7 +93,7 @@ export class UnsentJournal {
 		const kept = this.#keyed(contents);
 		const ids = unsentById(kept);
 		if (persisted === undefined) {
-			const needsRead = kept.records.some(({ record }) => this.#wrote.get(record.attempt.id) === ids.get(record.attempt.id));
+			const needsRead = [...ids].some(([id, value]) => this.#wrote.get(id) === value);
 			return needsRead ? 'retry' : null;
 		}
 		const otherIds = new Set(persisted ? [...unsentById(persisted).keys()].filter((id) => !ids.has(id)) : []);

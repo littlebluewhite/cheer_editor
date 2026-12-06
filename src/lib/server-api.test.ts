@@ -104,7 +104,7 @@ describe('房間問網路 adapter：有沒有網路', () => {
 			static OPEN = 1;
 			readyState = 0;
 			onopen: (() => void) | null = null;
-			onmessage: (() => void) | null = null;
+			onmessage: ((e: { data: string }) => void) | null = null;
 			onclose: (() => void) | null = null;
 			constructor() {
 				sockets.push(this);
@@ -154,6 +154,39 @@ describe('房間問網路 adapter：有沒有網路', () => {
 		expect(s.heard).toEqual([[false, 'offline'], [true]]);
 		s.room.close();
 		vi.useRealTimers();
+	});
+
+	it('連回房間後只收這條連線的訊息', async () => {
+		const s = openRoom(async () => Response.json({}));
+		const heard: unknown[] = [];
+		s.room.onmessage = (m) => heard.push(m);
+		await vi.waitFor(() => expect(s.sockets[0].readyState).toBe(1));
+		s.net.set(false);
+		await vi.waitFor(() => expect(s.heard).toEqual([[false, 'offline']]));
+		s.net.set(true);
+		await vi.waitFor(() => expect(s.sockets[1].readyState).toBe(1));
+		s.sockets[0].onmessage?.({ data: JSON.stringify({ kind: 'ready', me: 2 }) });
+		s.sockets[1].onmessage?.({ data: JSON.stringify({ kind: 'ready', me: 1 }) });
+		s.room.close();
+		expect(heard).toEqual([{ kind: 'ready', me: 1 }]);
+	});
+
+	it('兩次斷線都在問登入者，前一次的回覆晚到不改這次的斷線原因', async () => {
+		const first = Promise.withResolvers<Response>();
+		const fetch = vi.fn(async () => Response.json({ id: 1 })).mockImplementationOnce(() => first.promise);
+		const s = openRoom(fetch);
+		s.room.me = 1;
+		await vi.waitFor(() => expect(s.sockets[0].readyState).toBe(1));
+		s.sockets[0].close();
+		await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+		s.room.retry();
+		await vi.waitFor(() => expect(s.heard).toEqual([[true]]));
+		s.sockets[1].close();
+		await vi.waitFor(() => expect(s.heard).toContainEqual([false, 'unreachable']));
+		first.resolve(Response.json({ id: 2 }));
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		s.room.close();
+		expect(s.heard).toEqual([[true], [false, 'unreachable']]);
 	});
 
 	it('網路 adapter 說有網路、伺服器問不到：原因是伺服器沒回應', async () => {
