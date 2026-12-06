@@ -946,6 +946,30 @@ describe('播放：慢速、重複', () => {
 		expect(playback.sec).toBeCloseTo(1.6);
 	});
 
+	it('兩格畫面間喇叭先到 B，拖曳後從所選位置播完最後一次', () => {
+		const { playback, engine, frames } = setup(flowOf(loadSegmentAudio(sample(), 's1', 'test.mp3')));
+		playback.setRange(0, 1.6);
+		playback.setRepeatCount(2);
+		playback.setRepeatPause(3);
+		playback.setLatency(500);
+		playback.play();
+		const start = engine.clips[0].when;
+		engine.time = engine.audible = start + 1.7;
+		playback.pauseForScrub();
+		expect(engine.clips).toEqual([]);
+		playback.seek(0.8);
+		engine.time = engine.audible = start + 10;
+		playback.resumeAfterScrub();
+		expect(playback.repeatPass).toBe(2);
+		expect(engine.clips[0].offset).toBeCloseTo(0.8);
+		expect(engine.clips[0].duration).toBeCloseTo(0.8);
+		engine.time = engine.audible = engine.clips[0].when + 1.3;
+		frames.step();
+		expect(playback.playing).toBe(false);
+		expect(playback.sec).toBeCloseTo(1.6);
+		expect(playback.waitSeconds).toBe(0);
+	});
+
 	it('輪次：拖曳期間流程改名，放開仍繼續；收到暫停後放開就留在原地', () => {
 		const { session, playback, engine, frames } = setup();
 		playback.setRange(0, 0.4);
@@ -960,6 +984,17 @@ describe('播放：慢速、重複', () => {
 		playback.pause();
 		playback.resumeAfterScrub();
 		expect(playback.playing).toBe(false);
+	});
+
+	it('最後一次已在兩格畫面之間播完，跳到範圍外就停在選的位置', () => {
+		const { playback, engine } = setup();
+		playback.setRange(0, 0.8);
+		playback.setRepeatCount(1);
+		playback.play();
+		engine.time = engine.audible = engine.clicks[0].when + 1;
+		playback.seek(2);
+		expect(playback.playing).toBe(false);
+		expect(playback.sec).toBe(2);
 	});
 
 	it('從流程結尾前最後 5 毫秒起播一次，兩格畫面之間播滿也會停在 B', () => {

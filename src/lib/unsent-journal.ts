@@ -1,5 +1,6 @@
 import { putRecords, takeRecords, type Flow, type StoredAttempt } from '#lib/core';
 import { mergeUnsent, myUnsent, type OfflineStore, type UnsentRecords } from '#lib/offline-store.js';
+import { settleRecordReplies, type RecordReply } from '#lib/record-replies.js';
 
 type Contents = Omit<UnsentRecords, 'flowId' | 'owner'>;
 
@@ -27,11 +28,18 @@ export class UnsentJournal {
 		return { flowId: this.flowId, ...(this.owner !== undefined && { owner: this.owner }), flowName, records, amends, dropped };
 	}
 
-	save(contents: Contents) {
+	save(contents: Contents, ack?: { before: Contents; reply: RecordReply; rows: UnsentRecords['dropped'] }) {
 		const kept = this.#keyed(contents);
 		const next = unsentById(kept);
 		this.#writing = this.#writing.then(async () => {
-			const ok = await this.store.updateUnsent(this.flowId, this.owner, (now) => this.#mergePending(kept, next, now));
+			const ok = await this.store.updateUnsent(this.flowId, this.owner, (now) => {
+				if (!ack) return this.#mergePending(kept, next, now);
+				// 先用回覆前的本頁內容核對別頁的新修改，再從裝置當下的操作中結清對應的那批。
+				const before = this.#keyed(ack.before);
+				const current = this.#mergePending(before, unsentById(before), now);
+				const { pending } = settleRecordReplies(current, [ack.reply], 'editor');
+				return { ...pending, dropped: [...pending.dropped, ...ack.rows.filter((r) => !pending.dropped.some((d) => d.id === r.id))] };
+			});
 			if (ok) this.#wrote = next;
 		});
 		return this.#writing;
@@ -39,8 +47,9 @@ export class UnsentJournal {
 
 	/** 本頁寫過但沒再改的照這台現在的，本頁改過但還沒寫進去的照本頁。 */
 	#mergePending(kept: UnsentRecords, next: Map<string, string>, now: UnsentRecords | null) {
-		const gone = new Set([...this.#wrote.keys()].filter((id) => !next.has(id)));
 		const there = now ? unsentById(now) : new Map<string, string>();
+		// 前一筆回覆沒能寫入時，下一次存檔也只能移除本頁最後確實寫入的樣子。
+		const gone = new Set([...this.#wrote.keys()].filter((id) => !next.has(id) && there.get(id) === this.#wrote.get(id)));
 		const changedElsewhere = new Set<string>();
 		for (const [id, was] of next) {
 			if (this.#wrote.get(id) === was && there.get(id) !== was) changedElsewhere.add(id);
