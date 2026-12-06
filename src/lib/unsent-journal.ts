@@ -1,0 +1,137 @@
+import { putRecords, takeRecords, type Flow, type StoredAttempt } from '#lib/core';
+import { mergeUnsent, myUnsent, type OfflineStore, type UnsentRecords } from '#lib/offline-store.js';
+
+type Contents = Omit<UnsentRecords, 'flowId' | 'owner'>;
+
+/** 一個分頁打開一支流程時，按記錄的人核對裝置上的待傳操作。 */
+export class UnsentJournal {
+	#wrote: Map<string, string>;
+	#writing = Promise.resolve();
+
+	private constructor(
+		readonly store: OfflineStore,
+		readonly flowId: string,
+		readonly owner: number | undefined,
+		readonly pending?: UnsentRecords,
+		persisted: UnsentRecords | null = pending ?? null
+	) {
+		this.#wrote = persisted ? unsentById(persisted) : new Map();
+	}
+
+	static async open(store: OfflineStore, flowId: string, owner?: number) {
+		const pending = await readForOpen(store, flowId, owner);
+		return new UnsentJournal(store, flowId, owner, pending);
+	}
+
+	#keyed({ flowName, records, amends, dropped }: Contents): UnsentRecords {
+		return { flowId: this.flowId, ...(this.owner !== undefined && { owner: this.owner }), flowName, records, amends, dropped };
+	}
+
+	save(contents: Contents) {
+		const kept = this.#keyed(contents);
+		const next = unsentById(kept);
+		this.#writing = this.#writing.then(async () => {
+			const ok = await this.store.updateUnsent(this.flowId, this.owner, (now) => this.#mergePending(kept, next, now));
+			if (ok) this.#wrote = next;
+		});
+		return this.#writing;
+	}
+
+	/** 本頁寫過但沒再改的照這台現在的，本頁改過但還沒寫進去的照本頁。 */
+	#mergePending(kept: UnsentRecords, next: Map<string, string>, now: UnsentRecords | null) {
+		const gone = new Set([...this.#wrote.keys()].filter((id) => !next.has(id)));
+		const there = now ? unsentById(now) : new Map<string, string>();
+		const changedElsewhere = new Set<string>();
+		for (const [id, was] of next) {
+			if (this.#wrote.get(id) === was && there.get(id) !== was) changedElsewhere.add(id);
+		}
+		const mine = mergeUnsent({ ...kept, records: [], amends: [], dropped: [] }, kept, changedElsewhere);
+		return now ? mergeUnsent(mine, now, gone) : mine;
+	}
+
+	/** undefined 是讀不到，null 是確實讀到空值。等先前的寫入，才知道哪些操作要照裝置上的。 */
+	async #read(): Promise<UnsentRecords | null | undefined> {
+		await this.#writing;
+		let persisted: UnsentRecords | null = null;
+		const ok = await this.store.updateUnsent(this.flowId, this.owner, (now) => {
+			persisted = now;
+			return null;
+		});
+		return ok ? persisted : undefined;
+	}
+
+	/** 換成最新的同一支流程。沿用打開時的存放位置，等讀完才取本頁最新的操作。 */
+	async refresh(current: () => Contents, inApp: boolean) {
+		const opened = await readForOpen(this.store, this.flowId, this.owner);
+		const persisted = inApp ? opened ?? null : await this.#read();
+		if (persisted === undefined) return null;
+		const kept = this.#keyed(current());
+		const pending = inApp
+			? (persisted ? mergeUnsent(kept, persisted) : kept)
+			: this.#mergePending(kept, unsentById(kept), persisted);
+		return new UnsentJournal(this.store, this.flowId, this.owner, pending, persisted);
+	}
+
+	/** 連回只核對本頁原有的次數。current 回 null 表示讀的期間連線已換掉。 */
+	async reconnect(current: () => Contents | null): Promise<UnsentRecords | 'retry' | null> {
+		const persisted = await this.#read();
+		const contents = current();
+		if (!contents) return null;
+		const kept = this.#keyed(contents);
+		const ids = unsentById(kept);
+		if (persisted === undefined) {
+			const needsRead = kept.records.some(({ record }) => this.#wrote.get(record.attempt.id) === ids.get(record.attempt.id));
+			return needsRead ? 'retry' : null;
+		}
+		const otherIds = new Set(persisted ? [...unsentById(persisted).keys()].filter((id) => !ids.has(id)) : []);
+		const mine = persisted ? mergeUnsent({ ...kept, records: [], amends: [], dropped: [] }, persisted, otherIds) : null;
+		const pending = this.#mergePending(kept, ids, mine);
+		const next = unsentById(pending);
+		for (const id of ids.keys()) if (!next.has(id)) this.#wrote.delete(id);
+		return pending;
+	}
+}
+
+/** 已知登入者按 ADR 0026 認領舊資料；身分未知的工作階段留在原存放位置。 */
+async function readForOpen(store: OfflineStore, flowId: string, owner: number | undefined) {
+	const all = owner === undefined ? await store.unsent() : await myUnsent(store, owner);
+	return all.find((u) => u.flowId === flowId && u.owner === owner);
+}
+
+/** 一份還沒傳的裡每一次（記的、改刪救回的、沒存進去的）：id → 那一次的樣子（比有沒有變用）。 */
+function unsentById(u: UnsentRecords): Map<string, string> {
+	const byId = new Map<string, unknown[]>();
+	const add = (id: string, x: unknown) => byId.set(id, [...(byId.get(id) ?? []), x]);
+	for (const r of u.records) add(r.record.attempt.id, r);
+	for (const a of u.amends) for (const id of a.ids) add(id, a);
+	for (const d of u.dropped) add(d.id, d);
+	return new Map([...byId].map(([id, xs]) => [id, JSON.stringify(xs)]));
+}
+
+/**
+ * 打開雲端流程時，把這台還沒傳的（#260）放回伺服器給的流程：新記的加上（伺服器已經有的不重複），
+ * 改了的換成改好的，刪了的拿掉，刪了又救回的放回刪之前的那一次（照做的先後）。
+ */
+export function withUnsent(flow: Flow, saved: UnsentRecords): Flow {
+	const byId = new Map(takeRecords(flow).records.map((r) => [r.attempt.id, r]));
+	for (const { record } of saved.records) if (!byId.has(record.attempt.id)) byId.set(record.attempt.id, record);
+	// 刪之前的樣子：救回的照這個放回去
+	const deleted = new Map<string, StoredAttempt>();
+	for (const { request } of saved.amends) {
+		if (request.kind === 'changeRecords') {
+			for (const a of request.attempts as StoredAttempt[]) if (byId.has(a.attempt.id)) byId.set(a.attempt.id, a);
+		} else if (request.kind === 'deleteRecords') {
+			for (const id of request.ids) {
+				const was = byId.get(id);
+				if (was) deleted.set(id, was);
+				byId.delete(id);
+			}
+		} else {
+			for (const id of request.ids) {
+				const was = deleted.get(id);
+				if (was && !byId.has(id)) byId.set(id, was);
+			}
+		}
+	}
+	return putRecords(flow, [...byId.values()]);
+}
