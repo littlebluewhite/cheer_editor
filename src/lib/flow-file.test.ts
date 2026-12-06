@@ -1660,6 +1660,53 @@ describe('流程檔：「回首頁」（選單、雲端流程的上方列、窄�
 		expect(draftFlow(drafts.latest()).segments).toHaveLength(2);
 	});
 
+	it.each(['完成', '逾時'])('換流程後又打開同一份草稿，前一次回首頁%s不影響這次等候', async (outcome) => {
+		const { editor, session, drafts } = await connected();
+		editor.file.create(newFlow('全國賽'));
+		editor.file.leaveToHome();
+		await vi.advanceTimersByTimeAsync(0);
+		const id = editor.file.recent[0].id;
+		await editor.file.openRecent(id);
+
+		// 寫入已送出，儲存的回覆還沒來。
+		const save = drafts.store.save;
+		const first = Promise.withResolvers<void>();
+		drafts.store.save = async (...args) => {
+			drafts.store.save = save;
+			await save(...args);
+			await first.promise;
+		};
+		session.change(addChant(session.flow!));
+		editor.file.leaveToHome();
+		await vi.advanceTimersByTimeAsync(5000);
+		editor.file.create(newFlow('另一支'));
+		expect(editor.file.savingHome).toBe(false);
+		await editor.file.openRecent(id);
+		session.change(addChant(session.flow!));
+
+		if (outcome === '完成') {
+			first.resolve();
+			await vi.advanceTimersByTimeAsync(0);
+			expect(session.flow?.segments).toHaveLength(2);
+			editor.file.leaveToHome();
+		} else {
+			const second = Promise.withResolvers<void>();
+			drafts.store.save = async (...args) => {
+				await save(...args);
+				await second.promise;
+			};
+			editor.file.leaveToHome();
+			await vi.advanceTimersByTimeAsync(5000);
+			expect(editor.file.savingHome).toBe(true);
+			expect(session.flow?.segments).toHaveLength(2);
+			second.resolve();
+		}
+		await vi.advanceTimersByTimeAsync(0);
+		expect(session.flow).toBeNull();
+		await editor.file.openRecent(id);
+		expect(session.flow?.segments).toHaveLength(2);
+	});
+
 	it('開檔沒改過就回首頁：不凍住，當下就回去（#407）', async () => {
 		const { editor, session } = await connected();
 		await editor.file.open(zip(audioFlow(), { a1: new Uint8Array([7, 7]) }));

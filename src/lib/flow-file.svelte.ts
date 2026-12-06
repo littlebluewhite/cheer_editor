@@ -117,8 +117,8 @@ export class FlowFile {
 	 * 不標就能丟、刪掉那邊的，codex 審查）。那邊說不編了才拿掉。
 	 */
 	#keptBusy = new Set<string>();
-	/** 回首頁正在等草稿寫好（編輯器凍住）。 */
-	#savingHome = $state(false);
+	/** 正在等草稿的這一次回首頁。換流程就作廢，新的編輯器可以操作。 */
+	#savingHome = $state<symbol | null>(null);
 	/** 網頁版重新整理前這個分頁在編的本機流程（草稿 id，U55）：首頁最上面寫「剛剛在編」。打開了流程就不寫了（''）。 */
 	#resumeId = $state('');
 	/** 停手 1 秒後存草稿的計時器。 */
@@ -157,6 +157,7 @@ export class FlowFile {
 				void this.finishDiscard();
 			}
 			if (!editor.session.flow) {
+				this.#savingHome = null;
 				this.#closeCloud();
 				void this.#readRecent();
 			}
@@ -1005,11 +1006,13 @@ export class FlowFile {
 	 * 寫好時流程變了就再寫一次（還是凍著、一樣 10 秒內），寫好的是現在的樣子才回首頁（codex 審查）。
 	 */
 	async #homeAfterDraft(then: () => void) {
+		if (this.#savingHome) return;
+		const attempt = Symbol();
 		const session = this.#editor.session;
 		const id = this.#draftId;
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		const late = new Promise<boolean>((done) => (timer = setTimeout(() => done(false), HOME_SAVE_TIMEOUT_MS)));
-		this.#savingHome = true;
+		this.#savingHome = attempt;
 		// 寫草稿當場出錯（ZIP 寫不出來）也算寫不進去，不能一直凍住（codex 審查）
 		let ok = false;
 		try {
@@ -1017,24 +1020,27 @@ export class FlowFile {
 			do {
 				flow = session.flow;
 				ok = await Promise.race([this.#saveDraftNow(), late]);
-			} while (ok && session.flow && session.flow !== flow);
+			} while (ok && this.#savingHome === attempt && this.#draftId === id && session.flow !== flow);
 		} catch {
 			ok = false;
 		} finally {
 			clearTimeout(timer);
-			this.#savingHome = false;
 		}
-		// 沒寫進去（10 秒沒寫完的可能一直卡著）：不知道草稿裡有什麼了，再按回首頁重新寫，不再等這一次（codex 審查）
-		if (!ok) this.#draftWriter.forget(id);
-		// 等的時候殼交來別的檔、換了別支：不是這次回首頁的事了
+		// 換流程後可能又打開同一份草稿；舊的回覆和期限只屬於當時那次回首頁。
+		if (this.#savingHome !== attempt) return;
+		this.#savingHome = null;
 		if (!session.flow || this.#draftId !== id) return;
+		// 沒寫進去（10 秒沒寫完的可能一直卡著）：不知道草稿裡有什麼了，再按回首頁重新寫，不再等這一次（codex 審查）
 		if (ok) then();
-		else session.notice = m.file_draft_home_failed();
+		else {
+			this.#draftWriter.forget(id);
+			session.notice = m.file_draft_home_failed();
+		}
 	}
 
 	/** 回首頁正在等草稿寫好：頁面把編輯器凍住、寫「存檔中…」。 */
 	get savingHome(): boolean {
-		return this.#savingHome;
+		return this.#savingHome !== null;
 	}
 
 	/**
@@ -1066,6 +1072,7 @@ export class FlowFile {
 		const editor = this.#editor;
 		// 換上了別支（例：選檔畫面選到的）：還在問的「丟掉修改」是問上一支的，收掉（交來的檔不卡在排隊）
 		if (this.#asking) this.#ask(null);
+		this.#savingHome = null;
 		// 剛建好的不算未存（沒改過就換別的不用問），但不在檔案裡，照樣存草稿
 		// 草稿 id 先換：session 換流程時就跟別的分頁說正在編的是這支
 		this.#draftId = draftId;
