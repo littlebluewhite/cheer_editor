@@ -780,6 +780,37 @@ describe('播放：慢速、重複', () => {
 		expect(engine.clicks).toEqual(beats);
 	});
 
+	it.each([1.4, 1.55])('畫面提早開始倒數後連續改速度、段和停留，剩下的聲音播完後準時回 A（已播 %s 秒）', (elapsed) => {
+		const { session, playback, engine, frames } = setup(flowOf(loadSegmentAudio(sample(), 's1', 'test.mp3')));
+		playback.setLatency(-1000);
+		playback.setRange(0, 1.6);
+		playback.setRepeatPause(2);
+		playback.play();
+		const start = engine.clips[0].when;
+		engine.time = engine.audible = start + elapsed;
+		frames.step();
+		const deadline = engine.clips[1].when;
+		playback.setRate(0.5);
+		playback.setRepeatPause(5);
+		session.change(flowOf(updateSegment(session.flow!, 's1', { bpm: 120 })));
+		expect(playback.sec).toBeCloseTo(2);
+		expect(playback.repeatPass).toBe(1);
+		expect(playback.waitSeconds).toBe(2);
+		expect(engine.clips).toEqual([
+			expect.objectContaining({ offset: expect.closeTo(elapsed), duration: expect.closeTo(2 - elapsed), rate: 0.5 }),
+			expect.objectContaining({ when: expect.closeTo(deadline), offset: 0, duration: 2, rate: 0.5 })
+		]);
+		expect(engine.clicks.some(c => Math.abs(c.when - deadline) < 1e-6)).toBe(true);
+		engine.time = engine.audible = deadline - 0.95;
+		frames.step(); // 畫面已經回 A，喇叭仍在前一輪
+		playback.setRate(1);
+		expect(playback.repeatPass).toBe(2);
+		expect(engine.clips.at(-1)!.when).toBeCloseTo(deadline);
+		engine.time = engine.audible = deadline + 2;
+		frames.step();
+		expect(engine.clips.at(-1)!.when).toBeCloseTo(deadline + 2 + 5);
+	});
+
 	it('倒數中改速度、節拍器或秒數：這次仍照原時間回 A，下一次用新秒數', () => {
 		const { playback, engine, frames } = setup();
 		playback.setRange(3.2, 6.4);

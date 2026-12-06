@@ -829,6 +829,19 @@ describe('手機的進度條', () => {
 	const bar = () => screen.getByRole('slider', { name: '進度條' });
 	const where = () => screen.getByLabelText('目前位置').textContent;
 
+	it.each(['空白鍵', '暫停鈕'])('播放中拖進度條時按%s，放開仍停著', async (control) => {
+		const { editor, engine } = await openOnPhone();
+		editor.playback.setMetronome(true);
+		await fireEvent.click(screen.getByRole('button', { name: '播放' }));
+		await fireEvent.pointerDown(bar(), { clientX: 25, button: 0 });
+		if (control === '空白鍵') await fireEvent.keyDown(window, { key: ' ' });
+		else await fireEvent.click(screen.getByRole('button', { name: '暫停' }));
+		await fireEvent.pointerUp(window, { clientX: 25 });
+		expect(editor.playback.playing).toBe(false);
+		expect(engine.clicks).toEqual([]);
+		expect(screen.getByRole('button', { name: '播放' })).toBeTruthy();
+	});
+
 	it('輪次：第二次播放中拖進度條，放開後播完這次就停', async () => {
 		const { editor, engine, frames } = await openOnPhone();
 		editor.playback.setMetronome(true);

@@ -223,7 +223,7 @@ describe('播放器', () => {
 		player.tick(latencyMs);
 		engine.audible = start + 2.6; // 第二次已播一秒，畫面還沒更新
 		engine.time = start + 2.7;
-		player.reconfigure(flow, range, 0.5);
+		player.reconfigure(flow, range, 0.5, latencyMs);
 		expect(player.repeatPass).toBe(2);
 		expect(engine.clips).toEqual([expect.objectContaining({
 			offset: expect.closeTo(1), duration: expect.closeTo(0.6), rate: 0.5
@@ -244,7 +244,7 @@ describe('播放器', () => {
 		player.start(lap.plan, { fromSec: 0, metronome: true, loop: () => lap, range, repeatCount: 2 });
 		engine.audible = engine.clips[0].when + 1.1;
 		engine.time = engine.audible + 0.05;
-		player.reconfigure(flowOf(updateSegment(flow, 's1', { bpm: 120 })), range, 1);
+		player.reconfigure(flowOf(updateSegment(flow, 's1', { bpm: 120 })), range, 1, 0);
 		expect(player.repeatPass).toBe(1);
 		const [tail] = engine.clips;
 		expect(tail.offset).toBeCloseTo(1.1);

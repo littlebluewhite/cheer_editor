@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { fakeOfflineStore } from '#lib/test-fakes.js';
+import { recordReply } from '#lib/record-replies.js';
 import { UnsentJournal } from '#lib/unsent-journal.js';
 
 function attempt(id: string, mark: '✓' | '✗') {
@@ -64,4 +65,17 @@ it('已知記錄者認領舊資料；先前身分未知的分頁仍接著寫在�
 	expect(known.pending?.records).toEqual([attempt('t1', '✓')]);
 	await legacy.save(contents(attempt('t1', '✓'), attempt('t2', '✗')));
 	expect((await UnsentJournal.open(store, 'c1')).pending?.records).toEqual([attempt('t2', '✗')]);
+});
+
+it('別頁先結清刪除後才救回、再刪，編輯分頁遲到的回覆保留兩個新操作', async () => {
+	const { store, of } = fakeOfflineStore();
+	const ids = ['t1'];
+	const del = { ids, request: { kind: 'deleteRecords' as const, ids } };
+	const restore = { ids, request: { kind: 'restoreRecords' as const, ids } };
+	const before = { ...contents(), amends: [del] };
+	await store.saveUnsent({ ...before, flowId: 'c1', owner: 1 });
+	const page = await UnsentJournal.open(store, 'c1', 1);
+	await store.saveUnsent({ ...before, flowId: 'c1', owner: 1, amends: [restore, del] });
+	await page.save(contents(), { before, reply: recordReply(del, { saved: [], dropped: [] }), rows: [] });
+	expect(of('c1', 1)?.amends).toEqual([restore, del]);
 });

@@ -64,6 +64,8 @@ export interface OfflineStore {
 	 * 改完都空了就刪掉那一份。讀或存失敗回 false，不能把它當作這台沒有紀錄。
 	 */
 	updateUnsent(flowId: string, owner: number | undefined, change: (now: UnsentRecords | null) => UnsentRecords | null): Promise<boolean>;
+	/** 舊版那份和本人現有的在同一次讀改存合起來；回傳認領後的本人紀錄。 */
+	claimUnsent(flowId: string, owner: number): Promise<UnsentRecords | null>;
 	/** 整台都丟掉，別人記的也是（App 的情境檔凍著這一句；登出選「丟掉，登出」只丟自己的，用 discardUnsent）。 */
 	clearUnsent(): Promise<void>;
 	/** 這台存的會被瀏覽器清掉（iPhone、iPad 的 Safari，不是從主畫面打開的），而且提醒還沒按過「知道了」。 */
@@ -145,13 +147,17 @@ export async function myUnsent(store: OfflineStore, owner: number | null): Promi
 	const mine = all.filter((u) => u.owner === owner);
 	for (const old of all.filter((u) => u.owner === undefined)) {
 		const i = mine.findIndex((u) => u.flowId === old.flowId);
-		const claimed = i < 0 ? { ...old, owner } : mergeUnsent(mine[i], old);
-		await store.saveUnsent(claimed);
-		await store.saveUnsent({ ...old, records: [], amends: [], dropped: [] });
+		const claimed = await store.claimUnsent(old.flowId, owner);
+		if (!claimed) continue;
 		if (i < 0) mine.push(claimed);
 		else mine[i] = claimed;
 	}
 	return mine;
+}
+
+/** 按當下的兩份資料認領。舊資料若已被別人領走，只能取得本人原有的那份。 */
+export function claimedUnsent(old: UnsentRecords | null, mine: UnsentRecords | null, owner: number) {
+	return old ? (mine ? mergeUnsent(mine, old) : { ...old, owner }) : mine;
 }
 
 /** 這台這個使用者還有沒傳的紀錄的那幾支流程（登出前看；讀不到當作沒有）。 */
@@ -280,6 +286,28 @@ export function createIndexedDbOfflineStore(): OfflineStore {
 				return true;
 			} catch {
 				return false;
+			}
+		},
+		async claimUnsent(flowId, owner) {
+			const key = unsentKey(flowId, owner);
+			let claimed: UnsentRecords | null = null;
+			try {
+				await run(UNSENT, 'readwrite', (s) => {
+					const legacy = s.get(flowId);
+					const mine = s.get(key);
+					mine.onsuccess = () => {
+						const old = readUnsent(legacy.result);
+						claimed = claimedUnsent(old, readUnsent(mine.result), owner);
+						if (old && claimed) {
+							s.put(storedUnsent(claimed), key);
+							s.delete(flowId);
+						}
+					};
+					return mine;
+				});
+				return claimed;
+			} catch {
+				return null;
 			}
 		},
 		async clearUnsent() {

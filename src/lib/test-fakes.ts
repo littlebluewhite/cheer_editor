@@ -56,6 +56,7 @@ import {
 	readCopy,
 	readUnsent,
 	storedCopy,
+	claimedUnsent,
 	storedUnsent,
 	unsentKey,
 	type OfflineStore,
@@ -201,6 +202,16 @@ export function fakeOfflineStore(init: { unsent?: UnsentRecords[]; volatile?: bo
 			const u = change(all.has(key) ? readUnsent(structuredClone(all.get(key))) : null);
 			if (u) await store.saveUnsent(u);
 			return true;
+		},
+		async claimUnsent(flowId, owner) {
+			const key = unsentKey(flowId, owner);
+			const old = readUnsent(all.get(flowId));
+			const claimed = claimedUnsent(old, readUnsent(all.get(key)), owner);
+			if (old && claimed) {
+				all.set(key, storedUnsent(claimed));
+				all.delete(flowId);
+			}
+			return claimed;
 		},
 		async clearUnsent() {
 			all.clear();

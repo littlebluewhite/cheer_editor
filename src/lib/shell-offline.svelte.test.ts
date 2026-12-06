@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { host, type Shell } from '#lib/host.js';
 import { appShell, useShellIfInApp } from '#lib/app-shell.js';
-import { createIndexedDbOfflineStore, type OfflineCopy, type UnsentRecords } from '#lib/offline-store.js';
+import { createIndexedDbOfflineStore, myUnsent, storedUnsent, type OfflineCopy, type UnsentRecords } from '#lib/offline-store.js';
 import { scenarioShell } from '#lib/scenario-shell.js';
 import { shellOfflineStore } from '#lib/shell-offline.js';
 import type { DroppedRecord } from '#lib/practice-rights.js';
@@ -78,6 +78,18 @@ describe('App 裡的離線存放', () => {
 		expect(await s.signedInHere()).toBeNull();
 		expect(await s.unsent()).toEqual([unsent('c1', '全國賽', 't1')]);
 		fake.done();
+	});
+
+	it('認領舊紀錄時沒有空間寫入本人那份，原始紀錄保留', async () => {
+		const old = unsent('c1', '全國賽', 't1');
+		let legacy: unknown[] = [storedUnsent(old)];
+		const s = shellOfflineStore({ send: async (name: string) => {
+			if (name === 'unsentList') return legacy;
+			if (name === 'unsentSave') throw new Error('quota');
+			if (name === 'unsentDrop') legacy = [];
+		} } as Shell);
+		expect(await myUnsent(s, 1)).toEqual([]);
+		expect(await s.unsent()).toEqual([old]);
 	});
 
 	it('殼存不了：跟網頁版一樣不丟錯（只是沒存到）', async () => {
