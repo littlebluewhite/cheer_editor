@@ -1076,6 +1076,43 @@ describe('同一台兩個分頁開同一支（#448）：存的時候先讀這台
 		expect(two.row()).toEqual(['✗··']);
 	});
 
+	it.each([true, false])('編輯器的新增回覆寫入成功 %s：保留另一頁後改的 ✗，首頁補送後雲端留下最新記號', async (canSave) => {
+		const { offline, fake } = setup();
+		const sender = await tab(offline, fake);
+		fake.network('offline');
+		await settle();
+		await sender.record('成功');
+		const other = await tab(offline, fake);
+		fake.network('unreachable');
+		await settle();
+		fake.state.link = 'online';
+		fake.state.unreachable = false;
+		fake.state.holdRoom = true;
+		await fireEvent.click(sender.q.getByRole('button', { name: '現在再試' }));
+		await settle();
+		fake.releaseRoom(true);
+		await settle();
+
+		await fireEvent.click(other.meimei().getByRole('button', { name: /^改第 1 次/ }));
+		await fireEvent.click(other.q.getByRole('button', { name: '第 1 次 上法 失敗' }));
+		await fireEvent.click(other.q.getByRole('button', { name: '存修改' }));
+		await settle();
+		other.close();
+		const update = offline.store.updateUnsent;
+		if (!canSave) offline.store.updateUnsent = async () => false;
+		fake.releaseRoom();
+		await settle();
+		offline.store.updateUnsent = update;
+		const [record] = stored(fake);
+		expect(record.attempt.marks.p1).toBe('✓');
+		if (canSave) expect(offline.of('c1', 1)?.amends.map((a) => a.request.kind)).toEqual(['changeRecords']);
+		else await sender.record('成功');
+		sender.close();
+		await sendUnsent(fake.server, offline.store, 1);
+		expect(stored(fake).filter((r) => r.attempt.id === record.attempt.id).map((r) => r.attempt.marks.p1)).toEqual(['✗']);
+		expect(offline.of('c1', 1)).toBeNull();
+	});
+
 	it('分頁 2 讀進分頁 1 改過的記號後，分頁 1 又改一次：連上只傳最後的記號', async () => {
 		const { offline, fake } = setup();
 		const one = await tab(offline, fake);

@@ -167,6 +167,56 @@ describe('傳這台沒傳的紀錄', () => {
 		expect(fake.state.flows[0].records?.map((r) => r.attempt.id)).toEqual(['tfirst0000001']);
 		expect(offline.of('c1', 1)!.records.map((r) => r.record.attempt.id)).toEqual(['tsecond000002']);
 	});
+	it('從未存過的紀錄先收到刪除，另一頁在途的新增稍後抵達仍會存入（ADR 0011）', async () => {
+		const record = recorded('tfirst0000001');
+		const pending = { flowId: 'c1', owner: 1, flowName: '區賽', records: [record], amends: [], dropped: [] };
+		const offline = fakeOfflineStore({ unsent: [pending] });
+		const fake = fakeServer({
+			users: [lin], signedIn: lin.email,
+			flows: [{ id: 'c1', owner: lin.email, flow: libSample(), updatedAt: '2026-11-07T00:00:00Z' }]
+		});
+		fake.state.holdRoom = true;
+		const adding = sendUnsent(fake.server, offline.store, 1);
+		await flush();
+		fake.releaseRoom(true);
+		await flush();
+
+		// 已送出的新增繼續等，讓另一頁送的刪除先抵達伺服器。
+		fake.state.holdRoom = false;
+		const ids = ['tfirst0000001'];
+		await offline.store.saveUnsent({ ...pending, records: [], amends: [{ ids, request: { kind: 'deleteRecords', ids } }] });
+		await sendUnsent(fake.server, offline.store, 1);
+		expect(offline.of('c1', 1)).toBeNull();
+		expect(fake.state.flows[0].records ?? []).toEqual([]);
+		fake.releaseRoom();
+		await adding;
+		expect(fake.state.flows[0].records?.map((r) => r.attempt.id)).toEqual(ids);
+		expect(offline.of('c1', 1)).toBeNull();
+	});
+
+	it('一批新增只收一筆，且那筆早被另一頁送過：保留未收的原識別碼，補送新記號', async () => {
+		const prior = recorded('tfirst0000001');
+		const edited = structuredClone(prior);
+		edited.record.attempt.marks.p1 = '✗';
+		const refused = recorded('tsecond000002');
+		refused.record.actionId = 'gone';
+		const fake = fakeServer({
+			users: [lin], signedIn: lin.email,
+			flows: [{ id: 'c1', owner: lin.email, flow: libSample(), updatedAt: '2026-11-07T00:00:00Z', records: [{ ...prior.record, by: lin.email }] }]
+		});
+		const offline = fakeOfflineStore({
+			unsent: [{ flowId: 'c1', owner: 1, flowName: '區賽', records: [edited, refused], amends: [], dropped: [] }]
+		});
+
+		await sendUnsent(fake.server, offline.store, 1);
+		expect(offline.of('c1', 1)?.records).toEqual([refused]);
+		expect(offline.of('c1', 1)?.amends).toEqual([{ ids: ['tfirst0000001'], request: { kind: 'changeRecords', attempts: [edited.record] } }]);
+		await sendUnsent(fake.server, offline.store, 1);
+		expect(fake.state.recordRequests.map((r) => r.attempt.id)).toEqual(['tfirst0000001', 'tsecond000002', 'tsecond000002']);
+		expect(fake.state.flows[0].records?.map((r) => r.attempt.marks.p1)).toEqual(['✗']);
+		expect(offline.of('c1', 1)?.amends).toEqual([]);
+	});
+
 	it('一批刪伺服器只照做了一部分（記錄者連別人記的一起刪）：刪掉的拿掉，只留沒刪掉的那幾次（下次不再刪別人救回的）', async () => {
 		const wangs = recorded('twang00000001').record;
 		const mine = recorded('tmine00000001').record;

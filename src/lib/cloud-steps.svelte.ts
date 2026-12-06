@@ -49,7 +49,6 @@ import {
 	putRecords,
 	recordsPatch,
 	runCommands,
-	same,
 	squadWhy,
 	takeRecords,
 	undone,
@@ -70,8 +69,9 @@ import { reasonText, whyText } from '#lib/reason-text.js';
 import { Flash } from '#lib/flash.svelte.js';
 import { ALL_ALLOWED, type AlreadyRecorded, type DroppedRecord, type PracticeRights } from '#lib/practice-rights.js';
 import type { AmendRequest } from '#lib/offline-store.js';
+import { recordBatches, recordReply, settleRecordReplies, type RecordBatch } from '#lib/record-replies.js';
 import type { UnsentJournal } from '#lib/unsent-journal.js';
-import { readyMe, type CloudRecord, type FlowRoom, type Present, type Role, type RoomDown, type RoomMessage, type RoomRequest, type RunView, type SentBack } from '#lib/server-api.js';
+import { readyMe, type CloudRecord, type FlowRoom, type Present, type Role, type RoomDown, type RoomMessage, type RunView, type SentBack } from '#lib/server-api.js';
 import { runKey, runKeyLabel } from '#lib/run-keys.js';
 
 /** 還沒被伺服器收的一步：送的、這一步改了什麼（提示用）、做的時候看到第幾步、改之前、改之後的流程。 */
@@ -140,7 +140,7 @@ export class CloudSteps {
 	/** 記了、伺服器還沒回答的那幾次：id → 送的那一次和沒存進去時表上那一列（記的當下的動作、組的名字）。 */
 	#unsent = new Map<string, { record: StoredAttempt; row: DroppedRecord }>();
 	/** 送出去、等回答的每一批（照送的先後，伺服器照順序回）：那一批的 id 和送的。 */
-	#batches: { ids: string[]; request: RoomRequest }[] = [];
+	#batches: RecordBatch[] = [];
 	/** 還沒連上時改、刪、救回的（連上就送）：那一批的 id 和要送的。 */
 	#amends: { ids: string[]; request: AmendRequest }[] = [];
 	/** 存在這台（#260）；沒給是不存。 */
@@ -624,7 +624,7 @@ export class CloudSteps {
 			this.#saw(m.step);
 			this.#settleScreen();
 		} else if (m.kind === 'recordsSaved') {
-			this.#saved(m.saved, m.dropped);
+			this.#saved(m);
 		} else if (m.kind === 'newRecords') {
 			this.#others(m.records, []);
 		} else if (m.kind === 'recordsChanged') {
@@ -697,8 +697,9 @@ export class CloudSteps {
 		this.#sendHead();
 		this.#reportRun();
 		this.syncing = this.unsentIds.length > 0;
-		this.#sendRecords([...this.#unsent.keys()]);
-		for (const { ids, request } of this.#amends.splice(0)) this.#send(ids, request);
+		const batches = recordBatches({ records: [...this.#unsent.values()], amends: this.#amends });
+		this.#amends = [];
+		for (const { ids, request } of batches) this.#send(ids, request);
 		this.#touch();
 		if (back) this.onback();
 	}
@@ -831,9 +832,9 @@ export class CloudSteps {
 	}
 
 	/** 送一批紀錄（ids 是這一批的那幾次，等伺服器照順序回）；還沒連上就先留著（新記的本來就在沒傳的裡面），連上再送。 */
-	#send(ids: string[], request: RoomRequest) {
+	#send(ids: string[], request: RecordBatch['request']) {
 		if (!this.#ready) {
-			if (request.kind !== 'record') this.#amends.push({ ids, request: request as AmendRequest });
+			if (request.kind !== 'record') this.#amends.push({ ids, request });
 			return;
 		}
 		this.#batches.push({ ids, request });
@@ -844,30 +845,29 @@ export class CloudSteps {
 	 * 伺服器回我送的那一批：收了的換成伺服器存的樣子，沒存進去的拿掉、列進紅條；收過又被清掉的也拿掉。
 	 * 改、刪、救回：伺服器上還在的換成它的樣子（刪不掉的放回來），不在的拿掉。後面還有一批在等的那幾次先不動（等那一批的回答）。
 	 */
-	#saved(saved: CloudRecord[], dropped: { id: string; by?: string; someone?: boolean }[]) {
+	#saved(message: Extract<RoomMessage, { kind: 'recordsSaved' }>) {
+		const before = this.#keptUnsent;
 		const sent = this.#batches.shift();
-		const batch = new Set(sent?.ids);
-		if (sent?.request.kind === 'record') {
-			// 別的分頁先記了同一筆：重送「記」只會拿到舊記號，補送這個分頁的修改。
-			const changed = saved.flatMap((r) => {
-				const id = attemptOf(r).id;
-				const local = this.#unsent.get(id)?.record;
-				return local && !this.#inFlight(id) && !same(local.attempt.marks, attemptOf(r).marks) ? [local] : [];
-			});
-			if (changed.length) this.#send(changed.map((r) => r.attempt.id), { kind: 'changeRecords', attempts: changed });
-		}
+		if (!sent) return;
+		const reply = recordReply(sent, message);
+		const batch = new Set(sent.ids);
+		const { pending, corrections } = settleRecordReplies(before, [reply], 'editor');
+		for (const { ids, request } of corrections) this.#send(ids, request);
 		const later = new Set(this.#batches.flatMap((b) => b.ids));
-		const kept = new Map(saved.map((r) => [attemptOf(r).id, r]));
-		const rows = dropped.flatMap((d) => {
+		const kept = new Map(reply.saved.map((r) => [attemptOf(r).id, r]));
+		const rows = reply.dropped.flatMap((d) => {
 			const u = this.#unsent.get(d.id);
 			if (!u) return [];
 			if (d.by === undefined) return [u.row];
 			const note = alreadyRecorded(this.#session.flow, u.record, d.someone ? null : d.by);
 			return [{ ...u.row, note: droppedNote(note), why: u.row.why && { ...u.row.why, note } }];
 		});
-		if (sent?.request.kind === 'record') for (const id of batch) this.#unsent.delete(id);
+		this.#unsent = new Map(pending.records.map((r) => [r.record.attempt.id, r]));
+		if (rows.length) this.practice.droppedRecords = [...this.practice.droppedRecords, ...rows];
+		this.#touch(false);
+		void this.#keep?.save(this.#keptUnsent, { before, reply, rows });
 		const flow = this.#session.flow;
-		if (!flow) return this.#touch();
+		if (!flow) return;
 		if (this.#queue.length) {
 			// 不在畫面上的（還沒收的步清掉的）：記下伺服器的樣子，那一步退回時照這個帶回來
 			const shown = new Set(takeRecords(flow).records.map((r) => r.attempt.id));
@@ -883,10 +883,8 @@ export class CloudSteps {
 			return batch.has(r.attempt.id) ? [] : [r];
 		});
 		const have = new Set(records.map((r) => r.attempt.id));
-		const back = saved.filter((r) => !have.has(attemptOf(r).id) && !later.has(attemptOf(r).id));
+		const back = reply.saved.filter((r) => !have.has(attemptOf(r).id) && !later.has(attemptOf(r).id));
 		this.#session.serverRecords(putRecords(flow, [...records, ...back.map(stored)]));
-		if (rows.length) this.practice.droppedRecords = [...this.practice.droppedRecords, ...rows];
-		this.#touch();
 	}
 
 	/**
