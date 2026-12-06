@@ -34,7 +34,7 @@
 // （例：兩個人同時加隊員，後到的被放在別的位置、排在後面），所以這裡記著伺服器的樣子（收了的、別人的改動照第幾步接上），
 // 收了之後畫面換成伺服器的樣子再跑一次還沒收的步，復原紀錄裡那一步的重做也換成伺服器做出來的。房間不一定照第幾步的順序說（別人的步可能在我的「收了」之後才到），
 // 接不上的先留著，接上了再換。
-// 換別人登入了（#447，ADR 0026）：打開的人（KeepUnsent.owner；不知道就用第一次連上的人）跟現在登入的不一樣，就只能看：
+// 換別人登入了（#447，ADR 0026）：打開的人（UnsentJournal.owner；不知道就用第一次連上的人）跟現在登入的不一樣，就只能看：
 // 不能改、不能記、什麼都不送（還沒傳的留在這台等本人，還沒送到的步不送，拿著的組不再報），畫面說這台換人登入了，這台存著的不清。
 // 三道比：房間斷了問「我是誰」（server-api 的 why()）、ready 帶這條連線的使用者 id（ready 之前聽到的先留著，id 對了才套）、
 // 分頁回到前面時看這台記著的登入的是誰（已登出的分頁、斷網時也擋得到）。本人再登入回來：連上了照舊能改、能記。
@@ -69,7 +69,8 @@ import { m as t } from '#lib/paraglide/messages.js';
 import { reasonText, whyText } from '#lib/reason-text.js';
 import { Flash } from '#lib/flash.svelte.js';
 import { ALL_ALLOWED, type AlreadyRecorded, type DroppedRecord, type PracticeRights } from '#lib/practice-rights.js';
-import { mergeUnsent, type AmendRequest, type OfflineStore, type UnsentRecords } from '#lib/offline-store.js';
+import type { AmendRequest } from '#lib/offline-store.js';
+import type { UnsentJournal } from '#lib/unsent-journal.js';
 import { readyMe, type CloudRecord, type FlowRoom, type Present, type Role, type RoomDown, type RoomMessage, type RoomRequest, type RunView, type SentBack } from '#lib/server-api.js';
 import { runKey, runKeyLabel } from '#lib/run-keys.js';
 
@@ -91,17 +92,6 @@ class CloudPractice implements PracticeRights {
 
 /** 房間連得上嗎（#260）：連著、斷網、伺服器沒回應、登入超過 30 天、這台換別人登入了（#447）。 */
 export type RoomLink = 'online' | RoomDown;
-
-/** 這台存著還沒傳的放在哪（#260）：這支流程的 id、離線存放，和打開時這台已經存著的。 */
-export interface KeepUnsent {
-	flowId: string;
-	/** 打開的使用者的 id（#442）：存的時候記下是他記的。不知道是誰是 undefined。 */
-	owner?: number;
-	store: OfflineStore;
-	/** 畫面要接著用的（含換副本時這一頁剛記的），以及真的從這台讀到的。 */
-	pending?: UnsentRecords;
-	persisted?: UnsentRecords;
-}
 
 /** 我在的那次全上（#262）：id、日期、開的時間、拿著的組、點過的組。 */
 export interface MyRun {
@@ -154,14 +144,7 @@ export class CloudSteps {
 	/** 還沒連上時改、刪、救回的（連上就送）：那一批的 id 和要送的。 */
 	#amends: { ids: string[]; request: AmendRequest }[] = [];
 	/** 存在這台（#260）；沒給是不存。 */
-	readonly #keep: KeepUnsent | null;
-	/**
-	 * 上次寫進這台的那幾次（#448，id → 那一次寫的樣子）：存著的裡面有、這個分頁現在沒有的是它拿掉的；
-	 * 這個分頁有、但跟上次寫的一樣（它沒再碰過）的照這台現在的（別的分頁刪了就不加回來）；其他的是別的分頁的，留著。
-	 */
-	#wrote = new Map<string, string>();
-	/** 依序存，成功才更新 #wrote；核對時等已經排好的寫入。 */
-	#writing = Promise.resolve();
+	readonly #keep: UnsentJournal | null;
 	/** 打開這支的人的 id（#447）：跟現在登入的不一樣就是換人了。不知道是誰（修好 #442 之前存的）就用第一次連上的人。 */
 	#me: number | undefined;
 	/** 打招呼之後、伺服器說可以送步之前聽到的（#447）：ready 的 id 對了才套，換人了就不要；不在等 ready 是 null。 */
@@ -226,7 +209,7 @@ export class CloudSteps {
 	 * keep：還沒傳的存在這台（打開時這台已經存著的接著傳；流程裡已經放進去了，見 withUnsent）。
 	 * waiting：先當斷著（App 打開上次那支時先開的離線副本，#383）：只能看、能記，伺服器說可以送步時算連回來（onback）。
 	 */
-	constructor(room: FlowRoom, step: number, session: EditorSession, role: Role = 'owner', keep: KeepUnsent | null = null, waiting = false) {
+	constructor(room: FlowRoom, step: number, session: EditorSession, role: Role = 'owner', keep: UnsentJournal | null = null, waiting = false) {
 		this.#room = room;
 		this.#session = session;
 		this.#seen = step;
@@ -244,7 +227,6 @@ export class CloudSteps {
 			this.#amends = [...keep.pending.amends];
 			for (const a of this.#amends) if (a.request.kind === 'deleteRecords') for (const id of a.ids) this.#deleted.set(id, 'sent');
 			this.practice.droppedRecords = [...keep.pending.dropped];
-			if (keep.persisted) this.#wrote = unsentById(keep.persisted);
 			this.#touch(false);
 		}
 		room.onmessage = (m) => this.#heard(m);
@@ -452,57 +434,21 @@ export class CloudSteps {
 			this.syncing = false;
 			this.synced.show(true, SYNCED_MS);
 		}
-		const kept = this.#keptUnsent;
-		if (!kept || !save) return;
-		const next = unsentById(kept);
-		this.#writing = this.#writing.then(async () => {
-			const ok = await this.#keep!.store.updateUnsent(kept.flowId, kept.owner, (now) => this.#mergePending(kept, next, now));
-			if (ok) this.#wrote = next;
-		});
+		if (save) void this.#keep?.save(this.#keptUnsent);
 	}
 
-	/** 本頁寫過但沒再改的照這台現在的，本頁改過但還沒寫進去的照本頁。 */
-	#mergePending(kept: UnsentRecords, next: Map<string, string>, now: UnsentRecords | null) {
-		const gone = new Set([...this.#wrote.keys()].filter((id) => !next.has(id)));
-		const there = now ? unsentById(now) : new Map<string, string>();
-		const changedElsewhere = new Set<string>();
-		for (const [id, was] of next) {
-			if (this.#wrote.get(id) === was && there.get(id) !== was) changedElsewhere.add(id);
-		}
-		const mine = mergeUnsent({ ...kept, records: [], amends: [], dropped: [] }, kept, changedElsewhere);
-		return now ? mergeUnsent(mine, now, gone) : mine;
-	}
-
-	/** 換成最新的同一支流程：這頁和這台存的照存檔時的規則合併。讀不到或換人就留在原來的房間。 */
-	async unsentForRefresh(owner: number | undefined, persisted?: UnsentRecords): Promise<Pick<KeepUnsent, 'pending' | 'persisted'> | null> {
+	/** 換成最新的同一支流程；登入者已換掉就留在原房間。 */
+	async unsentForRefresh(owner: number | undefined) {
 		if (owner !== undefined && this.#me !== undefined && owner !== this.#me) {
 			this.#switchedHangUp();
 			return null;
 		}
-		const keep = this.#keep!;
-		if (owner !== keep.owner) return { pending: persisted, persisted };
-		if (host().shell.inApp) {
-			const kept = this.#keptUnsent!;
-			return { pending: persisted ? mergeUnsent(kept, persisted) : kept, persisted };
-		}
-		await this.#writing;
-		const read = await keep.store.updateUnsent(keep.flowId, owner, (now) => {
-			persisted = now ?? undefined;
-			return null;
-		});
-		if (!read) return null;
-		const kept = this.#keptUnsent!;
-		return { pending: this.#mergePending(kept, unsentById(kept), persisted ?? null), persisted };
+		return this.#keep!.refresh(() => this.#keptUnsent, host().shell.inApp);
 	}
 
-	/** 這台還沒傳的（存進這台的那一份）：換成最新的那支接著用（換的時候記的不會丟）。沒有存在這台是 null。 */
-	get #keptUnsent(): UnsentRecords | null {
-		const keep = this.#keep;
-		if (!keep) return null;
+	get #keptUnsent() {
 		return {
-			flowId: keep.flowId,
-			...(keep.owner !== undefined && { owner: keep.owner }),
-			flowName: this.#session.flow?.name ?? keep.pending?.flowName ?? '',
+			flowName: this.#session.flow?.name ?? this.#keep?.pending?.flowName ?? '',
 			records: [...this.#unsent.values()],
 			amends: this.#pendingAmends(),
 			dropped: this.practice.droppedRecords
@@ -702,35 +648,20 @@ export class CloudSteps {
 	}
 
 	/** 連回來先核對這個人、這支流程。確實存過、這頁之後沒改的才照這台現在的記號；待傳的已不在就照伺服器的紀錄。 */
-	async #reconcileReady(early: RoomMessage[], keep: KeepUnsent, delay = 250) {
-		if (this.#closed || this.#early !== early) return;
-		await this.#writing;
-		const wrote = this.#wrote;
-		let persisted: UnsentRecords | null = null;
-		const read = await keep.store.updateUnsent(keep.flowId, keep.owner, (now) => {
-			persisted = now;
-			return null;
-		});
-		if (this.#closed || this.#early !== early) return;
-		const kept = this.#keptUnsent!;
-		const current = unsentById(kept);
-		if (!read) {
-			// 存過的不能猜。留住這次連線的補送訊息和本頁還沒寫成功的操作，讀得到再依序處理。
-			if ([...this.#unsent.keys()].some((id) => wrote.get(id) === current.get(id))) {
-				this.#readRetry = setTimeout(() => void this.#reconcileReady(early, keep, Math.min(delay * 2, 8000)), delay);
-				return;
-			}
-			return this.#finishReady(early);
+	async #reconcileReady(early: RoomMessage[], keep: UnsentJournal, delay = 250) {
+		const active = () => !this.#closed && this.#early === early;
+		if (!active()) return;
+		const pending = await keep.reconnect(() => active() ? this.#keptUnsent : null);
+		if (!active()) return;
+		if (pending === 'retry') {
+			this.#readRetry = setTimeout(() => void this.#reconcileReady(early, keep, Math.min(delay * 2, 8000)), delay);
+			return;
 		}
-		// 只接本頁原本就有的那幾次。每次的記號和待傳修改要一起換，否則舊修改會蓋掉另一頁的新記號。
-		const otherIds = new Set(persisted ? [...unsentById(persisted).keys()].filter((id) => !current.has(id)) : []);
-		const mine = persisted ? mergeUnsent({ ...kept, records: [], amends: [], dropped: [] }, persisted, otherIds) : null;
-		const pending = this.#mergePending(kept, current, mine);
-		this.#unsent = new Map(pending.records.map((r) => [r.record.attempt.id, r]));
-		this.#amends = pending.amends;
-		this.practice.droppedRecords = pending.dropped;
-		const next = unsentById(pending);
-		for (const id of current.keys()) if (!next.has(id)) this.#wrote.delete(id);
+		if (pending) {
+			this.#unsent = new Map(pending.records.map((r) => [r.record.attempt.id, r]));
+			this.#amends = pending.amends;
+			this.practice.droppedRecords = pending.dropped;
+		}
 		this.#finishReady(early);
 	}
 
@@ -1097,44 +1028,6 @@ function droppedRow(flow: Flow, { actionId, attempt }: StoredAttempt): DroppedRe
 		runThrough: attempt.practice === 'runThrough',
 		why
 	};
-}
-
-/** 一份還沒傳的裡每一次（記的、改刪救回的、沒存進去的）：id → 那一次的樣子（比有沒有變用）。 */
-function unsentById(u: UnsentRecords): Map<string, string> {
-	const byId = new Map<string, unknown[]>();
-	const add = (id: string, x: unknown) => byId.set(id, [...(byId.get(id) ?? []), x]);
-	for (const r of u.records) add(r.record.attempt.id, r);
-	for (const a of u.amends) for (const id of a.ids) add(id, a);
-	for (const d of u.dropped) add(d.id, d);
-	return new Map([...byId].map(([id, xs]) => [id, JSON.stringify(xs)]));
-}
-
-/**
- * 打開雲端流程時，把這台還沒傳的（#260）放回伺服器給的流程：新記的加上（伺服器已經有的不重複），
- * 改了的換成改好的，刪了的拿掉，刪了又救回的放回刪之前的那一次（照做的先後）。
- */
-export function withUnsent(flow: Flow, saved: UnsentRecords): Flow {
-	const byId = new Map(takeRecords(flow).records.map((r) => [r.attempt.id, r]));
-	for (const { record } of saved.records) if (!byId.has(record.attempt.id)) byId.set(record.attempt.id, record);
-	// 刪之前的樣子：救回的照這個放回去
-	const deleted = new Map<string, StoredAttempt>();
-	for (const { request } of saved.amends) {
-		if (request.kind === 'changeRecords') {
-			for (const a of request.attempts as StoredAttempt[]) if (byId.has(a.attempt.id)) byId.set(a.attempt.id, a);
-		} else if (request.kind === 'deleteRecords') {
-			for (const id of request.ids) {
-				const was = byId.get(id);
-				if (was) deleted.set(id, was);
-				byId.delete(id);
-			}
-		} else {
-			for (const id of request.ids) {
-				const was = deleted.get(id);
-				if (was && !byId.has(id)) byId.set(id, was);
-			}
-		}
-	}
-	return putRecords(flow, [...byId.values()]);
 }
 
 /**
