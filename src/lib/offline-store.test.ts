@@ -174,6 +174,27 @@ describe('還沒傳的紀錄跟著記的人走（#442）', () => {
 		expect(ids(await myUnsent(offline.store, 2))).toEqual([['c1', 2, ['twang00000001']]]);
 	});
 
+	it('讀清單後才寫入的本人紀錄與舊版紀錄，一起認領且保留最新內容', async () => {
+		const old = pack('c1', 'told000000001');
+		const mine = pack('c1', 'tmine00000001', 1);
+		const offline = fakeOfflineStore({ unsent: [old, mine] });
+		const list = offline.store.unsent;
+		offline.store.unsent = async () => {
+			const snapshot = await list();
+			await offline.store.saveUnsent(pack('c1', 'tnew000000001', 1));
+			await offline.store.saveUnsent(pack('c1', 'tnew000000002'));
+			return snapshot;
+		};
+		expect(ids(await myUnsent(offline.store, 1))).toEqual([['c1', 1, ['tnew000000001', 'tnew000000002']]]);
+		expect(offline.of('c1')).toBeNull();
+	});
+
+	it('兩位教練同時讀到同一份舊紀錄，只有先認領的人拿到', async () => {
+		const offline = fakeOfflineStore({ unsent: [pack('c1', 'told000000001')] });
+		const result = await Promise.all([myUnsent(offline.store, 1), myUnsent(offline.store, 2)]);
+		expect(ids(result.flat())).toEqual([['c1', 1, ['told000000001']]]);
+	});
+
 	it('不知道是誰：什麼都不給，修好之前存的也不歸給誰', async () => {
 		const offline = fakeOfflineStore({ unsent: [pack('c1', 'told000000001'), pack('c1', 'twang00000001', 2)] });
 		expect(await myUnsent(offline.store, null)).toEqual([]);

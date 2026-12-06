@@ -5,7 +5,7 @@
 // 網頁版照舊用 #lib/offline-store.js 的 IndexedDB。
 
 import type { Shell } from '#lib/host.js';
-import { isEmptyUnsent, readCopy, readUnsent, storedCopy, storedUnsent, unsentKey, type OfflineStore, type SignedInHere, type UnsentRecords } from '#lib/offline-store.js';
+import { claimedUnsent, isEmptyUnsent, readCopy, readUnsent, storedCopy, storedUnsent, unsentKey, type OfflineStore, type SignedInHere, type UnsentRecords } from '#lib/offline-store.js';
 
 /** 「問殼」can() 的名字：殼會存離線存放。 */
 export const OFFLINE_FEATURE = 'offline';
@@ -30,6 +30,12 @@ export function shellOfflineStore(shell: Shell): OfflineStore {
 	};
 	/** 上一個讀了改、存回去的（updateUnsent 排在它後面）。 */
 	let updating: Promise<unknown> = Promise.resolve();
+	function serial<T>(change: () => Promise<T>, failed: T) {
+		const task = updating.then(change).catch(() => failed);
+		updating = task;
+		return task;
+	}
+	const listUnsent = async () => ((await ask('unsentList')) as unknown[]).map(readUnsent);
 	const save = (u: UnsentRecords) => {
 		const flowId = unsentKey(u.flowId, u.owner);
 		return isEmptyUnsent(u) ? ask('unsentDrop', { flowId }) : ask('unsentSave', { flowId, value: storedUnsent(u) });
@@ -40,21 +46,31 @@ export function shellOfflineStore(shell: Shell): OfflineStore {
 		},
 		// 殼照給的 flowId 當檔名：給的是 unsentKey（流程 id 接記的人的 id，#442）
 		async saveUnsent(u) {
-			await save(u).catch(() => {});
+			await serial(() => save(u), undefined);
 		},
 		// App 只有一個網頁在寫（沒有別的分頁），但問殼要等：一個一個來（排在上一個存完之後讀），不然後一個讀到的是舊的（#448）
 		updateUnsent(flowId, owner, change) {
-			const run = updating.then(async () => {
-				const list = (await ask('unsentList')) as unknown[];
-				const now = list.map(readUnsent).find((u) => u?.flowId === flowId && u.owner === owner);
+			return serial(async () => {
+				const now = (await listUnsent()).find((u) => u?.flowId === flowId && u.owner === owner);
 				const u = change(now ?? null);
 				if (u) await save(u);
 				return true;
-			}).catch(() => false);
-			updating = run;
-			return run;
+			}, false);
 		},
-		clearUnsent: () => write(['unsentClear']),
+		claimUnsent(flowId, owner) {
+			return serial(async () => {
+				const list = await listUnsent();
+				const old = list.find(u => u?.flowId === flowId && u.owner === undefined);
+				const mine = list.find(u => u?.flowId === flowId && u.owner === owner);
+				const claimed = claimedUnsent(old ?? null, mine ?? null, owner);
+				if (old && claimed) {
+					await save(claimed);
+					await ask('unsentDrop', { flowId });
+				}
+				return claimed;
+			}, null);
+		},
+		clearUnsent: () => serial(() => write(['unsentClear']), undefined),
 		needsHomeScreen: () => false,
 		homeScreenKnown() {},
 		async copies() {

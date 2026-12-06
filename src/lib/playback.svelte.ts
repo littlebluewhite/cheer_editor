@@ -26,7 +26,7 @@ import {
 	type RepeatRange
 } from '#lib/core';
 import type { AudioEngine } from '#lib/audio/engine.js';
-import { createPlayer, repeatLoop, type Player, type StartIntent } from '#lib/audio/player.js';
+import { createPlayer, outsideRepeat, repeatLoop, type Player, type StartIntent } from '#lib/audio/player.js';
 import type { RangeFate, SessionPlayback } from '#lib/editor-session.svelte.js';
 import { loadReturnOnStop, MAX_LATENCY_MS, saveReturnOnStop } from '#lib/local-settings.js';
 import { host } from '#lib/host.js';
@@ -65,7 +65,8 @@ export class Playback implements SessionPlayback {
 	#player: Player | null = null;
 
 	#at = $state(0);
-	#playing = $state(false);
+	#transport = $state<'playing' | 'scrubbing' | 'stopped'>('stopped');
+	#playing = $derived(this.#transport === 'playing');
 	#metronome = $state(false);
 	/** 播放速度：1、0.75、0.5（音高不變）。不進流程檔。 */
 	#rate = $state(1);
@@ -123,6 +124,10 @@ export class Playback implements SessionPlayback {
 	/** 播放頭，全域秒數。 */
 	get sec(): number {
 		return this.#sec;
+	}
+
+	get canPause(): boolean {
+		return this.#transport !== 'stopped';
 	}
 
 	get playing(): boolean {
@@ -264,8 +269,8 @@ export class Playback implements SessionPlayback {
 		const span = this.#activeRange();
 		let fromSec = span ? this.#sec : playStartSec(f, this.#sec);
 		// 重複開著只在範圍裡播：播放頭、起播點在外面就是 A
-		if (span && outside(span, fromSec)) fromSec = span.a;
-		if (span && outside(span, this.#startSec)) this.#startSec = span.a;
+		if (span && outsideRepeat(span, fromSec)) fromSec = span.a;
+		if (span && outsideRepeat(span, this.#startSec)) this.#startSec = span.a;
 		const player = this.#getPlayer();
 		player.start(playbackPlan(f, fromSec, span?.b), {
 			fromSec,
@@ -279,7 +284,7 @@ export class Playback implements SessionPlayback {
 			loop: span ? repeatLoop(f, span.a, span.b) : undefined
 		});
 		this.#repeatPass = player.repeatPass;
-		this.#playing = player.playing;
+		this.#transport = player.playing ? 'playing' : 'stopped';
 		this.#waitSeconds = player.waitSeconds;
 		if (this.#playing) {
 			this.#sec = fromSec;
@@ -308,7 +313,7 @@ export class Playback implements SessionPlayback {
 	#stop() {
 		this.#repeatPass = 0;
 		this.#waitSeconds = 0;
-		this.#playing = false;
+		this.#transport = 'stopped';
 		this.#previewing = false;
 		this.#player?.stop();
 	}
@@ -328,6 +333,7 @@ export class Playback implements SessionPlayback {
 	toggle(flip = false) {
 		// 段設定的試聽在響：播放鍵、空白鍵先停掉它（暫停），不另外開始播
 		if (this.#previewing) return this.stopPreview();
+		if (this.#player?.scrubbing) return this.pause();
 		if (!this.#playing) return this.play();
 		this.#readPlayer();
 		if (this.#repeat && !this.#playing) return;
@@ -340,7 +346,7 @@ export class Playback implements SessionPlayback {
 	 * 回傳有沒有用到這個鍵（沒用到就照瀏覽器原本的）。
 	 */
 	space(dialogOpen: boolean, flip = false): boolean {
-		if (dialogOpen && !this.#playing) return false;
+		if (dialogOpen && !this.canPause) return false;
 		this.toggle(flip);
 		return true;
 	}
@@ -640,8 +646,8 @@ export class Playback implements SessionPlayback {
 
 	#reconfigure(flow: Flow) {
 		const span = this.#activeRange();
-		if (span && outside(span, this.#startSec)) this.#startSec = span.a;
-		const atSec = this.#player!.reconfigure(flow, span ? this.#range : null, this.#rate);
+		if (span && outsideRepeat(span, this.#startSec)) this.#startSec = span.a;
+		const atSec = this.#player!.reconfigure(flow, span ? this.#range : null, this.#rate, this.#delayMs);
 		this.#readPlayer(atSec);
 	}
 
@@ -667,7 +673,7 @@ export class Playback implements SessionPlayback {
 		this.#sec = atSec ?? this.#player.tick(this.#delayMs);
 		this.#waitSeconds = this.#player.waitSeconds;
 		this.#repeatPass = this.#player.repeatPass;
-		this.#playing = this.#player.playing;
+		this.#transport = this.#player.scrubbing ? 'scrubbing' : this.#player.playing ? 'playing' : 'stopped';
 	}
 
 	/** 試聽播完了沒（播放頭不動，只看播完）。 */
@@ -677,9 +683,4 @@ export class Playback implements SessionPlayback {
 		if (!this.#player.playing) this.#previewing = false;
 		else this.#nextFrame(this.#previewFrame);
 	};
-}
-
-/** sec 在不在重複範圍外面（剛好在 B 也算外面：從 B 播沒東西可以播）。 */
-function outside(span: { a: number; b: number }, sec: number): boolean {
-	return sec < span.a - 1e-6 || sec >= span.b - 1e-6;
 }

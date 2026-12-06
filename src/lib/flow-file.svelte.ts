@@ -167,7 +167,7 @@ export class FlowFile {
 		const channel = host().shell.inApp ? null : (this.#editor.adapters.openTabChannel?.() ?? null);
 		this.#tabs.connect(channel, (id, busy, kept) => {
 			// 剛丟掉、還能復原的那支被別的分頁打開了：馬上不丟、列回清單，不再問（這個分頁換頁了就等不到回答，
-			// 會當作沒人在編而刪掉）；不然藏起來時當下就刪，刪掉那邊改的（codex 審查）
+			// 會當作沒人在編而刪掉）；不然關分頁時當下就刪，刪掉那邊改的（codex 審查）
 			if (kept) {
 				this.#keptBusy.add(id);
 				void kept.done.then(() => this.#draftsChanged());
@@ -569,6 +569,7 @@ export class FlowFile {
 		};
 		// 換別人登入了、本人連回來了（#447）：首頁重問登入的是誰（回首頁時列對的人的、記下對的人），這台存的不清
 		cloud.onswitched = () => void this.#editor.home.load();
+		if (first) cloud.confirmRecorder(this.#editor.home.confirmedAccountId);
 		// 從離線副本打開的：連上了就換成最新的
 		// 換上之前再問一次還開著這支（等的時候回首頁了就不換）
 		const stillOpen = () => this.cloud === cloud;
@@ -1514,14 +1515,18 @@ export class FlowFile {
 	}
 
 	/**
-	 * 分頁藏起來了、要關了（pagehide、visibilitychange 變 hidden）：還沒進草稿的改動現在就存，不等停手 1 秒
+	 * 分頁藏起來了、要關了：還沒進草稿的改動現在就存，不等停手 1 秒
 	 * （iPad 收掉分頁不會問 beforeunload）。欄位裡打到一半的字跟停手 1 秒一樣不送出（N01）。
 	 */
-	pageHidden() {
-		// 結束復原期間；分頁在刪除前關了，待刪的草稿留給下次首頁檢查。
-		void this.finishDiscard(false);
+	visibilityHidden() {
 		if (!this.#editor.session.flow) return;
 		if (this.#draftTimer !== undefined) this.#saveDraftNow();
+	}
+
+	/** 關閉分頁或單視窗 App 切到背景，結束這次復原。 */
+	pageHidden() {
+		void this.finishDiscard(false);
+		this.visibilityHidden();
 	}
 
 	/**

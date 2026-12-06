@@ -45,10 +45,13 @@ export function settleRecordReplies<T extends Contents>(now: T, replies: RecordR
 			amends.push({ batch, rest });
 		}
 	}
-	// 每個回答只消掉一批。傳送期間的救回、再刪，即使內容一樣也要留著。
+	// 同一次紀錄的操作只能從隊首結清。前面已經是救回，後面的刪即使一模一樣也是新操作。
+	const blocked = new Set<string>();
 	const remaining = now.amends.flatMap((a) => {
-		const i = amends.findIndex(({ batch }) => same(batch, a));
-		return i < 0 ? [a] : amends.splice(i, 1)[0].rest;
+		const i = amends.findIndex(({ batch }) => batch.ids.some(id => a.ids.includes(id)));
+		if (i >= 0 && !a.ids.some(id => blocked.has(id)) && same(amends[i].batch, a)) return amends.splice(i, 1)[0].rest;
+		for (const id of a.ids) blocked.add(id);
+		return [a];
 	});
 	const corrections: Amend[] = [];
 	const records = now.records.filter(({ record }) => {

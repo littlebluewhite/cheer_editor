@@ -905,7 +905,7 @@
 	bind:innerWidth={windowW}
 	bind:innerHeight={windowH}
 />
-<svelte:document onvisibilitychange={() => document.visibilityState === 'hidden' && editor.file.pageHidden()} />
+<svelte:document onvisibilitychange={() => document.visibilityState === 'hidden' && editor.file.visibilityHidden()} />
 
 {#if editor.file.savingHome}
 	<!-- 回首頁等草稿寫好：編輯器凍住（inert、按鍵擋掉），寫好就回首頁 -->
@@ -1172,7 +1172,7 @@
 					</div>
 				{/if}
 			{/snippet}
-			{@const playLabel = playback.playing ? m.editor_pause() : musicLoading ? m.editor_music_loading() : m.editor_play()}
+			{@const playLabel = playback.canPause ? m.editor_pause() : musicLoading ? m.editor_music_loading() : m.editor_play()}
 			{@const playHint = view === 'practice' ? playLabel : m.editor_play_title()}
 			<div class="transport">
 				<button
@@ -1180,13 +1180,13 @@
 					class="play"
 					data-plays-on-space
 					bind:this={playButton}
-					class:on={playback.playing}
+					class:on={playback.canPause}
 					class:loading={musicLoading}
 					aria-label={playLabel}
 					aria-describedby={playback.repeatPass ? 'repeat-pass' : undefined}
 					title={musicLoading ? m.editor_music_loading() : flow.segments.length ? playHint : m.editor_add_segment_first()}
-					disabled={(!flow.segments.length && !playback.playing) || musicLoading}
-					onclick={() => playback.toggle()}><Icon name={playback.playing ? 'pause' : 'play'} size={18} /></button
+					disabled={(!flow.segments.length && !playback.canPause) || musicLoading}
+					onclick={() => playback.toggle()}><Icon name={playback.canPause ? 'pause' : 'play'} size={18} /></button
 				>
 				{#if !narrow || view === 'practice'}
 					<div class="board">{@render board()}</div>

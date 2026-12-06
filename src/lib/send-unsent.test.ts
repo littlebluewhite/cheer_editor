@@ -124,7 +124,7 @@ describe('傳這台沒傳的紀錄', () => {
 		expect(offline.of('c1', 1)!.amends).toEqual([{ ids: ['tfirst0000001'], request: { kind: 'changeRecords', attempts: [changed.record] } }]);
 	});
 
-	it('等刪的回答時別的分頁救回又刪了同一次：伺服器照做的那個刪拿掉，後來的救回、刪照先後留在這台', async () => {
+	it.each([false, true])('等刪的回答時別頁救回又刪同一次，後來的操作照先後留著（原本的刪已由別頁結清 %s）', async (settled) => {
 		const mine = recorded('tmine00000001').record;
 		const fake = fakeServer({
 			users: [lin],
@@ -140,10 +140,17 @@ describe('傳這台沒傳的紀錄', () => {
 		fake.releaseRoom(true);
 		await flush();
 		const [u] = await offline.store.unsent();
-		await offline.store.saveUnsent({ ...u, amends: [del, restore, del] });
+		if (settled) {
+			fake.state.holdRoom = false;
+			await sendUnsent(fake.server, offline.store, 1);
+			expect(offline.of('c1', 1)).toBeNull();
+		}
+		await offline.store.saveUnsent({ ...u, amends: settled ? [restore, del] : [del, restore, del] });
 		fake.releaseRoom();
 		await done;
 		expect(offline.of('c1', 1)!.amends).toEqual([restore, del]);
+		await sendUnsent(fake.server, offline.store, 1);
+		expect(fake.state.flows[0].records?.filter(r => !r.gone)).toEqual([]);
 	});
 	it('傳完要從這台存著的拿掉傳了的時候，別的分頁剛好又記了一次：後記的那次留在這台', async () => {
 		const fake = fakeServer({

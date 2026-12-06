@@ -32,6 +32,7 @@ export class Home {
 	/** 正在問登入的是誰（load）。 */
 	#loading: Promise<void> | null = null;
 	#accountRequest = 0;
+	#accountConfirmed = false;
 
 	constructor(editor: Editor) {
 		this.#editor = editor;
@@ -97,7 +98,11 @@ export class Home {
 		return this.#account?.id ?? null;
 	}
 
-	async #load() {
+	get confirmedAccountId(): number | undefined {
+		return this.#accountConfirmed ? this.#account?.id : undefined;
+	}
+
+	async #load(): Promise<void> {
 		const { server, offline } = this.#editor.adapters;
 		const request = ++this.#accountRequest;
 		const cloud = this.#editor.file.cloud;
@@ -107,6 +112,9 @@ export class Home {
 		const unreachable = me === undefined && !(askedOnline && this.#editor.online);
 		const account = me ?? (unreachable ? ((await offline.signedInHere())?.me ?? null) : null);
 		if (request !== this.#accountRequest || (current && !current())) return;
+		// 問的時候還在首頁，回來時 App 已開好離線副本。用新連線重問，避免拿舊回覆鎖住剛開的分頁。
+		if (me && !cloud && this.#editor.file.cloud) return this.#load();
+		this.#accountConfirmed = !!me;
 		this.#account = account;
 		if (me) {
 			this.#signedOutWhy = '';

@@ -337,7 +337,13 @@ describe('首頁：丟掉草稿可以復原（U63、U62）', () => {
 			await fireEvent.click(screen.getByRole('button', { name: '丟掉' }));
 			await vi.advanceTimersByTimeAsync(0);
 			expect(toast()).toBeTruthy();
-			await vi.advanceTimersByTimeAsync(9000);
+			Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+			try {
+				document.dispatchEvent(new Event('visibilitychange'));
+				await vi.advanceTimersByTimeAsync(9000);
+			} finally {
+				delete (document as { visibilityState?: string }).visibilityState;
+			}
 			expect(drafts.all.has('n2')).toBe(true);
 			await vi.advanceTimersByTimeAsync(1100);
 		} finally {
@@ -355,7 +361,7 @@ describe('首頁：丟掉草稿可以復原（U63、U62）', () => {
 		await vi.waitFor(() => expect(drafts.all.has('n2')).toBe(false));
 	});
 
-	it('還能復原時切到別的分頁（分頁藏起來，現在就刪了）：「已丟掉・復原」跟著收掉，不留一顆按了沒用的復原', async () => {
+	it('還能復原時切到別的分頁：回來仍能復原原草稿', async () => {
 		const { drafts } = await three();
 		await discard('縣賽');
 		Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
@@ -365,8 +371,10 @@ describe('首頁：丟掉草稿可以復原（U63、U62）', () => {
 		} finally {
 			delete (document as { visibilityState?: string }).visibilityState;
 		}
-		await vi.waitFor(() => expect(drafts.all.has('n2')).toBe(false));
-		expect(screen.queryByText(/^已丟掉/)).toBeNull();
+		expect(drafts.all.has('n2')).toBe(true);
+		await fireEvent.click(within(toast()).getByRole('button', { name: '復原' }));
+		await flush();
+		expect(recent('縣賽')).toBeTruthy();
 	});
 
 	it('用鍵盤：丟掉後按 Tab、點別的地方，「復原」還在（首頁的提示不因下一個操作收掉），Tab 得到', async () => {

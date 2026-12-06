@@ -274,3 +274,30 @@ it.each(['重新連線', '重新查詢登入者'])('%s後，較早問到的登�
 	expect(await record(s.session)).toBe('');
 	expect(s.state.recordRequests).toHaveLength(1);
 });
+
+it.each([true, false])('App 先開離線副本時，已確認換人就不能用原教練的名義記錄（回覆先抵達 %s）', async (beforeOpen) => {
+	const offline = fakeOfflineStore();
+	const s = await cloudEditor({}, { offline: offline.store });
+	s.editor.file.leaveToHome();
+	await flush();
+	await offline.store.saveSignedInHere({ me: { id: 1, email: LIN, name: '林教練', isAdmin: false }, cloudIds: ['c1'] });
+	const gate = Promise.withResolvers<void>();
+	s.network('offline');
+	s.server.me = async () => {
+		await gate.promise;
+		return { id: 2, email: WANG, name: '王教練', isAdmin: false };
+	};
+	const checking = s.editor.home.load();
+	if (beforeOpen) {
+		gate.resolve();
+		await checking;
+	}
+	await s.editor.file.openCloud('c1', false, () => true, offline.copy('c1'));
+	gate.resolve();
+	await checking;
+	expect(s.editor.home.account?.id).toBe(2);
+	expect(s.editor.file.cloud!.switched).toBe(true);
+	expect(await record(s.session)).not.toBe('');
+	expect(offline.of('c1', 1)).toBeNull();
+	expect(offline.of('c1', 2)).toBeNull();
+});

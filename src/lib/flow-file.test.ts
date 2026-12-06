@@ -1133,6 +1133,7 @@ describe('流程檔：兩個分頁（每支流程一份草稿）', () => {
 			const tabs = fakeTabs({ locks: true });
 			const first = await openTab(drafts, tabs);
 			expect(await afterReplies(first.editor.file.discardRecent('current'))).toBe('dropped');
+			first.editor.file.visibilityHidden();
 			const other = await openTab(drafts, tabs);
 			await vi.advanceTimersByTimeAsync(300);
 			expect(other.editor.file.recent).toMatchObject([{ id: 'current' }]);
