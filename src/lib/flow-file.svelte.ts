@@ -477,7 +477,10 @@ export class FlowFile {
 	 * still：拿完了要換上之前再問一次還要不要（傳上雲端時又改了就不換）；打不開時不要了也不說（留著回首頁會看到舊的錯誤）。
 	 * first：先開這份離線副本，不先問伺服器（App 打開上次那支，#383）：先當斷著（只能看、能記），連上了就換成最新的。
 	 */
-	async openCloud(id: string, refresh = false, still = () => true, first: OfflineCopy | null = null) {
+	async openCloud(id: string, refresh = false, requested = () => true, first: OfflineCopy | null = null) {
+		const previous = this.cloudId === id ? this.cloud : null;
+		const sameConnection = previous?.refreshGuard();
+		const still = () => requested() && (sameConnection?.() ?? true);
 		const { server, offline: store } = this.#editor.adapters;
 		let found: CloudFlow | null | 'deleted' = null;
 		let copy: OfflineCopy | null = first;
@@ -524,9 +527,8 @@ export class FlowFile {
 		// 拿修好之前存的那份（沒記是誰）接著記，不歸給誰，免得存的時候蓋掉它
 		const owner = first ? ((await store.signedInHere())?.me.id ?? null) : await this.#editor.home.myId();
 		if (!still()) return;
-		const old = this.#source;
-		const unsent = 'steps' in old && old.id === id
-			? await old.steps.unsentForRefresh(owner ?? undefined)
+		const unsent = previous
+			? await previous.unsentForRefresh(owner ?? undefined)
 			: await UnsentJournal.open(store, id, owner ?? undefined);
 		if (!unsent || !still()) return;
 		const flow = unsent.pending ? withUnsent(fromServer, unsent.pending) : fromServer;
@@ -538,6 +540,7 @@ export class FlowFile {
 			});
 		this.#start(flow, 'cloud', newDraftId(), music, null, !refresh);
 		const room = server.openRoom(id);
+		room.me = previous?.recorderId ?? owner ?? undefined;
 		const cloud = new CloudSteps(room, found.step, this.#editor.session, found.role, unsent, !!first);
 		if (newVersion) cloud.knownNewVersion();
 		this.#source = copy ? { kind: 'offline', id, steps: cloud, savedAt: copy.savedAt } : { kind: 'cloud', id, steps: cloud };

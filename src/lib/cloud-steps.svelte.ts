@@ -34,7 +34,7 @@
 // （例：兩個人同時加隊員，後到的被放在別的位置、排在後面），所以這裡記著伺服器的樣子（收了的、別人的改動照第幾步接上），
 // 收了之後畫面換成伺服器的樣子再跑一次還沒收的步，復原紀錄裡那一步的重做也換成伺服器做出來的。房間不一定照第幾步的順序說（別人的步可能在我的「收了」之後才到），
 // 接不上的先留著，接上了再換。
-// 換別人登入了（#447，ADR 0026）：打開的人（UnsentJournal.owner；不知道就用第一次連上的人）跟現在登入的不一樣，就只能看：
+// 換別人登入了（#447，ADR 0026）：打開的人（room.me；不知道就用第一次連上的人）跟現在登入的不一樣，就只能看：
 // 不能改、不能記、什麼都不送（還沒傳的留在這台等本人，還沒送到的步不送，拿著的組不再報），畫面說這台換人登入了，這台存著的不清。
 // 三道比：房間斷了問「我是誰」（server-api 的 why()）、ready 帶這條連線的使用者 id（ready 之前聽到的先留著，id 對了才套）、
 // 分頁回到前面時看這台記著的登入的是誰（已登出的分頁、斷網時也擋得到）。本人再登入回來：連上了照舊能改、能記。
@@ -145,8 +145,6 @@ export class CloudSteps {
 	#amends: { ids: string[]; request: AmendRequest }[] = [];
 	/** 存在這台（#260）；沒給是不存。 */
 	readonly #keep: UnsentJournal | null;
-	/** 打開這支的人的 id（#447）：跟現在登入的不一樣就是換人了。不知道是誰（修好 #442 之前存的）就用第一次連上的人。 */
-	#me: number | undefined;
 	/** 打招呼之後、伺服器說可以送步之前聽到的（#447）：ready 的 id 對了才套，換人了就不要；不在等 ready 是 null。 */
 	#early: RoomMessage[] | null = null;
 	#readRetry?: ReturnType<typeof setTimeout>;
@@ -154,6 +152,7 @@ export class CloudSteps {
 	#stopLooking: () => void = () => {};
 	/** 關掉了（換流程）：看完這台登入的是誰才回來的不算。 */
 	#closed = false;
+	#connection = 0;
 	/** 這次打開記過了（加到主畫面的提醒只在第一次記之後看一次）。 */
 	#recordedOnce = false;
 	/** 房間連得上嗎（#260）。 */
@@ -216,8 +215,6 @@ export class CloudSteps {
 		this.#server = session.flow ? { flow: session.flow, step } : null;
 		this.role = role;
 		this.#keep = keep;
-		this.#me = keep?.owner;
-		room.me = this.#me;
 		this.offline = waiting;
 		session.practice = this.practice;
 		session.undoLog = this.undoLog;
@@ -437,9 +434,20 @@ export class CloudSteps {
 		if (save) void this.#keep?.save(this.#keptUnsent);
 	}
 
+	/** 開啟時或首次連線確認的記錄者；舊資料仍留在原存放位置。 */
+	get recorderId() {
+		return this.#room.me;
+	}
+
+	/** 重新載入從這條連線開始；等待期間換了連線或記錄者，就丟掉這次讀取。 */
+	refreshGuard() {
+		const connection = this.#connection;
+		return () => !this.#closed && !this.switched && this.#connection === connection;
+	}
+
 	/** 換成最新的同一支流程；登入者已換掉就留在原房間。 */
 	async unsentForRefresh(owner: number | undefined) {
-		if (owner !== undefined && this.#me !== undefined && owner !== this.#me) {
+		if (owner !== undefined && this.#room.me !== undefined && owner !== this.#room.me) {
 			this.#switchedHangUp();
 			return null;
 		}
@@ -473,6 +481,9 @@ export class CloudSteps {
 	 * 都要現在的紀錄：第一次是拿流程之後、進房間之前別人記的、改的、刪的；連回來是斷線時的。
 	 */
 	#hello() {
+		// 可能還在問前一條連線的斷線原因，新連線先收回在途的操作，等自己的 ready。
+		if (this.#ready) this.#lost('unreachable');
+		this.#connection++;
 		clearTimeout(this.#readRetry);
 		this.#early = [];
 		this.#room.send({ kind: 'hello', fingerprint: CORE_FINGERPRINT, tabId: TAB_ID, seen: this.#seen, editing: this.#editing, records: true });
@@ -483,6 +494,7 @@ export class CloudSteps {
 	 * （記的從 #unsent 送，改、刪、救回放回 #amends）。已經斷著、只是原因變了：只換原因。
 	 */
 	#lost(why: RoomDown) {
+		this.#connection++;
 		clearTimeout(this.#readRetry);
 		this.#early = null;
 		// 換人了：只有本人連回來（ready 的 id 對了）才不算；之後斷網、換上來的人登出都還是換人了
@@ -506,6 +518,7 @@ export class CloudSteps {
 	 * 換別人登入了（#447）：不能改、不能記、什麼都不送；送出去還沒回答的紀錄留著（跟斷線一樣），這台存的不清（不叫 onsignedout）。
 	 */
 	#switch() {
+		this.#connection++;
 		this.#early = null;
 		if (!this.switched) {
 			this.link = 'switched';
@@ -537,8 +550,8 @@ export class CloudSteps {
 	 */
 	async #lookWhoIsHere() {
 		const here = (await this.#keep?.store.signedInHere())?.me.id;
-		if (this.#closed || here === undefined || this.#me === undefined) return;
-		if (here === this.#me) {
+		if (this.#closed || here === undefined || this.#room.me === undefined) return;
+		if (here === this.#room.me) {
 			if (this.switched) this.#room.retry();
 		} else if (this.offline || this.newVersion) this.#switch();
 		else this.#room.hangUp();
@@ -568,13 +581,13 @@ export class CloudSteps {
 		if (m.kind === 'ready') {
 			// 換人了（#447）：這條連線是別人的，ready 之前聽到的都不套，什麼都不送
 			const me = readyMe(m);
-			if (me !== undefined && this.#me !== undefined && me !== this.#me) return this.#switchedHangUp();
-			if (this.#me === undefined && me !== undefined) this.#room.me = this.#me = me;
+			if (me !== undefined && this.#room.me !== undefined && me !== this.#room.me) return this.#switchedHangUp();
+			if (this.#room.me === undefined && me !== undefined) this.#room.me = me;
 			if (this.switched) this.onswitched();
 			this.link = 'online';
 			const early = this.#early ?? [];
 			// App 只有一個網頁；舊版殼列不出檔案也會回空清單，不能當作另一頁已拿掉。
-			if (this.#keep && this.#unsent.size && !host().shell.inApp) {
+			if (this.#keep && (this.unsentCount || this.practice.droppedRecords.length) && !host().shell.inApp) {
 				void this.#reconcileReady(early, this.#keep);
 			} else this.#finishReady(early);
 		} else if (m.kind === 'newVersion') {

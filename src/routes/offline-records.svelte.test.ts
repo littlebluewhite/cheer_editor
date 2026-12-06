@@ -703,6 +703,8 @@ describe('開著的分頁換別人登入了（#447）：只能看，什麼都不
 		await settle();
 		await recordOne();
 		expect(s.offline.of('c1')!.records.length).toBe(1);
+		// 同一個分頁重新載入，仍記得第一次連上的人，存放位置也不換。
+		await s.page.editor.file.openCloud('c1', true);
 		await chenSignsIn(s);
 		s.network('online');
 		await settle();
@@ -1188,6 +1190,32 @@ describe('同一台兩個分頁開同一支（#448）：存的時候先讀這台
 		expect(kept(offline)).toEqual(['✗']);
 		expect(fake.state.recordRequests).toEqual([]);
 		expect(one.row()).toEqual(['✗··沒傳']);
+	});
+
+	it('只有修改待傳：讀不到時保留房間訊息，恢復後送另一頁最後存的記號', async () => {
+		const { offline, fake } = setup();
+		const one = await tab(offline, fake);
+		await one.record('成功');
+		fake.network('offline');
+		await settle();
+		async function change(mark: string) {
+			await fireEvent.click(one.meimei().getByRole('button', { name: /^改第 1 次/ }));
+			await fireEvent.click(one.q.getByRole('button', { name: `第 1 次 上法 ${mark}` }));
+			await fireEvent.click(one.q.getByRole('button', { name: '存修改' }));
+			await settle();
+		}
+		await change('失敗');
+		const two = await tab(offline, fake);
+		await change('小失誤');
+		one.close();
+		const update = offline.store.updateUnsent;
+		offline.store.updateUnsent = async () => false;
+		fake.network('online');
+		await settle();
+		expect(stored(fake).map((r) => r.attempt.marks.p1)).toEqual(['✓']);
+		offline.store.updateUnsent = update;
+		await vi.waitFor(() => expect(two.row()).toEqual(['△··']));
+		expect(stored(fake).map((r) => r.attempt.marks.p1)).toEqual(['△']);
 	});
 
 	it('分頁 1 斷網改、刪、救回自己記的（已經傳的），分頁 2 記 ✗：兩邊的都留在這台；分頁 1 連上送自己的，分頁 2 的留著', async () => {
