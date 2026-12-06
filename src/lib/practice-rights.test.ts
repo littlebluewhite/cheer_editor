@@ -5,8 +5,9 @@ import type { StoredAttempt } from '#lib/core';
 import type { EditorSession } from '#lib/editor-session.svelte.js';
 import { localDate } from '#lib/local-date.js';
 import { ALL_ALLOWED as SHARED } from '#lib/practice-rights.js';
-import type { UnsentRecords } from '#lib/offline-store.js';
-import { cloudEditor, fakeOfflineStore, fakeServer, flush, testEditor } from '#lib/test-fakes.js';
+import type { OfflineStore, UnsentRecords } from '#lib/offline-store.js';
+import { shellOfflineStore } from '#lib/shell-offline.js';
+import { cloudEditor, fakeHost, fakeShell, fakeOfflineStore, fakeServer, flush, testEditor } from '#lib/test-fakes.js';
 import { libSample } from '#lib/test-flows.js';
 
 const LIN = 'lin@example.com';
@@ -176,4 +177,75 @@ describe('練習的權限', () => {
 		expect(rights(s.session).unsentRecords).toEqual(s.editor.file.cloud!.unsentIds);
 		expect(rights(s.session).unsentRecords).toHaveLength(1);
 	});
+});
+
+/** 裝置已取得快照，測試決定何時回給讀取者。 */
+function holdRead(store: OfflineStore) {
+	const started = Promise.withResolvers<void>();
+	const gate = Promise.withResolvers<void>();
+	const update = store.updateUnsent;
+	store.updateUnsent = async (...args) => {
+		store.updateUnsent = update;
+		const ok = await update(...args);
+		started.resolve();
+		await gate.promise;
+		return ok;
+	};
+	return { started, gate };
+}
+
+it('重新載入同一支流程時斷線：先前讀完的內容不替換斷線後的編輯器', async () => {
+	const { store } = fakeOfflineStore();
+	const s = await cloudEditor({}, { offline: store });
+	const { started, gate } = holdRead(store);
+	const opening = s.editor.file.openCloud('c1', true);
+	await started.promise;
+	s.disconnect();
+	await record(s.session);
+	gate.resolve();
+	await opening;
+	await flush();
+	expect(s.editor.file.cloud!.offline).toBe(true);
+	expect(s.state.recordRequests).toEqual([]);
+	expect(rights(s.session).unsentRecords).toHaveLength(1);
+});
+
+it('重新載入等裝置讀完時才記的一次仍會傳出', async () => {
+	const { store } = fakeOfflineStore();
+	const s = await cloudEditor({}, { offline: store });
+	s.disconnect();
+	await flush();
+	const { started, gate } = holdRead(store);
+	const opening = s.editor.file.openCloud('c1', true);
+	await started.promise;
+	await record(s.session);
+	gate.resolve();
+	await opening;
+	await flush();
+	expect(s.state.recordRequests.map((r) => r.attempt.marks)).toEqual([{ p1: '✓' }]);
+});
+
+it('單視窗 App 的舊版殼列出空清單：重連仍傳出這頁剛記的記號', async () => {
+	const shell = fakeShell(['offline']);
+	shell.send = async (name) => name.endsWith('List') ? [] : null;
+	fakeHost({ shell });
+	const s = await cloudEditor({}, { offline: shellOfflineStore(shell) });
+	s.disconnect();
+	await record(s.session);
+	expect(s.state.recordRequests).toEqual([]);
+	s.reconnect();
+	await flush();
+	expect(s.state.recordRequests.map((r) => r.attempt.marks)).toEqual([{ p1: '✓' }]);
+	expect(rights(s.session).unsentRecords).toEqual([]);
+});
+
+it('新連線先於舊連線的斷線原因抵達，房間確認記錄者才會送', async () => {
+	const s = await cloudEditor();
+	s.state.holdRoom = true;
+	s.room.onconnection(true);
+	await record(s.session);
+	expect(s.state.recordRequests).toEqual([]);
+	s.releaseRoom();
+	await flush();
+	expect(s.state.recordRequests.map((r) => r.attempt.marks)).toEqual([{ p1: '✓' }]);
 });

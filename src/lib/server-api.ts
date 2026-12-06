@@ -511,6 +511,7 @@ export function httpServer(base = '', network: NetworkAdapter = browserNetwork()
 			let lastWhy: RoomDown | null = null;
 			let timer: ReturnType<typeof setTimeout> | undefined;
 			let socket: RoomSocket | null = null;
+			let connection = 0;
 			const room: FlowRoom = {
 				onmessage: () => {},
 				onconnection: () => {},
@@ -565,7 +566,9 @@ export function httpServer(base = '', network: NetworkAdapter = browserNetwork()
 				const shell = host().shell;
 				const s: RoomSocket = shell.can(CLOUD_ROOM_FEATURE) ? shellSocket(shell, url.href) : new WebSocket(url);
 				socket = s;
+				const activeConnection = ++connection;
 				s.onopen = () => {
+					if (closed || socket !== s) return;
 					tries = 0;
 					lastWhy = null;
 					if (up) {
@@ -575,7 +578,9 @@ export function httpServer(base = '', network: NetworkAdapter = browserNetwork()
 					up = true;
 					room.onconnection(true);
 				};
-				s.onmessage = (e) => room.onmessage(JSON.parse(e.data as string) as RoomMessage);
+				s.onmessage = (e) => {
+					if (!closed && socket === s) room.onmessage(JSON.parse(e.data as string) as RoomMessage);
+				};
 				s.onclose = (e) => {
 					if (closed || socket !== s) return;
 					socket = null;
@@ -589,7 +594,7 @@ export function httpServer(base = '', network: NetworkAdapter = browserNetwork()
 						return;
 					}
 					void why().then((reason) => {
-						if (closed || socket) return;
+						if (closed || connection !== activeConnection) return;
 						// 被收回、流程被刪了：房間連不上了，回首頁說原因
 						if (reason === 'revoked' || reason === 'deleted') return room.onmessage({ kind: reason });
 						if (reason !== lastWhy) room.onconnection(false, reason);
