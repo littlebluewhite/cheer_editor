@@ -1,6 +1,7 @@
 // 一步被退回的提示。伺服器送原因的代號（why，ADR 0017）；還沒更新的伺服器（部署、退版時）不送，照它寫的中文。
 import { describe, expect, it } from 'vitest';
-import { droppedTexts, sentBack, withUnsent, type Rejected } from '#lib/cloud-steps.svelte.js';
+import { withUnsent } from '#lib/unsent-journal.js';
+import { droppedTexts, sentBack, type Rejected } from '#lib/cloud-steps.svelte.js';
 import { localStorageKey } from '#lib/paraglide/runtime.js';
 import { putRecords, takeRecords, type Flow, type StoredAttempt } from '#lib/core';
 import type { UnsentRecords } from '#lib/offline-store.js';

@@ -28,7 +28,8 @@ import {
 	type ReadFlowFileResult
 } from '#lib/core';
 import { reasonText, whyText } from '#lib/reason-text.js';
-import { CloudSteps, withUnsent } from '#lib/cloud-steps.svelte.js';
+import { CloudSteps } from '#lib/cloud-steps.svelte.js';
+import { UnsentJournal, withUnsent } from '#lib/unsent-journal.js';
 import { joinNotes, joinSentences, type PracticeLeave } from '#lib/editor-session.svelte.js';
 import { musicKey, withMusic, type Draft, type DraftInfo, type DraftMusic } from '#lib/file/draft.js';
 import { flowFileName, type FileSaver, type PickedFile, type SaveOutcome } from '#lib/file/save.js';
@@ -560,16 +561,11 @@ export class FlowFile {
 		// 用這台記著的登入的人（離線副本跟它一起存、一起清）。不知道是誰（這台記著的是修好之前存的、沒有 id）：
 		// 拿修好之前存的那份（沒記是誰）接著記，不歸給誰，免得存的時候蓋掉它
 		const owner = first ? ((await store.signedInHere())?.me.id ?? null) : await this.#editor.home.myId();
-		const persisted =
-			owner === null
-				? (await store.unsent()).find((u) => u.flowId === id && u.owner === undefined)
-				: (await myUnsent(store, owner)).find((u) => u.flowId === id);
 		if (!still()) return;
-		// 換成最新的（同一支）：沒傳的照開著的那支現在的，等音樂時記的、改的不會丟；這台存著的（別的分頁記的）也合進來
 		const old = this.#source;
 		const unsent = 'steps' in old && old.id === id
-			? await old.steps.unsentForRefresh(owner ?? undefined, persisted)
-			: { pending: persisted, persisted };
+			? await old.steps.unsentForRefresh(owner ?? undefined)
+			: await UnsentJournal.open(store, id, owner ?? undefined);
 		if (!unsent || !still()) return;
 		const flow = unsent.pending ? withUnsent(fromServer, unsent.pending) : fromServer;
 		// 被新版擋住後換成最新的（#368）：換上的那支打招呼回答前也照樣擋住
@@ -580,7 +576,7 @@ export class FlowFile {
 			});
 		this.#start(flow, 'cloud', newDraftId(), music, null, !refresh);
 		const room = server.openRoom(id);
-		const cloud = new CloudSteps(room, found.step, this.#editor.session, found.role, { flowId: id, owner: owner ?? undefined, store, ...unsent }, !!first);
+		const cloud = new CloudSteps(room, found.step, this.#editor.session, found.role, unsent, !!first);
 		if (newVersion) cloud.knownNewVersion();
 		this.#source = copy ? { kind: 'offline', id, steps: cloud, savedAt: copy.savedAt } : { kind: 'cloud', id, steps: cloud };
 		this.#rememberLast();
