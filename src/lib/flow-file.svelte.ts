@@ -17,7 +17,6 @@ import {
 	missingAudioNames,
 	putRecords,
 	readFlowFile,
-	sameFlow,
 	segmentSpans,
 	takeRecords,
 	totalSeconds,
@@ -31,7 +30,8 @@ import { reasonText, whyText } from '#lib/reason-text.js';
 import { CloudSteps } from '#lib/cloud-steps.svelte.js';
 import { UnsentJournal, withUnsent } from '#lib/unsent-journal.js';
 import { joinNotes, joinSentences, type PracticeLeave } from '#lib/editor-session.svelte.js';
-import { musicKey, withMusic, type Draft, type DraftInfo, type DraftMusic } from '#lib/file/draft.js';
+import { withMusic, type DraftInfo, type DraftMusic } from '#lib/file/draft.js';
+import { DraftWriter } from '#lib/file/draft-writer.js';
 import { flowFileName, type FileSaver, type PickedFile, type SaveOutcome } from '#lib/file/save.js';
 import type { Editor } from '#lib/editor.svelte.js';
 import { MAX_CLOUD_AUDIO_BYTES, type MusicLibrary } from '#lib/music-library.svelte.js';
@@ -39,7 +39,7 @@ import { copiesToDrop, myUnsent, unsentCount, type OfflineCopy } from '#lib/offl
 import { cloudFailText, signedOutError, type CloudFlow } from '#lib/server-api.js';
 import { LOCAL, whatCanDo, type Abilities, type FlowSource } from '#lib/flow-source.js';
 import type { DroppedRecord } from '#lib/practice-rights.js';
-import type { TabChannel, TabLocks } from '#lib/tab-channel.js';
+import { DraftTabs } from '#lib/draft-tabs.js';
 import { host } from '#lib/host.js';
 import { isNarrowScreen } from '#lib/editor-layout.js';
 import { loadLastFlow, loadSaveTarget, loadTabFlow, saveLastFlow, saveSaveTarget, saveTabFlow } from '#lib/local-settings.js';
@@ -65,12 +65,9 @@ const CLOUD_LAST = 'cloud:';
 const DRAFT_DELAY_MS = 1000;
 /** 回首頁等草稿寫好最多等多久：寫不完就當沒寫進去，解開編輯器、留在原處。 */
 const HOME_SAVE_TIMEOUT_MS = 10_000;
-/** 問別的分頁有沒有在編一支流程，等它回答多久。 */
-const OTHER_TAB_WAIT_MS = 300;
 /** 草稿最多留幾支流程的。 */
 const MAX_DRAFTS = 5;
 
-type Claim = 'free' | 'busy' | 'failed';
 type Discarded = { id: string; name: string; token?: string; keep?: boolean; keeping?: Promise<boolean> };
 /** 草稿列出待刪標記時，持有這把鎖的分頁仍能復原或正在刪除。 */
 const undoLock = (id: string) => 'discard:' + id;
@@ -88,11 +85,8 @@ export class FlowFile {
 	#asking = $state.raw<Asking | null>(null);
 	/** 等「還沒存」那題問完（答了、收掉、換成別題）的：殼交來的檔排隊開，前一個還在問就不拿下一個（#384 審查）。 */
 	#askedWaiters: (() => void)[] = [];
-	/**
-	 * 離開這支前交給全上表問的那題（#445）還沒答（沒在問是 null）：答了才放開開檔拿著的鎖（#444）。
-	 * 是哪一次問的：又問了一次，上一次的「繼續記」不收掉這一次的（codex 審查）。
-	 */
-	#gridAsking: object | null = null;
+	/** 取消目前全上表的離開提示，只釋放那次開檔保留的草稿。 */
+	#gridAsking: (() => void) | null = null;
 	/** 開檔時那個檔有改過沒存的草稿：等教練回答救回修改、用檔案、取消（answerDraft）。 */
 	#draftAsk = $state.raw<(DraftAsk & { resolve: (choice: DraftChoice) => void }) | null>(null);
 	/** 說「有段找不到音樂」的那則提示（開檔、存檔時給的）。 */
@@ -106,16 +100,7 @@ export class FlowFile {
 	#draftId = newDraftId();
 	/** 存過這份草稿、看過草稿有沒有超過 5 支了（每份草稿第一次存時看一次）。 */
 	#countedDraftId: string | null = null;
-	/**
-	 * 草稿裡存著什麼（哪支流程的草稿）：另外存了哪些音樂（music，見 musicKey），音樂沒變就只寫流程，關分頁時才寫得完（B02）；
-	 * 流程的內容（flow；整包存的那個檔是 null），內容和音樂都沒變就不再寫，「最後改」的時間不變（B27）。
-	 * 不知道（還沒存過、存失敗、清掉了）是 null，下次連音樂一起寫。
-	 */
-	#stored: { id: string; music: string; flow: Flow | null } | null = null;
-	/** 最後寫的那次草稿（哪支、寫進去了沒）：內容一樣不再寫時，回首頁等的是它。 */
-	#lastWrite: { id: string; done: Promise<boolean> } | null = null;
-	/** 最後連音樂寫的那次草稿（哪支、寫進去了沒）：之後只寫流程的靠它把音樂存進去（B02）。 */
-	#musicWrite: { id: string; done: Promise<boolean> } | null = null;
+	readonly #draftWriter: DraftWriter;
 	/** 這支流程在檔案裡時，那個檔的位元組（從檔案開的、存好的）：沒改過時草稿就存它，重新整理後從最近的流程打開還是那個檔。 */
 	#fileBytes: Uint8Array | null = null;
 	/** 首頁列的最近的流程（有草稿的那幾支，最近的在前）。 */
@@ -138,23 +123,13 @@ export class FlowFile {
 	#resumeId = $state('');
 	/** 停手 1 秒後存草稿的計時器。 */
 	#draftTimer: ReturnType<typeof setTimeout> | undefined;
-	/** 分頁頻道（有鎖的瀏覽器帶著鎖，#444）：頁面打開時開。沒有（瀏覽器沒有 BroadcastChannel、頁面還沒打開）就當作沒有別的分頁。 */
-	#channel: TabChannel | null = null;
+	readonly #tabs = new DraftTabs();
 	/** 開著的流程從哪來（本機流程、雲端流程、分享連結、離線副本）；在首頁是本機。 */
 	#source = $state.raw<FlowSource>(LOCAL);
 	/** 正在傳上雲端：傳好之前再按不算。 */
 	#uploading = false;
 	/** 傳上雲端時有音樂檔太大：跳框寫是哪一段、幾 MB（按「知道了」清掉）。 */
 	#tooBig = $state.raw<AudioTooBig | null>(null);
-	/** 跟別的分頁說過「正在編」的草稿 id（沒開流程是 null）：換了就先說「不編了」。 */
-	#announced: string | null = null;
-	/**
-	 * 這個分頁拿著的鎖（草稿 id → 放開它，#444）：開著的那支一直拿著，到離開那支為止；打開、丟掉時拿的，沒開成、丟完就放開。
-	 * 瀏覽器沒有鎖就一直是空的。
-	 */
-	#locks = new Map<string, () => void>();
-	/** 正在拿的鎖（草稿 id → 拿到了沒）：同一支又要拿就等同一次（再拿一次會拿不到，像是別的分頁拿著）。 */
-	#claiming = new Map<string, Promise<Claim>>();
 	/** App 打開時正在回上次那支（#378）：還沒開好、也還沒確定不見了之前，頁面不先畫首頁。殼會存小設定才回（網頁版不回）。 */
 	#reopening = $state(host().shell.can(SETTINGS_FEATURE) && loadLastFlow() !== '');
 	/** 打開時讀草稿、開交來的檔（#384）：還沒做完時殼又交來檔，排在後面開。 */
@@ -165,6 +140,11 @@ export class FlowFile {
 	/** 給編輯器的流程算從檔案開的。 */
 	constructor(editor: Editor) {
 		this.#editor = editor;
+		this.#draftWriter = new DraftWriter(
+			editor.adapters.draftStore,
+			(id) => id === this.#draftId && this.ownsDraft ? this.#saveDraftNow() : Promise.resolve(false),
+			(id) => this.#afterDraftSaved(id)
+		);
 		this.#onDisk = !!editor.session.flow;
 		editor.session.onflow = () => {
 			this.#saveDraftLater();
@@ -193,29 +173,21 @@ export class FlowFile {
 	 */
 	connect(reopen: string | null = null): () => void {
 		const channel = host().shell.inApp ? null : (this.#editor.adapters.openTabChannel?.() ?? null);
-		this.#channel = channel;
-		channel?.listen((message) => {
-			if (message.kind === 'editing?' && this.#editor.session.flow && message.id === this.#draftId) {
-				channel.post({ kind: 'editing', id: message.id });
+		this.#tabs.connect(channel, (id, busy) => {
+			// 剛丟掉、還能復原的那支被別的分頁打開了：馬上不丟、列回清單，不再問（這個分頁換頁了就等不到回答，
+			// 會當作沒人在編而刪掉）；不然藏起來時當下就刪，刪掉那邊改的（codex 審查）
+			const d = this.#discarded;
+			if (busy && d?.id === id) {
+				void this.undoDiscard();
+				this.#keptBusy.add(d.id);
+				this.#draftsChanged();
+				if (!this.#editor.session.flow) this.#editor.session.notice = m.home_drop_busy({ name: d.name });
 			}
-			// 別的分頁打開、離開一支流程：首頁的「另一個分頁正在編」跟著改
-			if (message.kind === 'editing' || message.kind === 'released') {
-				const busy = message.kind === 'editing';
-				// 剛丟掉、還能復原的那支被別的分頁打開了：馬上不丟、列回清單，不再問（這個分頁換頁了就等不到回答，
-				// 會當作沒人在編而刪掉）；不然藏起來時當下就刪，刪掉那邊改的（codex 審查）
-				const d = this.#discarded;
-				if (busy && d?.id === message.id) {
-					void this.undoDiscard();
-					this.#keptBusy.add(d.id);
-					this.#draftsChanged();
-					if (!this.#editor.session.flow) this.#editor.session.notice = m.home_drop_busy({ name: d.name });
-				}
-				if (!busy) this.#keptBusy.delete(message.id);
-				// 瀏覽器有鎖：聽到的只當作該重看了，正在編的照鎖標（#444）
-				if (channel.locks) void this.#markHeld(channel.locks);
-				else if (this.#recent.some((f) => f.id === message.id && f.busy !== busy)) {
-					this.#recent = this.#recent.map((f) => (f.id === message.id ? { ...f, busy } : f));
-				}
+			if (!busy) this.#keptBusy.delete(id);
+			// 瀏覽器有鎖：聽到的只當作該重看了，正在編的照鎖標（#444）
+			if (this.#tabs.hasLocks) void this.#markHeld();
+			else if (this.#recent.some((f) => f.id === id && f.busy !== busy)) {
+				this.#recent = this.#recent.map((f) => (f.id === id ? { ...f, busy } : f));
 			}
 		});
 		this.#announce();
@@ -238,8 +210,7 @@ export class FlowFile {
 			// 首頁剛丟掉、還能復原的那支（換到別的頁面，例：登入）：結束復原期間。
 			void this.finishDiscard(false);
 			this.pageClosed();
-			channel?.close();
-			this.#channel = null;
+			this.#tabs.disconnect();
 			clearTimeout(this.#draftTimer);
 		};
 	}
@@ -369,22 +340,6 @@ export class FlowFile {
 		fileName: string | null,
 		saver: FileSaver | null = null,
 		draftId = fileDraftId(bytes),
-		...rest: [blocked?: () => boolean, read?: ReadFlowFileResult, musicLater?: boolean]
-	): Promise<void> {
-		try {
-			await this.#openHeld(bytes, fileName, saver, draftId, ...rest);
-		} finally {
-			// 開好了就一直拿著這支的鎖；沒開成（打不開、取消）放開。還在問要不要丟掉現在的（全上表那題也算，#445）：問完才放，問的時候別的分頁開不了（#444）
-			void this.#asked().then(() => this.#letGo(draftId));
-		}
-	}
-
-	/** #openBytes 做事的部分：拿到鎖（或問過別的分頁）才開。 */
-	async #openHeld(
-		bytes: Uint8Array,
-		fileName: string | null,
-		saver: FileSaver | null = null,
-		draftId = fileDraftId(bytes),
 		blocked?: () => boolean,
 		read?: ReadFlowFileResult,
 		musicLater = false
@@ -407,50 +362,57 @@ export class FlowFile {
 		// 不問它改過沒存的草稿、之後也不會刪到剛開的
 		await this.finishDiscard();
 		// 拿這支的鎖（沒有鎖的瀏覽器問別的分頁）：拿不到就是另一個分頁正在編（#444）
-		if ((await this.#claim(draftId)) === 'busy') return cannotOpen(m.file_other_tab());
-		// 從檔案開的、這台電腦上有這個檔改過沒存的草稿（不是這個分頁正開著的）：先問，不蓋掉修改
-		if (fileName !== null && !(session.flow && draftId === this.#draftId)) {
-			const changed = await this.#changedDraft(draftId);
-			if (changed) {
-				const choice = await new Promise<DraftChoice>((resolve) => {
-					this.#draftAsk = { name: r.flow.name, savedAt: changed.savedAt, resolve };
-				});
-				this.#draftAsk = null;
-				if (choice === 'cancel') return;
-				// 救回修改：App 裡存檔照樣蓋回這個檔（殼給的書籤，#385）；電腦上的 Chrome、Edge 照舊第一次存檔問存到哪
-				if (choice === 'draft') return this.#openBytes(withMusic(changed.bytes, changed.music), null, saver?.remembered ? saver : null, draftId, blocked);
+		const release = await this.#tabs.reserve(draftId);
+		if (!release) return cannotOpen(m.file_other_tab());
+		let prompting = false;
+		try {
+			// 從檔案開的、這台電腦上有這個檔改過沒存的草稿（不是這個分頁正開著的）：先問，不蓋掉修改
+			if (fileName !== null && !(session.flow && draftId === this.#draftId)) {
+				const changed = await this.#changedDraft(draftId);
+				if (changed) {
+					const choice = await new Promise<DraftChoice>((resolve) => {
+						this.answerDraft('cancel');
+						this.#draftAsk = { name: r.flow.name, savedAt: changed.savedAt, resolve };
+					});
+					if (choice === 'cancel') return;
+					// 救回修改：App 裡存檔照樣蓋回這個檔（殼給的書籤，#385）；電腦上的 Chrome、Edge 照舊第一次存檔問存到哪
+					if (choice === 'draft') return await this.#openBytes(withMusic(changed.bytes, changed.music), null, saver?.remembered ? saver : null, draftId, blocked);
+				}
 			}
+			// 檔案裡的音樂解碼好（這個瀏覽器解不開的標成壞的），換流程時換上
+			const later = musicLater ? this.#editor.musicLater(r.audio) : null;
+			const music = later ? later.music : await this.#editor.readMusic(r.audio);
+			if (blocked?.()) return;
+			// 殼交來的檔：全上表 blocked 剛問過了（答應丟掉的那張），#leave 不再問
+			const asked = blocked ? session.practiceLeave : null;
+			prompting = true;
+			this.#leave('open', () => {
+				// 新建後沒改過的草稿（#406）：跟剛建好一樣，不算未存（不在檔案裡）
+				this.#start(r.flow, fileName !== null ? 'file' : asCreated(r.flow, draftId) ? 'new' : 'draft', draftId, music, saver);
+				// 從檔案開的：當下就把這個檔存成草稿，重新整理後首頁的最近的流程裡有它
+				if (fileName !== null) {
+					this.#fileBytes = bytes;
+					if (this.#draftChecked) void this.#saveDraft(bytes, {}, null);
+				}
+				// 開好了寫檔名（草稿救回來的不是檔，不寫）；缺音樂的提示本來就有檔名。開檔時拿掉的書籤、排好的站位（手改過的檔）接在後面說
+				const parts: (string | false)[] = r.missingSegmentIds.length
+					? [missingAudioText(fileName ?? m.file_draft(), missingAudioNames(r.flow, r.missingSegmentIds))]
+					: [fileName !== null && m.file_opened({ name: fileName }), music.hasBroken && brokenAudioText()];
+				if (r.droppedBookmarks.length) parts.push(droppedBookmarksText(r.droppedBookmarks));
+				if (r.sortedFormations) parts.push(m.file_sorted_formations());
+				const said = parts.filter((x): x is string => !!x);
+				session.notice = said.length ? joinNotes(said) : '';
+				if (r.missingSegmentIds.length) this.#noteMissing();
+			}, asked, release);
+			// 音樂後來才解碼好（不等它）：還是這支流程的音樂才說有解不開的
+			void later?.decoded.then(() => {
+				if (this.#editor.music === music && music.hasBroken && !r.missingSegmentIds.length) {
+					session.notice = joinNotes([session.notice, brokenAudioText()].filter((x) => !!x));
+				}
+			});
+		} finally {
+			if (!prompting) release();
 		}
-		// 檔案裡的音樂解碼好（這個瀏覽器解不開的標成壞的），換流程時換上
-		const later = musicLater ? this.#editor.musicLater(r.audio) : null;
-		const music = later ? later.music : await this.#editor.readMusic(r.audio);
-		if (blocked?.()) return;
-		// 殼交來的檔：全上表 blocked 剛問過了（答應丟掉的那張），#leave 不再問
-		const asked = blocked ? session.practiceLeave : null;
-		this.#leave('open', () => {
-			// 新建後沒改過的草稿（#406）：跟剛建好一樣，不算未存（不在檔案裡）
-			this.#start(r.flow, fileName !== null ? 'file' : asCreated(r.flow, draftId) ? 'new' : 'draft', draftId, music, saver);
-			// 從檔案開的：當下就把這個檔存成草稿，重新整理後首頁的最近的流程裡有它
-			if (fileName !== null) {
-				this.#fileBytes = bytes;
-				if (this.#draftChecked) void this.#saveDraft(bytes, {}, null);
-			}
-			// 開好了寫檔名（草稿救回來的不是檔，不寫）；缺音樂的提示本來就有檔名。開檔時拿掉的書籤、排好的站位（手改過的檔）接在後面說
-			const parts: (string | false)[] = r.missingSegmentIds.length
-				? [missingAudioText(fileName ?? m.file_draft(), missingAudioNames(r.flow, r.missingSegmentIds))]
-				: [fileName !== null && m.file_opened({ name: fileName }), music.hasBroken && brokenAudioText()];
-			if (r.droppedBookmarks.length) parts.push(droppedBookmarksText(r.droppedBookmarks));
-			if (r.sortedFormations) parts.push(m.file_sorted_formations());
-			const said = parts.filter((x): x is string => !!x);
-			session.notice = said.length ? joinNotes(said) : '';
-			if (r.missingSegmentIds.length) this.#noteMissing();
-		}, asked);
-		// 音樂後來才解碼好（不等它）：還是這支流程的音樂才說有解不開的
-		void later?.decoded.then(() => {
-			if (this.#editor.music === music && music.hasBroken && !r.missingSegmentIds.length) {
-				session.notice = joinNotes([session.notice, brokenAudioText()].filter((x) => !!x));
-			}
-		});
 	}
 
 	/** 新建流程表單建好了：換上它。剛建好的當下就存一次草稿，不等停手 1 秒：手機上建好不能編，按「回首頁」也不會丟。 */
@@ -1001,26 +963,24 @@ export class FlowFile {
 	 * 全上表改過格子（session.practiceLeave，不在草稿裡）：回首頁也先問那一句，丟掉才往下（新建、開檔接著問存不存，#445）；
 	 * asked：答應丟掉的那張，表還沒收掉也不再問。
 	 */
-	#leave(how: Leave, then: () => void, asked: PracticeLeave | null = null) {
+	#leave(how: Leave, then: () => void, asked: PracticeLeave | null = null, done?: () => void) {
 		const grid = this.#editor.session.practiceLeave;
 		if (grid && grid !== asked) {
 			// 表問的時候開檔拿著的鎖不放（#444）：答了才放，丟掉的接著問存不存、換流程，都還拿著
-			const asking = {};
-			this.#gridAsking = asking;
-			const answered = () => {
-				if (this.#gridAsking === asking) this.#gridAsking = null;
+			this.#gridAsking?.();
+			const cancel = () => {
+				if (this.#gridAsking !== cancel) return;
+				this.#gridAsking = null;
+				done?.();
+				this.#wake();
 			};
-			return grid(
-				() => {
-					answered();
-					this.#leave(how, then, grid);
-					this.#wake();
-				},
-				() => {
-					answered();
-					this.#wake();
-				}
-			);
+			this.#gridAsking = cancel;
+			return grid(() => {
+				if (this.#gridAsking !== cancel) return;
+				this.#gridAsking = null;
+				this.#leave(how, then, grid, done);
+				this.#wake();
+			}, cancel);
 		}
 		const asking = this.#losing(how);
 		const go = (discard: boolean) => {
@@ -1033,8 +993,9 @@ export class FlowFile {
 				void this.#saveDraftNow();
 			}
 			then();
+			done?.();
 		};
-		if (asking) this.#ask({ ...asking, then: go });
+		if (asking) this.#ask({ ...asking, then: go, cancel: done });
 		else go(false);
 	}
 
@@ -1064,7 +1025,7 @@ export class FlowFile {
 			this.#savingHome = false;
 		}
 		// 沒寫進去（10 秒沒寫完的可能一直卡著）：不知道草稿裡有什麼了，再按回首頁重新寫，不再等這一次（codex 審查）
-		if (!ok) this.#forgetDraft(id);
+		if (!ok) this.#draftWriter.forget(id);
 		// 等的時候殼交來別的檔、換了別支：不是這次回首頁的事了
 		if (!session.flow || this.#draftId !== id) return;
 		if (ok) then();
@@ -1108,6 +1069,7 @@ export class FlowFile {
 		// 剛建好的不算未存（沒改過就換別的不用問），但不在檔案裡，照樣存草稿
 		// 草稿 id 先換：session 換流程時就跟別的分頁說正在編的是這支
 		this.#draftId = draftId;
+		if (from === 'new') this.#tabs.edit(draftId, (id) => this.#taken(id), true);
 		// 先收掉上一支的雲端：session 換上、通知頁面（onswap）時，頁面看到的不是上一支的雲端
 		this.#closeCloud();
 		// 從離線副本換成最新的（同一支流程，switching = false）：頁面不重開練習畫面、對話框
@@ -1184,14 +1146,15 @@ export class FlowFile {
 				return;
 			}
 			await this.save();
-			if (this.#editor.session.unsaved || !this.#asking) return;
+			if (this.#editor.session.unsaved || this.#asking !== asking) return;
 		}
-		this.#ask(null);
+		this.#ask(null, true);
 		asking.then(choice === 'discard');
 	}
 
 	/** 換上（或收掉）「還沒存」那題：在等上一題問完的接著做。 */
-	#ask(next: Asking | null) {
+	#ask(next: Asking | null, accepted = false) {
+		if (!accepted) this.#asking?.cancel?.();
 		this.#asking = next;
 		this.#wake();
 	}
@@ -1215,6 +1178,7 @@ export class FlowFile {
 	/** 回答「有改過沒存的草稿」：draft＝救回修改（開草稿）；file＝用檔案（草稿換成檔案，修改丟掉）；cancel＝都不開。 */
 	answerDraft(choice: DraftChoice) {
 		this.#draftAsk?.resolve(choice);
+		this.#draftAsk = null;
 	}
 
 	// ---------- 草稿 ----------
@@ -1240,36 +1204,29 @@ export class FlowFile {
 
 	/** 打開一份草稿（openRecent 那樣）；草稿沒了、打不開回 false。 */
 	async #openDraft(id: string, musicLater = false): Promise<boolean> {
-		// 瀏覽器有鎖：先拿再讀。讀了才拿，讀的時候那邊改了、離開了，拿得到鎖卻開了讀到的舊的（codex 審查）
-		const free = !this.#channel?.locks || (await this.#take(id)) !== 'busy';
-		let draft = null;
+		// 先確認再讀。讀的時候別頁改了才離開，這次仍不得開之前讀到的內容。
+		const release = await this.#tabs.reserve(id);
 		try {
-			draft = await this.#editor.adapters.draftStore.load(id);
-		} catch {
-			// 讀不到就當作沒有
-		}
-		if (!draft) {
-			this.#letGo(id);
-			return false;
-		}
-		// 音樂另外存的放回去（跟檔案一樣的草稿是整包存的，位元組不變）
-		const bytes = withMusic(draft.bytes, draft.music);
-		const r = readFlowFile(bytes);
-		if (r.kind !== 'ok') {
-			this.#letGo(id);
-			return false;
-		}
-		const unchanged = isFileDraftId(bytes, id);
-		// 讀的時候沒拿著鎖：讀到的可能是舊的，不開（之後才放開的也一樣）
-		if (!free) {
-			this.#openError = m.file_cannot_open({ name: unchanged ? flowFileName(r.flow.name) : r.flow.name, reason: m.file_other_tab() });
+			const draft = await this.#editor.adapters.draftStore.load(id).catch(() => null);
+			if (!draft) return false;
+			// 音樂另外存的放回去（跟檔案一樣的草稿是整包存的，位元組不變）
+			const bytes = withMusic(draft.bytes, draft.music);
+			const r = readFlowFile(bytes);
+			if (r.kind !== 'ok') return false;
+			const unchanged = isFileDraftId(bytes, id);
+			// 讀的時候沒拿著鎖：讀到的可能是舊的，不開（之後才放開的也一樣）
+			if (!release) {
+				this.#openError = m.file_cannot_open({ name: unchanged ? flowFileName(r.flow.name) : r.flow.name, reason: m.file_other_tab() });
+				return true;
+			}
+			this.#draftWriter.remember(draft, unchanged ? null : r.flow);
+			// App 裡記著存到哪（#385）：存檔照樣蓋回那個檔
+			const target = loadSaveTarget(id);
+			await this.#openBytes(bytes, unchanged ? flowFileName(r.flow.name) : null, target ? this.#editor.adapters.createSaver(target) : null, id, undefined, r, musicLater);
 			return true;
+		} finally {
+			release?.();
 		}
-		this.#knowDraft(draft, unchanged ? null : r.flow);
-		// App 裡記著存到哪（#385）：存檔照樣蓋回那個檔
-		const target = loadSaveTarget(id);
-		await this.#openBytes(bytes, unchanged ? flowFileName(r.flow.name) : null, target ? this.#editor.adapters.createSaver(target) : null, id, undefined, r, musicLater);
-		return true;
 	}
 
 	/**
@@ -1381,7 +1338,7 @@ export class FlowFile {
 	}
 
 	/**
-	 * 丟掉最近的流程裡的一支（頁面先問過教練了）：先看別的分頁有沒有在編它（#claim：鎖和頻道都看），有就不丟，標成正在編（busy）。
+	 * 丟掉最近的流程裡的一支（頁面先問過教練了）：先看別的分頁有沒有在編它（鎖和頻道都看），有就不丟，標成正在編（busy）。
 	 * 沒人在編：先從清單拿掉、還能復原（undoDiscard），草稿等 finishDiscard 才真的刪（U63）；上一支還能復原的這時就真的刪。
 	 */
 	async discardRecent(id: string): Promise<'dropped' | 'busy' | 'failed'> {
@@ -1389,12 +1346,12 @@ export class FlowFile {
 		if (this.#discarded) return 'failed';
 		const name = this.#recent.find((f) => f.id === id)?.name ?? '';
 		const d: Discarded = { id, name };
-		let claim = await this.#claim(id);
+		let claim = await this.#tabs.claim(id);
 		const discards = this.#editor.adapters.draftStore.discards;
 		try {
-			if (claim === 'free' && discards && this.#channel?.locks) {
+			if (claim === 'free' && discards && this.#tabs.hasLocks) {
 				// 復原期間只拿另外這把鎖，別的分頁仍可以開流程；關頁或當掉會自動放開。
-				if ((await this.#take(undoLock(id))) !== 'free') claim = 'failed';
+				if ((await this.#tabs.take(undoLock(id))) !== 'free') claim = 'failed';
 				else {
 					d.token = newDraftId();
 					if (!(await discards.mark(id, d.token))) claim = 'failed';
@@ -1403,10 +1360,10 @@ export class FlowFile {
 		} catch {
 			claim = 'failed';
 		} finally {
-			this.#letGo(id);
+			this.#tabs.release(id);
 		}
 		if (claim !== 'free') {
-			if (d.token) this.#letGo(undoLock(id));
+			if (d.token) this.#tabs.release(undoLock(id));
 			this.#dropNotice(d, claim);
 			if (claim === 'busy') this.#recent = this.#recent.map((f) => (f.id === id ? { ...f, busy: true } : f));
 			return claim;
@@ -1438,7 +1395,7 @@ export class FlowFile {
 			} catch {
 				return false;
 			}
-			this.#letGo(undoLock(d.id));
+			this.#tabs.release(undoLock(d.id));
 		}
 		if (this.#discarded === d) this.#discarded = null;
 		await this.#readRecent();
@@ -1468,14 +1425,13 @@ export class FlowFile {
 	}
 
 	async #finishDiscard(d: Discarded, askOtherTabs: boolean) {
-		const channel = this.#channel;
-		const lease = this.#locks.get(undoLock(d.id));
-		const claim = askOtherTabs || channel?.locks ? await this.#claim(d.id) : 'free';
+		const lease = this.#tabs.lease(undoLock(d.id));
+		const claim = askOtherTabs || this.#tabs.hasLocks ? await this.#tabs.claim(d.id) : 'free';
 		const store = this.#editor.adapters.draftStore;
 		try {
 			if (d.token) {
 				// 關頁已放開復原鎖（或頻道已關），交給新首頁。這個回來太晚的要求不能再刪。
-				if (!lease || this.#channel !== channel || this.#locks.get(undoLock(d.id)) !== lease) return;
+				if (!lease || this.#tabs.lease(undoLock(d.id)) !== lease) return;
 				if (!(await store.discards!.settle(d.id, d.token, claim === 'free' ? 'remove' : 'keep'))) {
 					this.#dropNotice(d, 'failed');
 					return;
@@ -1484,81 +1440,19 @@ export class FlowFile {
 				await store.clear(d.id);
 			}
 			if (claim === 'free') {
-				this.#forgetDraft(d.id);
+				this.#draftWriter.forget(d.id);
 				saveSaveTarget(d.id, null);
 			} else this.#dropNotice(d, claim);
 		} catch {
 			this.#dropNotice(d, 'failed');
 		} finally {
-			this.#letGo(d.id);
-			if (d.token && this.#locks.get(undoLock(d.id)) === lease) this.#letGo(undoLock(d.id));
+			this.#tabs.release(d.id);
+			if (d.token && this.#tabs.lease(undoLock(d.id)) === lease) this.#tabs.release(undoLock(d.id));
 		}
 	}
 
 	#dropNotice(d: Discarded, reason: 'busy' | 'failed') {
 		if (!this.#editor.session.flow) this.#editor.session.notice = (reason === 'busy' ? m.home_drop_busy : m.home_drop_failed)({ name: d.name });
-	}
-
-	/** 另一個分頁回答它正在編這支流程（草稿 id）嗎（等一下下，沒人回就是沒有）。 */
-	#otherTabEditing(id: string): Promise<boolean> {
-		const channel = this.#channel;
-		if (!channel) return Promise.resolve(false);
-		return new Promise((resolve) => {
-			const stop = channel.listen((message) => message.kind === 'editing' && message.id === id && done(true));
-			const timer = setTimeout(() => done(false), OTHER_TAB_WAIT_MS);
-			function done(editing: boolean) {
-				clearTimeout(timer);
-				stop();
-				resolve(editing);
-			}
-			channel.post({ kind: 'editing?', id });
-		});
-	}
-
-	/**
-	 * 能不能打開、丟掉這支流程（草稿 id，#444）：瀏覽器有鎖就拿它，拿到了一直拿著（用完叫 #letGo），別的分頁拿著（正在編，
-	 * 睡著了也一樣）就不能。即使拿到了也問只用頻道的舊分頁；瀏覽器拒絕取鎖時可開檔，但不能刪草稿。
-	 */
-	async #claim(id: string): Promise<Claim> {
-		const claim = await this.#take(id);
-		if (claim === 'busy' || !(await this.#otherTabEditing(id))) return claim;
-		this.#letGo(id);
-		return 'busy';
-	}
-
-	async #take(id: string): Promise<Claim> {
-		const locks = this.#channel?.locks;
-		if (!locks || this.#locks.has(id)) return 'free';
-		// 同一支正在拿（例：換上一支時 #announce 拿、接著存草稿也要拿）：等那一次
-		let claiming = this.#claiming.get(id);
-		if (!claiming) {
-			claiming = locks.take(id).then((release): Claim => {
-				if (!release) return 'busy';
-				if (this.#claiming.get(id) !== claiming) {
-					release();
-					return 'failed';
-				}
-				this.#locks.set(id, release);
-				return 'free';
-			}, (): Claim => 'failed').finally(() => {
-				if (this.#claiming.get(id) === claiming) this.#claiming.delete(id);
-			});
-			this.#claiming.set(id, claiming);
-		}
-		return claiming;
-	}
-
-	/**
-	 * 放開這支的鎖：現在開著的那支不放（離開那支時才放）。真的放開了就說「不編了」：別的分頁的首頁看到拿著時標了正在編，
-	 * 聽到才重看（例：開檔問了要不要丟掉現在的、按取消，codex 審查）。
-	 */
-	#letGo(id: string) {
-		if (this.#editor.session.flow && id === this.#draftId) return;
-		const release = this.#locks.get(id);
-		if (!release) return;
-		release();
-		this.#locks.delete(id);
-		this.#channel?.post({ kind: 'released', id });
 	}
 
 	/**
@@ -1594,8 +1488,8 @@ export class FlowFile {
 				const draft = await store.load(info.id);
 				if (!draft || !recoverDiscards || !info.discard || !store.discards) return draft;
 				const lock = undoLock(info.id);
-				if (this.#locks.has(lock)) return draft;
-				const claim = this.#channel?.locks ? await this.#take(lock) : 'failed';
+				if (this.#tabs.lease(lock)) return draft;
+				const claim = this.#tabs.hasLocks ? await this.#tabs.take(lock) : 'failed';
 				if (claim === 'busy') return draft; // 另一個分頁還能復原，或正在處理這筆。
 				const r = readFlowFile(draft.bytes);
 				const d = { id: info.id, name: r.kind === 'ok' ? r.flow.name : '', token: info.discard };
@@ -1625,10 +1519,9 @@ export class FlowFile {
 		}
 		if (read !== this.#recentRead) return;
 		this.#recent = found;
-		const locks = this.#channel?.locks;
-		if (locks) return void this.#markHeld(locks, read);
+		if (this.#tabs.hasLocks) return void this.#markHeld(read);
 		for (const f of found) {
-			void this.#otherTabEditing(f.id).then((busy) => {
+			void this.#tabs.otherTabEditing(f.id).then((busy) => {
 				if (busy && read === this.#recentRead) this.#recent = this.#recent.map((g) => (g.id === f.id ? { ...g, busy } : g));
 			});
 		}
@@ -1638,10 +1531,9 @@ export class FlowFile {
 	 * 瀏覽器有鎖：一次問哪幾支被別的分頁拿著，首頁那幾列標正在編、其他的不標（#444）。這個分頁自己拿著的不算（打開時正在問的那支）。
 	 * read：讀最近的流程的第幾次，之後又讀了就不改。
 	 */
-	async #markHeld(locks: TabLocks, read = this.#recentRead) {
-		const held = await locks.held().catch(() => new Set<string>());
+	async #markHeld(read = this.#recentRead) {
+		const held = await this.#tabs.heldElsewhere();
 		if (read !== this.#recentRead) return;
-		for (const id of this.#locks.keys()) held.delete(id);
 		if (this.#recent.some((f) => f.busy !== held.has(f.id))) this.#recent = this.#recent.map((f) => ({ ...f, busy: held.has(f.id) }));
 	}
 
@@ -1667,8 +1559,7 @@ export class FlowFile {
 		const { session, music } = this.#editor;
 		const f = session.flow;
 		if (!f || this.#source.kind !== 'local' || !this.ownsDraft) return false;
-		const stored = this.#stored;
-		return !(stored?.id === this.#draftId && stored.music === musicKey(draftMusic(f, music.bytes(f))));
+		return !this.#draftWriter.hasMusic(this.#draftId, draftMusic(f, music.bytes(f)));
 	}
 
 	/**
@@ -1687,36 +1578,18 @@ export class FlowFile {
 		return Promise.resolve(true);
 	}
 
-	/** 跟別的分頁說現在正在編哪支流程：跟上次說的不一樣，先說上一支「不編了」。 */
 	#announce() {
 		const id = this.#editor.session.flow ? this.#draftId : null;
-		if (id === this.#announced) return;
-		// 瀏覽器有鎖：先放開上一支的再說不編了（別的分頁聽到就去看鎖），拿這支的拿到離開它為止（#444）
-		if (this.#announced) this.#letGo(this.#announced);
-		if (this.#announced) this.#channel?.post({ kind: 'released', id: this.#announced });
-		if (id && this.#channel?.locks) void this.#take(id).then((held) => (held === 'busy' ? this.#taken(id) : this.#letGo(id)));
-		if (id) this.#channel?.post({ kind: 'editing', id });
-		this.#announced = id;
+		return this.#tabs.edit(id, (busy) => this.#taken(busy));
 	}
 
-	/** 分頁要關了（pagehide、頁面拆掉）：放開拿著的鎖，跟別的分頁說這支流程不編了，首頁不用等重新整理就點得開。 */
 	pageClosed() {
-		this.#claiming.clear();
-		for (const release of this.#locks.values()) release();
-		this.#locks.clear();
-		if (this.#announced) this.#channel?.post({ kind: 'released', id: this.#announced });
-		this.#announced = null;
+		this.#tabs.pageClosed();
 	}
 
-	/**
-	 * 分頁從上一頁快取回來（pageshow persisted）：又在編這支流程，再跟別的分頁說一聲。瀏覽器有鎖就重新拿（Safari 進快取時放開了）；
-	 * 拿不到是不在的時候別的分頁打開了這支：回首頁、說另一個分頁正在編，不跟那邊一起編（離開時已經寫好草稿、說過不編了，#444）。
-	 */
 	async pageShown() {
-		const id = this.#editor.session.flow ? this.#draftId : null;
-		if (!id) return this.#readRecent(true);
-		if (this.#source.kind === 'local' && this.#channel?.locks && (await this.#claim(id)) === 'busy') return this.#taken(id);
-		this.#announce();
+		if (!this.#editor.session.flow) return this.#readRecent(true);
+		await this.#announce();
 	}
 
 	/** 這支（草稿 id）的鎖在別的分頁手上：還開著它就回首頁、說另一個分頁正在編，不跟那邊一起編（#444）。 */
@@ -1746,46 +1619,22 @@ export class FlowFile {
 	 */
 	async #saveDraft(bytes: Uint8Array, music: DraftMusic, flow: Flow | null): Promise<boolean> {
 		const id = this.#draftId;
-		const store = this.#editor.adapters.draftStore;
 		// 瀏覽器有鎖、還沒拿著這支（剛換上、存檔後草稿 id 換了、從上一頁快取回來）：拿到才寫。別的分頁拿著就不寫，
 		// 不蓋掉那邊的草稿（#announce 拿不到會送回首頁，codex 審查）。拿著的照舊當下就寫（關分頁時，B02）
-		if (this.#channel?.locks && !this.#locks.has(id) && (await this.#take(id)) === 'busy') return false;
-		// 呼叫當下就記：音樂還在寫時又要存（關分頁），不再寫一次音樂（同一個資料庫照順序寫）
-		const key = musicKey(music);
-		const stored = this.#stored?.id === id ? this.#stored : null;
-		const same = stored?.music === key;
-		// 一樣的已經寫了（可能還在寫）：寫好了沒照那一次
-		if (same && (flow && stored.flow ? sameFlow(flow, stored.flow) : flow === stored.flow)) {
-			return this.#lastWrite?.id === id ? this.#lastWrite.done : true;
-		}
-		this.#stored = { id, music: key, flow };
-		let done = (same ? store.save(id, bytes) : store.save(id, bytes, music)).then(
-			() => true,
-			() => false
-		);
-		const musicWrite = same && this.#musicWrite?.id === id ? this.#musicWrite : null;
-		if (!same) this.#musicWrite = { id, done };
-		// 只寫流程：音樂靠前面連音樂寫的那次。那次沒寫進去（例：空間不夠），草稿裡的流程就缺音樂：連音樂再寫一次（codex 審查）；
-		// 排在同一次後面的已經重寫了（連音樂寫的換了一次），就等那次，不再重寫（#446）
-		else if (musicWrite)
-			done = Promise.all([done, musicWrite.done]).then(([ok, musicOk]) => {
-				if (!ok || musicOk) return ok;
-				const again = this.#musicWrite;
-				return again !== musicWrite && again?.id === id ? again.done : this.#rewriteDraft(id);
-			});
-		this.#lastWrite = { id, done };
-		if (!(await done)) {
-			// 沒存進去：不知道草稿裡有什麼音樂了，下次連音樂一起寫
-			this.#forgetDraft(id);
-			return false;
-		}
+		const writable = this.#tabs.canWrite(id);
+		if (writable !== true && (!(await writable) || this.#tabs.canWrite(id) !== true)) return false;
+		return this.#draftWriter.write(id, bytes, music, flow);
+	}
+
+	async #afterDraftSaved(id: string) {
+		const store = this.#editor.adapters.draftStore;
 		try {
 			this.#draftsChanged();
-			if (this.#countedDraftId === id) return true;
+			if (this.#countedDraftId === id) return;
 			this.#countedDraftId = id;
 			const oldestFirst = newestFirst((await store.list()).filter((d) => d.id !== id)).reverse();
 			const extra = oldestFirst.length - (MAX_DRAFTS - 1);
-			if (extra <= 0) return true;
+			if (extra <= 0) return;
 			const loaded = await Promise.all(oldestFirst.map((d) => store.load(d.id)));
 			// 讀不出來的也算沒改過（反正打不開）
 			const unchanged = oldestFirst.filter((d, i) => !loaded[i] || draftUnchanged(d.id, loaded[i].bytes));
@@ -1793,14 +1642,6 @@ export class FlowFile {
 		} catch {
 			// 草稿只是保險
 		}
-		return true;
-	}
-
-	/** 草稿裡缺音樂（連音樂寫的那次失敗了）：還開著這支就把現在的流程連音樂再寫一次，回傳寫進去了沒。 */
-	#rewriteDraft(id: string): Promise<boolean> {
-		if (id !== this.#draftId || !this.#editor.session.flow || !this.ownsDraft) return Promise.resolve(false);
-		this.#forgetDraft(id);
-		return this.#saveDraftNow();
 	}
 
 	/** 這支流程（草稿 id）有改過沒存的草稿（跟檔案不一樣、打得開）就給它，沒有是 null。讀不到就當作沒有。 */
@@ -1808,10 +1649,10 @@ export class FlowFile {
 		try {
 			const d = await this.#editor.adapters.draftStore.load(id);
 			// 草稿就是這個檔本身（開過、沒改）：記下來，再開同一個檔不重寫草稿、「最後改」不變（B27）
-			if (d && fileDraftId(d.bytes) === id) this.#knowDraft(d, null);
+			if (d && fileDraftId(d.bytes) === id) this.#draftWriter.remember(d, null);
 			const r = d && fileDraftId(d.bytes) !== id ? readFlowFile(d.bytes) : null;
 			if (d && r?.kind === 'ok') {
-				this.#knowDraft(d, r.flow);
+				this.#draftWriter.remember(d, r.flow);
 				return d;
 			}
 		} catch {
@@ -1820,30 +1661,15 @@ export class FlowFile {
 		return null;
 	}
 
-	/**
-	 * 讀到一份草稿（要打開它）：記下它另外存了哪些音樂、流程的內容（flow；整包存的那個檔是 null）。
-	 * 打開後沒換音樂就不再寫音樂（重新整理後馬上改、馬上再重新整理也寫得完，B02）；什麼都沒改就不再寫（B27）。
-	 */
-	#knowDraft(d: Draft, flow: Flow | null) {
-		this.#stored = { id: d.id, music: musicKey(d.music), flow };
-		this.#lastWrite = null;
-		this.#musicWrite = null;
-	}
-
-	/** 清掉了這支流程的草稿：它另外存的音樂、內容也沒了。 */
-	#forgetDraft(id: string) {
-		if (this.#stored?.id === id) this.#stored = null;
-	}
-
-	/** 丟掉一支流程的草稿：先看別的分頁（#claim），有分頁正在編它就不丟。 */
+	/** 丟掉一支流程的草稿：先看別的分頁，有分頁正在編它就不丟。 */
 	async #dropDraft(id: string) {
-		if ((await this.#claim(id)) === 'free') await this.#clearDraft(id);
-		this.#letGo(id);
+		if ((await this.#tabs.claim(id)) === 'free') await this.#clearDraft(id);
+		this.#tabs.release(id);
 	}
 
 	/** 清掉一支流程的草稿（不問）。清不了就算了。 */
 	#clearDraft(id: string): Promise<void> {
-		this.#forgetDraft(id);
+		this.#draftWriter.forget(id);
 		return this.#editor.adapters.draftStore
 			.clear(id)
 			.then(() => {
@@ -1893,6 +1719,7 @@ type Leave = 'home' | 'new' | 'open';
  * changes：有改過沒存的修改（可以先存檔）。typed：有打了還沒送出的字（或回首頁時還沒回答的確認），換了就不見。
  */
 interface Asking {
+	cancel?: () => void;
 	then: (discard: boolean) => void;
 	open: boolean;
 	changes: boolean;
