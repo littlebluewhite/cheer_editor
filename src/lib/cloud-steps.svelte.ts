@@ -439,18 +439,22 @@ export class CloudSteps {
 		return this.#room.me;
 	}
 
-	/** 重新載入從這條連線開始；等待期間換了連線或記錄者，就丟掉這次讀取。 */
-	refreshGuard() {
+	/** 等待裝置或伺服器回覆期間，是否還是同一個分頁工作階段、同一條房間連線。 */
+	connectionGuard() {
 		const connection = this.#connection;
-		return () => !this.#closed && !this.switched && this.#connection === connection;
+		return () => !this.#closed && this.#connection === connection;
+	}
+
+	/** 登入者或房間回報的身分和打開的人不同，這個分頁立刻轉為只能看。 */
+	confirmRecorder(owner: number | undefined) {
+		if (owner === undefined || this.#room.me === undefined || owner === this.#room.me) return true;
+		this.#switchedHangUp();
+		return false;
 	}
 
 	/** 換成最新的同一支流程；登入者已換掉就留在原房間。 */
 	async unsentForRefresh(owner: number | undefined) {
-		if (owner !== undefined && this.#room.me !== undefined && owner !== this.#room.me) {
-			this.#switchedHangUp();
-			return null;
-		}
+		if (!this.confirmRecorder(owner)) return null;
 		return this.#keep!.refresh(() => this.#keptUnsent, host().shell.inApp);
 	}
 
@@ -582,7 +586,7 @@ export class CloudSteps {
 		if (m.kind === 'ready') {
 			// 換人了（#447）：這條連線是別人的，ready 之前聽到的都不套，什麼都不送
 			const me = readyMe(m);
-			if (me !== undefined && this.#room.me !== undefined && me !== this.#room.me) return this.#switchedHangUp();
+			if (!this.confirmRecorder(me)) return;
 			if (this.#room.me === undefined && me !== undefined) this.#room.me = me;
 			if (this.switched) this.onswitched();
 			this.link = 'online';

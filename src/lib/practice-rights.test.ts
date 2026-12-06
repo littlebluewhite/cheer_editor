@@ -249,3 +249,28 @@ it('新連線先於舊連線的斷線原因抵達，房間確認記錄者才會�
 	await flush();
 	expect(s.state.recordRequests.map((r) => r.attempt.marks)).toEqual([{ p1: '✓' }]);
 });
+
+it.each(['重新連線', '重新查詢登入者'])('%s後，較早問到的登入者不會鎖住目前的分頁', async (change) => {
+	const s = await cloudEditor();
+	await s.editor.home.load();
+	const read = s.server.me;
+	const gate = Promise.withResolvers<void>();
+	s.server.me = async () => {
+		s.server.me = read;
+		await gate.promise;
+		return { id: 2, email: WANG, name: '王教練', isAdmin: false };
+	};
+	const loading = s.editor.home.load();
+	if (change === '重新連線') {
+		s.disconnect();
+		s.reconnect();
+		await flush();
+	} else {
+		await s.editor.home.load();
+	}
+	gate.resolve();
+	await loading;
+	expect(s.editor.home.account?.id).toBe(1);
+	expect(await record(s.session)).toBe('');
+	expect(s.state.recordRequests).toHaveLength(1);
+});
