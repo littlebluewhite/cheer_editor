@@ -26,7 +26,7 @@ import {
 	type RepeatRange
 } from '#lib/core';
 import type { AudioEngine } from '#lib/audio/engine.js';
-import { createPlayer, type Lap, type Player } from '#lib/audio/player.js';
+import { createPlayer, type Lap, type Player, type StartIntent } from '#lib/audio/player.js';
 import type { RangeFate, SessionPlayback } from '#lib/editor-session.svelte.js';
 import { loadReturnOnStop, MAX_LATENCY_MS, saveReturnOnStop } from '#lib/local-settings.js';
 import { host } from '#lib/host.js';
@@ -66,7 +66,6 @@ export class Playback implements SessionPlayback {
 
 	#at = $state(0);
 	#playing = $state(false);
-	#resumeScrub?: () => void;
 	#metronome = $state(false);
 	/** 播放速度：1、0.75、0.5（音高不變）。不進流程檔。 */
 	#rate = $state(1);
@@ -164,7 +163,7 @@ export class Playback implements SessionPlayback {
 		if (this.#repeat) this.#readPlayer();
 		this.#repeatCount = count;
 		const endedAt = this.#player?.setRepeatCount(count);
-		if (endedAt != null) this.#readPlayer({ endedAt });
+		if (endedAt != null) this.#readPlayer({ atSec: endedAt });
 	}
 
 	get waitSeconds(): number {
@@ -247,37 +246,33 @@ export class Playback implements SessionPlayback {
 	 * 重複開著：只播到 B，還有下一次才等設定的秒數、從 A 重播；播放頭不在範圍裡就從 A 開始。
 	 */
 	play() {
-		this.#playFromHead(1);
+		this.#playFromHead('play');
 	}
 
-	#playFromHead(firstPass: number) {
-		this.#resumeScrub = undefined;
+	#playFromHead(intent: StartIntent) {
 		if (this.#musicLoading()) return;
 		// 試聽換成播放：試聽的那格畫面不再跑（播放器換成播流程了）
 		this.#previewing = false;
-		this.#run(firstPass);
+		this.#run(intent);
 		this.#startSec = this.#at;
 	}
 
 	/** 照現在的設定從播放頭排聲音（開始播，或播放中改了速度、流程時重排）；起播點不動。 */
-	#run(firstPass = 1, keepWait = false) {
+	#run(intent: StartIntent = 'play') {
 		const f = this.#flow();
 		if (!f?.segments.length) return;
 		const span = this.#activeRange();
 		let fromSec = span ? this.#sec : playStartSec(f, this.#sec);
 		// 重複開著只在範圍裡播：播放頭、起播點在外面就是 A
-		const holding = keepWait && span !== null && this.#waitSeconds > 0;
+		const holding = intent === 'reconfigure' && span !== null && this.#waitSeconds > 0;
 		if (span && (holding || outside(span, fromSec))) fromSec = span.a;
 		if (span && outside(span, this.#startSec)) this.#startSec = span.a;
-		if (holding) this.#sec = span.b;
-		else {
-			this.#sec = fromSec;
-			this.#waitSeconds = 0;
-		}
 		const player = this.#getPlayer();
 		player.start(playbackPlan(f, fromSec, span?.b), {
 			fromSec,
-			firstPass,
+			intent,
+			range: span ? this.#range : null,
+			latencyMs: this.#delayMs,
 			keepWait: holding,
 			repeatCount: this.#repeatCount,
 			repeatPauseSec: this.#repeatPauseSec,
@@ -286,8 +281,10 @@ export class Playback implements SessionPlayback {
 			loop: span ? this.#nextLap : undefined
 		});
 		this.#repeatPass = player.repeatPass;
-		if (!this.#playing) {
-			this.#playing = true;
+		this.#playing = player.playing;
+		if (!holding) this.#waitSeconds = 0;
+		if (this.#playing) {
+			this.#sec = holding ? span.b : fromSec;
 			this.#loop();
 		}
 	}
@@ -300,20 +297,17 @@ export class Playback implements SessionPlayback {
 
 	/** 按住進度條時暫停聲音；記下放開時從哪一輪接著播。 */
 	pauseForScrub() {
-		const pass = this.#passAfterSeek();
-		if (!this.#playing) return;
-		const range = this.#range;
-		this.#stop();
-		this.#resumeScrub = () => this.#playFromHead(this.#range === range ? pass : 1);
+		if (!this.#playing || !this.#player) return;
+		const sec = this.#player.pauseForScrub(this.#delayMs);
+		this.#readPlayer({ atSec: sec });
 	}
 
 	resumeAfterScrub() {
-		this.#resumeScrub?.();
+		if (this.#player?.scrubbing) this.#playFromHead('resumeScrub');
 	}
 
 	/** 停下，播放頭不動（跳到結尾、換流程：播放頭已經放好了）。 */
 	#stop() {
-		this.#resumeScrub = undefined;
 		this.#repeatPass = 0;
 		this.#waitSeconds = 0;
 		this.#playing = false;
@@ -384,23 +378,17 @@ export class Playback implements SessionPlayback {
 	 * 重複開著時只在範圍裡播：播放中跳到範圍外面（包括結尾）就跳回 A；停著時可以跳出去看，按播放還是從 A 播。
 	 */
 	seek(sec: number) {
-		this.#seek(sec, this.#passAfterSeek());
+		this.#seek(sec, 'seek');
 	}
 
-	/** 畫面或喇叭先走到 B 倒數，都算播完這一輪。跳轉會提前開始下一輪。 */
-	#passAfterSeek(): number {
-		if (this.#repeat) this.#readPlayer({ latencyMs: Math.min(0, this.#delayMs) });
-		return this.#waitSeconds ? this.#repeatPass + 1 : this.#repeatPass || 1;
-	}
-
-	#seek(sec: number, firstPass: number) {
+	#seek(sec: number, intent: StartIntent) {
 		const f = this.#flow();
 		if (!f) return;
 		const { sec: at, ended } = resumeSec(f, sec);
 		this.#sec = at;
 		if (!this.#playing) return;
 		if (ended && !this.#activeRange()) this.#stop();
-		else this.#playFromHead(firstPass);
+		else this.#playFromHead(intent);
 	}
 
 	/** 跳到流程開頭（Home）。 */
@@ -520,7 +508,7 @@ export class Playback implements SessionPlayback {
 			this.#repeatCount = bm.repeatCount ?? 0;
 			this.#repeatPauseSec = bm.repeatPauseSec ?? this.#repeatPauseSec;
 		}
-		this.#seek(s.a, 1);
+		this.#seek(s.a, 'play');
 	}
 
 	/** 正在播的書籤（重複開著，範圍跟它在同一個地方）的 id；沒有是 null。只有 A 的書籤不算。 */
@@ -593,7 +581,7 @@ export class Playback implements SessionPlayback {
 	setRate(rate: number) {
 		if (this.#repeat) this.#readPlayer({ latencyMs: 0 });
 		this.#rate = rate;
-		if (this.#playing) this.#run(this.#repeatPass, true);
+		if (this.#playing) this.#run('reconfigure');
 	}
 
 	/**
@@ -652,7 +640,7 @@ export class Playback implements SessionPlayback {
 		this.#sec = sec;
 		if (this.#playing) {
 			if (ended && !(this.#waitSeconds && this.#activeRange())) this.#stop();
-			else this.#run(this.#repeatPass, true);
+			else this.#run('reconfigure');
 		}
 		return fate;
 	}
@@ -682,9 +670,9 @@ export class Playback implements SessionPlayback {
 	};
 
 	/** 畫面照延遲校正顯示；要重排音訊時用 0，從喇叭真正播到的那一輪、那一秒接著播。 */
-	#readPlayer({ latencyMs = this.#delayMs, endedAt }: { latencyMs?: number; endedAt?: number } = {}) {
+	#readPlayer({ latencyMs = this.#delayMs, atSec }: { latencyMs?: number; atSec?: number } = {}) {
 		if (!this.#playing || !this.#player) return;
-		this.#sec = endedAt ?? this.#player.tick(latencyMs);
+		this.#sec = atSec ?? this.#player.tick(latencyMs);
 		this.#waitSeconds = this.#player.waitSeconds;
 		this.#repeatPass = this.#player.repeatPass;
 		this.#playing = this.#player.playing;

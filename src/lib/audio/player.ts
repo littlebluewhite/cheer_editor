@@ -1,7 +1,7 @@
 // 播放器：把流程核心算好的播放計畫排進音訊引擎，再把「喇叭正在播的時間」換回流程秒數。
 // 拍子和段的換算都在流程核心；這裡只做時鐘的加減。播放（#lib/playback.svelte.js）的內部，只有它在用。
 
-import type { PlaybackPlan } from '#lib/core';
+import type { PlaybackPlan, RepeatRange } from '#lib/core';
 import type { AudioEngine } from './engine.js';
 
 /** 排程往後留一點時間，第一個音才不會被切掉。 */
@@ -16,8 +16,13 @@ export interface Lap {
 	fromSec: number;
 }
 
+export type StartIntent = 'play' | 'seek' | 'resumeScrub' | 'reconfigure';
+
 export interface Player {
 	readonly playing: boolean;
+	readonly scrubbing: boolean;
+	/** 按住進度條，暫停聲音並保留這一刻的輪次。 */
+	pauseForScrub(latencyMs: number): number;
 	/** 播放頭所在的重複次數；停在 B 倒數仍算剛播完的那次。沒有重複時是 0。 */
 	readonly repeatPass: number;
 	/** 上一格畫面在 B 還要等幾個整秒（向上取整）。 */
@@ -31,7 +36,8 @@ export interface Player {
 		plan: PlaybackPlan,
 		options: {
 			fromSec: number; metronome: boolean; rate?: number; loop?: () => Lap | null;
-			repeatCount?: number; firstPass?: number; repeatPauseSec?: number; keepWait?: boolean
+			repeatCount?: number; repeatPauseSec?: number; keepWait?: boolean;
+			intent?: StartIntent; latencyMs?: number; range?: RepeatRange | null
 		}
 	): void;
 	/** 改總次數，0 是無限。若已播滿且正在倒數，立即停下並回傳 B。 */
@@ -65,13 +71,15 @@ interface Scheduled {
 }
 
 export function createPlayer(engine: AudioEngine): Player {
-	let session: { laps: Scheduled[]; repeatCount: number; repeatPauseSec: number; rate: number; metronome: boolean; loop: (() => Lap | null) | null } | null = null;
+	let scrub: { pass: number; range: RepeatRange | null } | undefined;
+	let session: { range: RepeatRange | null; laps: Scheduled[]; repeatCount: number; repeatPauseSec: number; rate: number; metronome: boolean; loop: (() => Lap | null) | null } | null = null;
 
 	let waiting: RepeatWait | undefined;
 	let waitSeconds = 0;
 	let repeatPass = 0;
 
 	function stop() {
+		scrub = undefined;
 		waiting = undefined;
 		waitSeconds = 0;
 		repeatPass = 0;
@@ -121,7 +129,25 @@ export function createPlayer(engine: AudioEngine): Player {
 		}
 	}
 
-	return {
+	// 畫面或喇叭已到 B 倒數，就從下一次接著播。
+	function positionForSeek(latencyMs: number) {
+		const sec = player.tick(Math.min(0, latencyMs));
+		return { sec, pass: repeatPass + (waiting ? 1 : 0) };
+	}
+
+	const player: Player = {
+		get scrubbing() {
+			return scrub !== undefined;
+		},
+		pauseForScrub(latencyMs) {
+			const { sec, pass } = positionForSeek(latencyMs);
+			if (session) {
+				const { range } = session;
+				stop();
+				scrub = { range, pass };
+			}
+			return sec;
+		},
 		get playing() {
 			return session !== null;
 		},
@@ -131,7 +157,17 @@ export function createPlayer(engine: AudioEngine): Player {
 		get waitSeconds() {
 			return waitSeconds;
 		},
-		start(plan, { fromSec, metronome, rate = 1, loop, repeatCount = 0, firstPass = 1, repeatPauseSec = 0, keepWait = false }) {
+		start(plan, { fromSec, metronome, rate = 1, loop, repeatCount = 0, repeatPauseSec = 0, keepWait = false, intent = 'play', latencyMs = 0, range = null }) {
+			let firstPass = 1;
+			if (intent === 'seek' && session?.loop) {
+				firstPass = positionForSeek(latencyMs).pass;
+				if (!session) return;
+			} else if (intent === 'resumeScrub') {
+				if (!scrub) return;
+				if (range === scrub.range) firstPass = scrub.pass || 1;
+			} else if (intent === 'reconfigure') {
+				firstPass = repeatPass || 1;
+			}
 			const hold = keepWait && waiting ? { ...waiting, atSec: plan.endSec } : undefined;
 			stop();
 			engine.resume();
@@ -148,7 +184,7 @@ export function createPlayer(engine: AudioEngine): Player {
 			const first = schedule({ plan, fromSec }, t0, rate, metronome, hold ? repeatPass + 1 : repeatPass);
 			first.wait = hold;
 			waiting = hold;
-			session = { laps: [first], rate, metronome, repeatCount, repeatPauseSec, loop: loop ?? null };
+			session = { range, laps: [first], rate, metronome, repeatCount, repeatPauseSec, loop: loop ?? null };
 			queueLap(now);
 		},
 		setRepeatCount(count) {
@@ -224,4 +260,5 @@ export function createPlayer(engine: AudioEngine): Player {
 			return Math.min(Math.max(shown, fromSec), endSec);
 		}
 	};
+	return player;
 }

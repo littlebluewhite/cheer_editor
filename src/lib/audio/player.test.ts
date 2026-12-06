@@ -163,6 +163,29 @@ describe('播放器', () => {
 		expect(player.playing).toBe(false);
 	});
 
+	it.each([[500, 1.1], [0, 1.1], [-500, 0.7]])('喇叭或播放頭到了 B 就能跳回 A 提早開始最後一次（校正 %i 毫秒）', (latencyMs, elapsed) => {
+		const engine = createFakeEngine();
+		const player = createPlayer(engine);
+		const lap = {
+			fromSec: 2,
+			plan: { clips: [{ audioId: 'a1', sec: 2, fileSec: 2, durationSec: 1 }], clicks: [], endSec: 3 }
+		};
+		const options = { fromSec: 2, metronome: false, loop: () => lap, repeatCount: 2, repeatPauseSec: 3 };
+		player.start(lap.plan, options);
+		engine.audible = engine.clips[0].when + elapsed;
+		engine.time = engine.audible + 0.05;
+		player.start(lap.plan, { ...options, intent: 'seek', latencyMs });
+		expect(player.repeatPass).toBe(2);
+		const restart = engine.clips[0].when;
+		engine.audible = restart + 0.8;
+		player.tick(latencyMs);
+		expect(engine.clips.map((clip) => clip.duration)).toEqual([1]);
+		expect(player.waitSeconds).toBe(0);
+		engine.audible = restart + 1.5;
+		expect(player.tick(latencyMs)).toBe(3);
+		expect(player.playing).toBe(false);
+	});
+
 	it('半速播放到 B 後，音樂和節拍器安靜 3 個實際秒，畫面在 B 倒數再回 A', () => {
 		const engine = createFakeEngine();
 		const player = createPlayer(engine);

@@ -1116,9 +1116,9 @@ describe('流程檔：兩個分頁（每支流程一份草稿）', () => {
 			expect(b.editor.file.openError).toBe('打不開「練習用.zip」：另一個分頁正在編這支流程');
 		});
 
-		it('B 點最近的流程、讀草稿的時候 A 改了、回首頁了：B 不開讀到的舊的，說另一個分頁正在編；再點開的是 A 最後改的（codex 審查）', async () => {
+		it.each([true, false])('B 點最近的流程、讀草稿的時候 A 改了、回首頁了：B 不開舊的，再點開的是 A 最後改的（Web Locks: %s）', async (locks) => {
 			const drafts = fakeDraftStore();
-			const tabs = fakeTabs({ locks: true });
+			const tabs = fakeTabs({ locks });
 			const a = await openTab(drafts, tabs);
 			a.editor.file.create(newFlow('全國賽'));
 			await vi.advanceTimersByTimeAsync(1000);
@@ -1195,9 +1195,9 @@ describe('流程檔：兩個分頁（每支流程一份草稿）', () => {
 			expect(b.editor.file.openError).toBe('打不開「全國賽.zip」：另一個分頁正在編這支流程');
 		});
 
-		it('分頁 A 存檔、還沒存好時 B 開了存好的那個檔、改了：A 不拿存好的檔蓋掉 B 的草稿，回首頁、說另一個分頁正在編（codex 審查）', async () => {
+		it.each([true, false])('A 存檔時 B 開了存好的檔並修改：A 回首頁提示，保留 B 的草稿（Web Locks: %s）', async (locks) => {
 			const drafts = fakeDraftStore();
-			const tabs = fakeTabs({ locks: true });
+			const tabs = fakeTabs({ locks });
 			let b: Awaited<ReturnType<typeof openTab>> | undefined;
 			const a = testEditor(null, {
 				draftStore: drafts.store,
@@ -1254,9 +1254,9 @@ describe('流程檔：兩個分頁（每支流程一份草稿）', () => {
 			expect(a.session.notice).toBe('另一個分頁正在編這支流程');
 		});
 
-		it('分頁 A 進上一頁快取、B 打開同一支、A 回來：A 回首頁、說另一個分頁正在編；B 改的還在草稿裡', async () => {
+		it.each([true, false])('A 從上一頁快取回來時 B 已打開同一支：A 回首頁提示，保留 B 的草稿（Web Locks: %s）', async (locks) => {
 			const drafts = fakeDraftStore();
-			const tabs = fakeTabs({ locks: true });
+			const tabs = fakeTabs({ locks });
 			const a = await openTab(drafts, tabs);
 			a.editor.file.create(newFlow('全國賽'));
 			await vi.advanceTimersByTimeAsync(1000);
@@ -1340,9 +1340,9 @@ describe('流程檔：兩個分頁（每支流程一份草稿）', () => {
 			expect(row()?.busy).toBe(false);
 		});
 
-		it('分頁 A 全上表改過格子、開檔時正在問格子：B 開同一個檔被擋；A 按「繼續記」，B 打得開（#445）', async () => {
+		it.each([true, false])('全上表正在問格子：B 開同一個檔被擋；A 按「繼續記」，B 打得開（Web Locks: %s）', async (locks) => {
 			const drafts = fakeDraftStore();
-			const tabs = fakeTabs({ locks: true });
+			const tabs = fakeTabs({ locks });
 			const file = zip(audioFlow());
 			const a = await openTab(drafts, tabs);
 			a.editor.file.create(newFlow('全國賽'));
@@ -1361,7 +1361,7 @@ describe('流程檔：兩個分頁（每支流程一份草稿）', () => {
 			expect(a.session.flow?.name).toBe('全國賽');
 		});
 
-		it('分頁 A 全上表正在問格子時又開了另一個檔（上一題當作繼續記）：B 開第二個檔照樣被擋；A 按「繼續記」，兩個檔別的分頁都打得開（codex 審查）', async () => {
+		it('全上表正在問格子時又開了另一個檔：別頁可開第一個檔，第二個檔要等到按「繼續記」', async () => {
 			const drafts = fakeDraftStore();
 			const tabs = fakeTabs({ locks: true });
 			// 同一個檔（每次包 zip 時間不一樣，草稿 id 就不一樣）
@@ -1382,13 +1382,36 @@ describe('流程檔：兩個分頁（每支流程一份草稿）', () => {
 			await afterReplies(b.editor.file.open(second));
 			expect(b.editor.file.openError).toBe('打不開「第二支.zip」：另一個分頁正在編這支流程');
 
+			const c = await openTab(drafts, tabs);
+			await afterReplies(c.editor.file.open(first));
+			expect(c.session.flow?.name).toBe('練習用');
+
 			stay!();
 			await vi.advanceTimersByTimeAsync(0);
 			await afterReplies(b.editor.file.open(second));
 			expect(b.session.flow?.name).toBe('第二支');
-			const c = await openTab(drafts, tabs);
-			await afterReplies(c.editor.file.open(first));
-			expect(c.session.flow?.name).toBe('練習用');
+		});
+
+		it('本頁同時開同一個檔，第一題的回答不會放開第二題保留的草稿', async () => {
+			const drafts = fakeDraftStore();
+			const tabs = fakeTabs({ locks: true });
+			const a = await openTab(drafts, tabs);
+			const b = await openTab(drafts, tabs);
+			const file = zip(audioFlow());
+			a.editor.file.create(newFlow('全國賽'));
+			const stays: (() => void)[] = [];
+			a.session.practiceLeave = (_go, stay) => stays.push(stay!);
+
+			await afterReplies(Promise.all([a.editor.file.open(file), a.editor.file.open(file)]));
+			expect(stays).toHaveLength(2);
+			stays[0]();
+			await afterReplies(b.editor.file.open(file));
+			expect(b.editor.file.openError).toContain('另一個分頁正在編');
+
+			stays[1]();
+			await afterReplies(b.editor.file.open(file));
+			expect(b.session.flow?.name).toBe('練習用');
+			expect(a.session.flow?.name).toBe('全國賽');
 		});
 
 		it('分頁 A 全上表改過格子、開檔時正在問格子：按「丟掉」，A 開好了、一直拿著鎖，B 開同一個檔被擋（#445）', async () => {
