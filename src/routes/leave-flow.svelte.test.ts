@@ -3,7 +3,7 @@
 // 表單裡打了還沒送出的字（加隊員、新動作）不在流程、也不在草稿裡：換流程前先提醒。
 // 重新整理（同一個分頁）：首頁最上面寫剛剛在編哪支，按「繼續編」打開。
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { addSegment } from '#lib/core';
 import { editorPage, fakeDraftStore, flush, fromMenu } from '#lib/test-fakes.js';
 import { flowOf, libSample } from '#lib/test-flows.js';
@@ -116,6 +116,46 @@ describe('存檔、新建、回首頁：這支留在最近的流程', () => {
 		await flush();
 		expect(page.session.flow).toBeNull();
 		expect(screen.queryByText('正在存草稿…')).toBeNull();
+	});
+
+	it('等候中才放開拖曳：同一個 10 秒期限到就能再試，重開保留拖好的長度', async () => {
+		const drafts = fakeDraftStore();
+		const page = await home(drafts);
+		page.editor.file.create(libSample());
+		await flush();
+		vi.useFakeTimers();
+		try {
+			const save = drafts.store.save;
+			const first = Promise.withResolvers<void>();
+			drafts.store.save = async (...args) => {
+				drafts.store.save = () => new Promise(() => {});
+				await save(...args);
+				await first.promise;
+			};
+			addChant(page);
+			const handle = document.querySelector('[data-lane="m2"] [data-action-id="x1"] [data-resize]')!;
+			await fireEvent.pointerDown(handle, { clientX: 100, button: 0 });
+			// 拖到這個音樂段最尾端（4 個八拍，共 64 個半拍）。
+			await fireEvent.pointerMove(window, { clientX: 1100 });
+			await fromMenu('回首頁');
+			await vi.advanceTimersByTimeAsync(9000);
+			await fireEvent.pointerUp(window, { clientX: 1100 });
+			first.resolve();
+			await vi.advanceTimersByTimeAsync(999);
+			expect(document.querySelector<HTMLElement>('.editor')!.inert).toBe(true);
+			await vi.advanceTimersByTimeAsync(1);
+			expect(document.querySelector<HTMLElement>('.editor')!.inert).toBe(false);
+			expect(page.session.flow?.actions[0].length).toBe(64);
+
+			drafts.store.save = save;
+			await fromMenu('回首頁');
+			await vi.advanceTimersByTimeAsync(0);
+			await fireEvent.click(recent('測試'));
+			await vi.advanceTimersByTimeAsync(0);
+			expect(page.session.flow?.actions[0].length).toBe(64);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('回首頁寫草稿失敗：解開編輯器、留在原處，說存不進草稿（codex 審查）', async () => {
