@@ -25,6 +25,11 @@ export interface Draft extends DraftInfo {
 	music: DraftMusic;
 }
 
+/** 草稿照存的時間排，最近的在前；沒記時間的舊草稿最舊。 */
+export function newestFirst(drafts: DraftInfo[]): DraftInfo[] {
+	return [...drafts].sort((a, b) => (b.savedAt?.getTime() ?? -Infinity) - (a.savedAt?.getTime() ?? -Infinity));
+}
+
 export interface DraftStore {
 	/** 這台電腦上所有的草稿（不照順序）。 */
 	list(): Promise<DraftInfo[]>;
@@ -41,7 +46,9 @@ export interface DraftStore {
 	clear(id: string): Promise<void>;
 	/** 網頁版的待刪標記。結束時只動同一次標記的草稿；音樂與草稿一起刪。 */
 	discards?: {
-		mark(id: string, token: string): Promise<boolean>;
+		mark(draft: Draft, token: string): Promise<boolean>;
+		/** 清理早先挑中的舊草稿時，用同一交易確認編排、音樂、時間和待刪記號。 */
+		removeCurrent(draft: Draft): Promise<boolean>;
 		settle(id: string, token: string, action: 'keep' | 'remove'): Promise<boolean>;
 	};
 }
@@ -54,6 +61,14 @@ export function withMusic(bytes: Uint8Array, music: DraftMusic): Uint8Array {
 	// 跟存檔一樣：mp3、m4a 本來就壓縮過，不再壓
 	for (const path of paths) files[path] = [music[path], { level: 0 }];
 	return zipSync(files);
+}
+
+/** 清除草稿前核對所讀的版本；舊版分頁即使沒拿鎖也可能已經寫入。 */
+export function sameDraftVersion(a: Draft, b: Draft): boolean {
+	const equalBytes = (x: Uint8Array, y: Uint8Array) => x.length === y.length && x.every((byte, i) => byte === y[i]);
+	return a.savedAt?.getTime() === b.savedAt?.getTime() && equalBytes(a.bytes, b.bytes)
+		&& Object.keys(a.music).length === Object.keys(b.music).length
+		&& Object.entries(a.music).every(([path, bytes]) => b.music[path] && equalBytes(bytes, b.music[path]));
 }
 
 /** 這些音樂（路徑和內容）的代號：一樣的音樂代號一樣，拿來看音樂有沒有變、要不要再寫一次。 */
@@ -122,7 +137,8 @@ export function createIndexedDbDraftStore(): DraftStore {
 			});
 		},
 		discards: {
-			mark: (id, token) => changeDiscard(id, token, 'mark'),
+			mark: changeCurrent,
+			removeCurrent: (draft) => changeCurrent(draft),
 			settle: changeDiscard
 		},
 		async clear(id) {
@@ -135,24 +151,45 @@ export function createIndexedDbDraftStore(): DraftStore {
 	};
 }
 
+/** 手動丟掉時標記當時選的版本；自動清舊草稿時直接刪那個版本。 */
+function changeCurrent(expected: Draft, token?: string): Promise<boolean> {
+	return run('readwrite', (s) => {
+		const saved = s.get(expected.id);
+		const music = s.get(MUSIC + expected.id);
+		let matched = false;
+		music.onsuccess = () => {
+			const value = saved.result;
+			const current = toDraft(expected.id, value, music.result);
+			if (value?.discard || !current || !sameDraftVersion(expected, current)) return;
+			matched = true;
+			if (token) {
+				// 最早的草稿只有位元組，保留它未知的儲存時間。
+				const row = value instanceof Uint8Array ? { bytes: value } : value;
+				s.put({ ...row, discard: token }, expected.id);
+			} else {
+				s.delete(expected.id);
+				s.delete(MUSIC + expected.id);
+			}
+		};
+		return () => matched;
+	}, false);
+}
+
 /** 在同一個交易比對標記和改草稿；就算沒有拿鎖的舊分頁剛寫入，也不會刪到新版或它的音樂。 */
-function changeDiscard(id: string, token: string, action: 'mark' | 'remove' | 'keep'): Promise<boolean> {
+function changeDiscard(id: string, token: string, action: 'remove' | 'keep'): Promise<boolean> {
 	return run('readwrite', (store) => {
 		const request = store.get(id);
 		let matched = false;
 		request.onsuccess = () => {
 			const value = request.result;
-			if (!value || (action !== 'mark' && value.discard !== token)) return;
+			if (value?.discard !== token) return;
 			matched = true;
 			if (action === 'remove') {
 				store.delete(id);
 				store.delete(MUSIC + id);
 			} else {
-				// 最舊的草稿只存 Uint8Array，包成舊版也開得了的格式，保留原本未知的時間。
-				const row = value instanceof Uint8Array ? { bytes: value } : value;
-				if (action === 'mark') row.discard = token;
-				else delete row.discard;
-				store.put(row, id);
+				delete value.discard;
+				store.put(value, id);
 			}
 		};
 		return () => matched;

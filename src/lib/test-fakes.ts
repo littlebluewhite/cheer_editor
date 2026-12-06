@@ -43,7 +43,7 @@ import { flowOf, libSample } from '#lib/test-flows.js';
 import { m } from '#lib/paraglide/messages.js';
 import { Editor, type EditorAdapters } from '#lib/editor.svelte.js';
 import { MAX_CLOUD_AUDIO_BYTES } from '#lib/music-library.svelte.js';
-import { withMusic, type DraftMusic, type DraftStore } from '#lib/file/draft.js';
+import { sameDraftVersion, withMusic, type Draft, type DraftMusic, type DraftStore } from '#lib/file/draft.js';
 import type { FileSaver, SaveOutcome } from '#lib/file/save.js';
 import { createFakeVideoEncoder } from '#lib/video/fake-encoder.js';
 import type { Measure } from '#lib/video/layout.js';
@@ -103,6 +103,10 @@ export function fakeDraftStore(initial: Uint8Array | null = null, savedAt: Date 
 	const all = new Map<string, { bytes: Uint8Array; music?: DraftMusic; savedAt: Date | null; discard?: string }>();
 	const writes: { id: string; bytes: Uint8Array; music?: DraftMusic }[] = [];
 	if (initial) all.set('current', { bytes: initial, savedAt });
+	const currentVersion = (draft: Draft) => {
+		const current = all.get(draft.id);
+		if (current && !current.discard && sameDraftVersion(draft, { ...current, id: draft.id, music: current.music ?? {} })) return current;
+	};
 	const store: DraftStore = {
 		async list() {
 			return [...all].map(([id, d]) => ({ id, savedAt: d.savedAt, discard: d.discard }));
@@ -118,8 +122,11 @@ export function fakeDraftStore(initial: Uint8Array | null = null, savedAt: Date 
 			all.set(id, { bytes, music: kept, savedAt: new Date() });
 		},
 		discards: {
-			async mark(id, token) {
-				const d = all.get(id);
+			async removeCurrent(draft) {
+				return !!currentVersion(draft) && all.delete(draft.id);
+			},
+			async mark(draft, token) {
+				const d = currentVersion(draft);
 				if (!d) return false;
 				d.discard = token;
 				return true;
