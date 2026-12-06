@@ -1546,17 +1546,19 @@ describe('流程檔：「回首頁」（選單、雲端流程的上方列、窄�
 		expect(readFlowFile(d.bytes)).toMatchObject({ kind: 'ok', flow: { segments: [{}, {}, {}] } });
 	});
 
-	it('音樂還在寫時又排了兩次存檔、音樂寫失敗：只連音樂重寫一次，重寫好了就回首頁（#446）', async () => {
+	it.each(['含音樂', '只寫流程'])('回首頁等候%s的寫入：音樂失敗時共用一次補寫，重開得到最後編排與音樂（#446）', async (waitingFor) => {
 		const { editor, session, drafts } = await connected();
 		await editor.file.open(zip(audioFlow(), { a1: new Uint8Array([7, 7]) }));
 		const held = musicWriteHeld(drafts);
-		// 第一次改連音樂寫（擋著）；之後停手 1 秒存一次、回首頁再存一次，都只寫流程、排在音樂後面
+		// 第一次改連音樂寫（擋著）；先按回首頁時，已經開始的修改仍可能在等候中送出
 		session.change(addChant(session.flow!));
 		await vi.advanceTimersByTimeAsync(0);
+		if (waitingFor === '含音樂') editor.file.leaveToHome();
 		session.change(addChant(session.flow!));
 		await vi.advanceTimersByTimeAsync(1000);
 		session.change(addChant(session.flow!));
-		editor.file.leaveToHome();
+		if (waitingFor === '只寫流程') editor.file.leaveToHome();
+		else editor.file.pageHidden();
 		await vi.advanceTimersByTimeAsync(0);
 		let musicWrites = 0;
 		held.fail((id, bytes, music) => {
@@ -1566,7 +1568,9 @@ describe('流程檔：「回首頁」（選單、雲端流程的上方列、窄�
 		await vi.advanceTimersByTimeAsync(0);
 		expect(musicWrites).toBe(1);
 		expect(session.flow).toBeNull();
-		expect(session.notice).not.toMatch(/存不進草稿/);
+		await editor.file.openRecent(editor.file.recent[0].id);
+		expect(session.flow!.segments.map((segment) => segment.kind)).toEqual(['music', 'chant', 'chant', 'chant']);
+		expect(editor.music.bytes(session.flow!)).toEqual({ a1: new Uint8Array([7, 7]) });
 	});
 
 	it('回首頁時音樂寫失敗、連音樂再寫一次也失敗：不關掉流程，說存不進草稿（codex 審查）', async () => {
@@ -1578,9 +1582,21 @@ describe('流程檔：「回首頁」（選單、雲端流程的上方列、窄�
 		session.change(addChant(session.flow!));
 		editor.file.leaveToHome();
 		await vi.advanceTimersByTimeAsync(0);
-		held.fail((id, bytes, music) => (music ? Promise.reject(new Error('QuotaExceededError')) : held.save(id, bytes)));
+		// 等補寫時，另一個已開始的修改也進了草稿。補寫失敗仍須告知教練。
+		const repair = Promise.withResolvers<void>();
+		let repairs = 0;
+		held.fail((id, bytes, music) => {
+			if (!music) return held.save(id, bytes);
+			repairs++;
+			return repair.promise;
+		});
 		await vi.advanceTimersByTimeAsync(0);
-		expect(session.flow?.segments).toHaveLength(3);
+		session.change(addChant(session.flow!));
+		editor.file.pageHidden();
+		repair.reject(new Error('QuotaExceededError'));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(repairs).toBe(1);
+		expect(session.flow?.segments).toHaveLength(4);
 		expect(session.notice).toBe('存不進草稿（這台的空間不夠、或瀏覽器不讓存），還沒回首頁：先存檔，修改才不會不見');
 	});
 

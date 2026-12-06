@@ -17,7 +17,6 @@ import {
 	missingAudioNames,
 	putRecords,
 	readFlowFile,
-	sameFlow,
 	segmentSpans,
 	takeRecords,
 	totalSeconds,
@@ -28,9 +27,11 @@ import {
 	type ReadFlowFileResult
 } from '#lib/core';
 import { reasonText, whyText } from '#lib/reason-text.js';
-import { CloudSteps, withUnsent } from '#lib/cloud-steps.svelte.js';
+import { CloudSteps } from '#lib/cloud-steps.svelte.js';
+import { UnsentJournal, withUnsent } from '#lib/unsent-journal.js';
 import { joinNotes, joinSentences, type PracticeLeave } from '#lib/editor-session.svelte.js';
-import { musicKey, withMusic, type Draft, type DraftInfo, type DraftMusic } from '#lib/file/draft.js';
+import { withMusic, type DraftInfo, type DraftMusic } from '#lib/file/draft.js';
+import { DraftWriter } from '#lib/file/draft-writer.js';
 import { flowFileName, type FileSaver, type PickedFile, type SaveOutcome } from '#lib/file/save.js';
 import type { Editor } from '#lib/editor.svelte.js';
 import { MAX_CLOUD_AUDIO_BYTES, type MusicLibrary } from '#lib/music-library.svelte.js';
@@ -99,16 +100,7 @@ export class FlowFile {
 	#draftId = newDraftId();
 	/** 存過這份草稿、看過草稿有沒有超過 5 支了（每份草稿第一次存時看一次）。 */
 	#countedDraftId: string | null = null;
-	/**
-	 * 草稿裡存著什麼（哪支流程的草稿）：另外存了哪些音樂（music，見 musicKey），音樂沒變就只寫流程，關分頁時才寫得完（B02）；
-	 * 流程的內容（flow；整包存的那個檔是 null），內容和音樂都沒變就不再寫，「最後改」的時間不變（B27）。
-	 * 不知道（還沒存過、存失敗、清掉了）是 null，下次連音樂一起寫。
-	 */
-	#stored: { id: string; music: string; flow: Flow | null } | null = null;
-	/** 最後寫的那次草稿（哪支、寫進去了沒）：內容一樣不再寫時，回首頁等的是它。 */
-	#lastWrite: { id: string; done: Promise<boolean> } | null = null;
-	/** 最後連音樂寫的那次草稿（哪支、寫進去了沒）：之後只寫流程的靠它把音樂存進去（B02）。 */
-	#musicWrite: { id: string; done: Promise<boolean> } | null = null;
+	readonly #draftWriter: DraftWriter;
 	/** 這支流程在檔案裡時，那個檔的位元組（從檔案開的、存好的）：沒改過時草稿就存它，重新整理後從最近的流程打開還是那個檔。 */
 	#fileBytes: Uint8Array | null = null;
 	/** 首頁列的最近的流程（有草稿的那幾支，最近的在前）。 */
@@ -148,6 +140,11 @@ export class FlowFile {
 	/** 給編輯器的流程算從檔案開的。 */
 	constructor(editor: Editor) {
 		this.#editor = editor;
+		this.#draftWriter = new DraftWriter(
+			editor.adapters.draftStore,
+			(id) => id === this.#draftId && this.ownsDraft ? this.#saveDraftNow() : Promise.resolve(false),
+			(id) => this.#afterDraftSaved(id)
+		);
 		this.#onDisk = !!editor.session.flow;
 		editor.session.onflow = () => {
 			this.#saveDraftLater();
@@ -526,16 +523,11 @@ export class FlowFile {
 		// 用這台記著的登入的人（離線副本跟它一起存、一起清）。不知道是誰（這台記著的是修好之前存的、沒有 id）：
 		// 拿修好之前存的那份（沒記是誰）接著記，不歸給誰，免得存的時候蓋掉它
 		const owner = first ? ((await store.signedInHere())?.me.id ?? null) : await this.#editor.home.myId();
-		const persisted =
-			owner === null
-				? (await store.unsent()).find((u) => u.flowId === id && u.owner === undefined)
-				: (await myUnsent(store, owner)).find((u) => u.flowId === id);
 		if (!still()) return;
-		// 換成最新的（同一支）：沒傳的照開著的那支現在的，等音樂時記的、改的不會丟；這台存著的（別的分頁記的）也合進來
 		const old = this.#source;
 		const unsent = 'steps' in old && old.id === id
-			? await old.steps.unsentForRefresh(owner ?? undefined, persisted)
-			: { pending: persisted, persisted };
+			? await old.steps.unsentForRefresh(owner ?? undefined)
+			: await UnsentJournal.open(store, id, owner ?? undefined);
 		if (!unsent || !still()) return;
 		const flow = unsent.pending ? withUnsent(fromServer, unsent.pending) : fromServer;
 		// 被新版擋住後換成最新的（#368）：換上的那支打招呼回答前也照樣擋住
@@ -546,7 +538,7 @@ export class FlowFile {
 			});
 		this.#start(flow, 'cloud', newDraftId(), music, null, !refresh);
 		const room = server.openRoom(id);
-		const cloud = new CloudSteps(room, found.step, this.#editor.session, found.role, { flowId: id, owner: owner ?? undefined, store, ...unsent }, !!first);
+		const cloud = new CloudSteps(room, found.step, this.#editor.session, found.role, unsent, !!first);
 		if (newVersion) cloud.knownNewVersion();
 		this.#source = copy ? { kind: 'offline', id, steps: cloud, savedAt: copy.savedAt } : { kind: 'cloud', id, steps: cloud };
 		this.#rememberLast();
@@ -1033,7 +1025,7 @@ export class FlowFile {
 			this.#savingHome = false;
 		}
 		// 沒寫進去（10 秒沒寫完的可能一直卡著）：不知道草稿裡有什麼了，再按回首頁重新寫，不再等這一次（codex 審查）
-		if (!ok) this.#forgetDraft(id);
+		if (!ok) this.#draftWriter.forget(id);
 		// 等的時候殼交來別的檔、換了別支：不是這次回首頁的事了
 		if (!session.flow || this.#draftId !== id) return;
 		if (ok) then();
@@ -1227,7 +1219,7 @@ export class FlowFile {
 				this.#openError = m.file_cannot_open({ name: unchanged ? flowFileName(r.flow.name) : r.flow.name, reason: m.file_other_tab() });
 				return true;
 			}
-			this.#knowDraft(draft, unchanged ? null : r.flow);
+			this.#draftWriter.remember(draft, unchanged ? null : r.flow);
 			// App 裡記著存到哪（#385）：存檔照樣蓋回那個檔
 			const target = loadSaveTarget(id);
 			await this.#openBytes(bytes, unchanged ? flowFileName(r.flow.name) : null, target ? this.#editor.adapters.createSaver(target) : null, id, undefined, r, musicLater);
@@ -1448,7 +1440,7 @@ export class FlowFile {
 				await store.clear(d.id);
 			}
 			if (claim === 'free') {
-				this.#forgetDraft(d.id);
+				this.#draftWriter.forget(d.id);
 				saveSaveTarget(d.id, null);
 			} else this.#dropNotice(d, claim);
 		} catch {
@@ -1567,8 +1559,7 @@ export class FlowFile {
 		const { session, music } = this.#editor;
 		const f = session.flow;
 		if (!f || this.#source.kind !== 'local' || !this.ownsDraft) return false;
-		const stored = this.#stored;
-		return !(stored?.id === this.#draftId && stored.music === musicKey(draftMusic(f, music.bytes(f))));
+		return !this.#draftWriter.hasMusic(this.#draftId, draftMusic(f, music.bytes(f)));
 	}
 
 	/**
@@ -1628,47 +1619,22 @@ export class FlowFile {
 	 */
 	async #saveDraft(bytes: Uint8Array, music: DraftMusic, flow: Flow | null): Promise<boolean> {
 		const id = this.#draftId;
-		const store = this.#editor.adapters.draftStore;
 		// 瀏覽器有鎖、還沒拿著這支（剛換上、存檔後草稿 id 換了、從上一頁快取回來）：拿到才寫。別的分頁拿著就不寫，
 		// 不蓋掉那邊的草稿（#announce 拿不到會送回首頁，codex 審查）。拿著的照舊當下就寫（關分頁時，B02）
 		const writable = this.#tabs.canWrite(id);
 		if (writable !== true && (!(await writable) || this.#tabs.canWrite(id) !== true)) return false;
-		// 呼叫當下就記：音樂還在寫時又要存（關分頁），不再寫一次音樂（同一個資料庫照順序寫）
-		const key = musicKey(music);
-		const stored = this.#stored?.id === id ? this.#stored : null;
-		const same = stored?.music === key;
-		// 一樣的已經寫了（可能還在寫）：寫好了沒照那一次
-		if (same && (flow && stored.flow ? sameFlow(flow, stored.flow) : flow === stored.flow)) {
-			return this.#lastWrite?.id === id ? this.#lastWrite.done : true;
-		}
-		this.#stored = { id, music: key, flow };
-		let done = (same ? store.save(id, bytes) : store.save(id, bytes, music)).then(
-			() => true,
-			() => false
-		);
-		const musicWrite = same && this.#musicWrite?.id === id ? this.#musicWrite : null;
-		if (!same) this.#musicWrite = { id, done };
-		// 只寫流程：音樂靠前面連音樂寫的那次。那次沒寫進去（例：空間不夠），草稿裡的流程就缺音樂：連音樂再寫一次（codex 審查）；
-		// 排在同一次後面的已經重寫了（連音樂寫的換了一次），就等那次，不再重寫（#446）
-		else if (musicWrite)
-			done = Promise.all([done, musicWrite.done]).then(([ok, musicOk]) => {
-				if (!ok || musicOk) return ok;
-				const again = this.#musicWrite;
-				return again !== musicWrite && again?.id === id ? again.done : this.#rewriteDraft(id);
-			});
-		this.#lastWrite = { id, done };
-		if (!(await done)) {
-			// 沒存進去：不知道草稿裡有什麼音樂了，下次連音樂一起寫
-			this.#forgetDraft(id);
-			return false;
-		}
+		return this.#draftWriter.write(id, bytes, music, flow);
+	}
+
+	async #afterDraftSaved(id: string) {
+		const store = this.#editor.adapters.draftStore;
 		try {
 			this.#draftsChanged();
-			if (this.#countedDraftId === id) return true;
+			if (this.#countedDraftId === id) return;
 			this.#countedDraftId = id;
 			const oldestFirst = newestFirst((await store.list()).filter((d) => d.id !== id)).reverse();
 			const extra = oldestFirst.length - (MAX_DRAFTS - 1);
-			if (extra <= 0) return true;
+			if (extra <= 0) return;
 			const loaded = await Promise.all(oldestFirst.map((d) => store.load(d.id)));
 			// 讀不出來的也算沒改過（反正打不開）
 			const unchanged = oldestFirst.filter((d, i) => !loaded[i] || draftUnchanged(d.id, loaded[i].bytes));
@@ -1676,14 +1642,6 @@ export class FlowFile {
 		} catch {
 			// 草稿只是保險
 		}
-		return true;
-	}
-
-	/** 草稿裡缺音樂（連音樂寫的那次失敗了）：還開著這支就把現在的流程連音樂再寫一次，回傳寫進去了沒。 */
-	#rewriteDraft(id: string): Promise<boolean> {
-		if (id !== this.#draftId || !this.#editor.session.flow || !this.ownsDraft) return Promise.resolve(false);
-		this.#forgetDraft(id);
-		return this.#saveDraftNow();
 	}
 
 	/** 這支流程（草稿 id）有改過沒存的草稿（跟檔案不一樣、打得開）就給它，沒有是 null。讀不到就當作沒有。 */
@@ -1691,31 +1649,16 @@ export class FlowFile {
 		try {
 			const d = await this.#editor.adapters.draftStore.load(id);
 			// 草稿就是這個檔本身（開過、沒改）：記下來，再開同一個檔不重寫草稿、「最後改」不變（B27）
-			if (d && fileDraftId(d.bytes) === id) this.#knowDraft(d, null);
+			if (d && fileDraftId(d.bytes) === id) this.#draftWriter.remember(d, null);
 			const r = d && fileDraftId(d.bytes) !== id ? readFlowFile(d.bytes) : null;
 			if (d && r?.kind === 'ok') {
-				this.#knowDraft(d, r.flow);
+				this.#draftWriter.remember(d, r.flow);
 				return d;
 			}
 		} catch {
 			// 草稿只是保險
 		}
 		return null;
-	}
-
-	/**
-	 * 讀到一份草稿（要打開它）：記下它另外存了哪些音樂、流程的內容（flow；整包存的那個檔是 null）。
-	 * 打開後沒換音樂就不再寫音樂（重新整理後馬上改、馬上再重新整理也寫得完，B02）；什麼都沒改就不再寫（B27）。
-	 */
-	#knowDraft(d: Draft, flow: Flow | null) {
-		this.#stored = { id: d.id, music: musicKey(d.music), flow };
-		this.#lastWrite = null;
-		this.#musicWrite = null;
-	}
-
-	/** 清掉了這支流程的草稿：它另外存的音樂、內容也沒了。 */
-	#forgetDraft(id: string) {
-		if (this.#stored?.id === id) this.#stored = null;
 	}
 
 	/** 丟掉一支流程的草稿：先看別的分頁，有分頁正在編它就不丟。 */
@@ -1726,7 +1669,7 @@ export class FlowFile {
 
 	/** 清掉一支流程的草稿（不問）。清不了就算了。 */
 	#clearDraft(id: string): Promise<void> {
-		this.#forgetDraft(id);
+		this.#draftWriter.forget(id);
 		return this.#editor.adapters.draftStore
 			.clear(id)
 			.then(() => {
