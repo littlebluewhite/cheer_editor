@@ -549,8 +549,9 @@ export class CloudSteps {
 	 * 是打開的人、這個分頁是換人了的：再連一次（連上了照舊能改、能記）。
 	 */
 	async #lookWhoIsHere() {
+		const connection = this.#connection;
 		const here = (await this.#keep?.store.signedInHere())?.me.id;
-		if (this.#closed || here === undefined || this.#room.me === undefined) return;
+		if (this.#closed || connection !== this.#connection || here === undefined || this.#room.me === undefined) return;
 		if (here === this.#room.me) {
 			if (this.switched) this.#room.retry();
 		} else if (this.offline || this.newVersion) this.#switch();

@@ -714,6 +714,27 @@ describe('開著的分頁換別人登入了（#447）：只能看，什麼都不
 		expect(s.offline.of('c1')!.records.length).toBe(1);
 	});
 
+	it('回到前景時讀到的舊登入者，不會鎖住後來本人重連的分頁', async () => {
+		const s = await openWith('editor');
+		const gate = Promise.withResolvers<void>();
+		const read = s.offline.store.signedInHere;
+		s.offline.store.signedInHere = async () => {
+			s.offline.store.signedInHere = read;
+			await gate.promise;
+			return { me: { id: 3, email: chen.email, name: chen.name, isAdmin: false }, cloudIds: ['c1'] };
+		};
+		window.dispatchEvent(new Event('focus'));
+		s.network('offline');
+		s.network('online');
+		await settle();
+		s.network('offline');
+		gate.resolve();
+		await settle();
+		await recordOne();
+		expect(dayRow('第 1 組 小美')).toEqual(['✓··沒傳']);
+		expect(s.offline.of('c1', 1)?.records).toHaveLength(1);
+	});
+
 	it('登入過期、沒有別人登入：回到分頁照舊能看、能記', async () => {
 		const s = await openWith('editor');
 		s.network('expired');
