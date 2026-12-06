@@ -469,8 +469,8 @@ export class FlowFile {
 	 */
 	async openCloud(id: string, refresh = false, requested = () => true, first: OfflineCopy | null = null) {
 		const previous = this.cloudId === id ? this.cloud : null;
-		const sameConnection = previous?.refreshGuard();
-		const still = () => requested() && (sameConnection?.() ?? true);
+		const sameConnection = previous?.connectionGuard();
+		const still = () => requested() && !previous?.switched && (sameConnection?.() ?? true);
 		const { server, offline: store } = this.#editor.adapters;
 		let found: CloudFlow | null | 'deleted' = null;
 		let copy: OfflineCopy | null = first;

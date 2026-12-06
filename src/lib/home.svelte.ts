@@ -31,6 +31,7 @@ export class Home {
 	#sending: Promise<void> | null = null;
 	/** 正在問登入的是誰（load）。 */
 	#loading: Promise<void> | null = null;
+	#accountRequest = 0;
 
 	constructor(editor: Editor) {
 		this.#editor = editor;
@@ -98,11 +99,19 @@ export class Home {
 
 	async #load() {
 		const { server, offline } = this.#editor.adapters;
+		const request = ++this.#accountRequest;
+		const cloud = this.#editor.file.cloud;
+		const current = cloud?.connectionGuard();
 		const askedOnline = this.#editor.online;
 		const me = await server.me();
 		const unreachable = me === undefined && !(askedOnline && this.#editor.online);
-		this.#account = me ?? (unreachable ? ((await offline.signedInHere())?.me ?? null) : null);
-		if (me) this.#signedOutWhy = '';
+		const account = me ?? (unreachable ? ((await offline.signedInHere())?.me ?? null) : null);
+		if (request !== this.#accountRequest || (current && !current())) return;
+		this.#account = account;
+		if (me) {
+			this.#signedOutWhy = '';
+			if (cloud && !cloud.switched) cloud.confirmRecorder(me.id);
+		}
 	}
 
 	/**
