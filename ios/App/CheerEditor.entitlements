@@ -5,6 +5,7 @@
 	<key>com.apple.developer.associated-domains</key>
 	<array>
 		<string>webcredentials:littlebluewhite.com</string>
+		<string>applinks:littlebluewhite.com</string>
 	</array>
 </dict>
 </plist>

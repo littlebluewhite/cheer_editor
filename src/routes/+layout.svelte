@@ -20,11 +20,14 @@
 		if (host().shell.inApp) host().shell.send('ready').catch(() => {});
 	});
 	// App：從「檔案」、分享選單交來流程檔時停在別頁（使用說明、帳號、登入…）：回編輯器，編輯器一開就拿那個檔打開（#384）
-	onMount(() =>
-		host().shell.on('fileOpened', () => {
+	// 點分享連結打開 App 時停在別頁也一樣：回編輯器，編輯器一開就拿那條連結打開
+	onMount(() => {
+		const toEditor = () => {
 			if (page.route.id !== '/') void goto(resolve('/'));
-		})
-	);
+		};
+		const stops = [host().shell.on('fileOpened', toEditor), host().shell.on('linkOpened', toEditor)];
+		return () => stops.forEach((stop) => stop());
+	});
 </script>
 
 {@render children()}

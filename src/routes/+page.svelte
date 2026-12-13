@@ -155,7 +155,7 @@
 	/** App：殼下載好新網頁後，回到首頁才換上（#lib/web-update.js）。打開 App 還在回上次那支、還在開交來的檔不算閒著：不在開到一半時重新載入（#379、#384） */
 	const webUpdate = followWebUpdate(
 		host().shell,
-		() => !session.flow && !editor.hasUnsavedWork && !editor.file.reopening && !editor.file.handingFile
+		() => !session.flow && !editor.hasUnsavedWork && !editor.file.reopening && !editor.file.openingShellItem
 	);
 	onMount(() => webUpdate.stop);
 	$effect(() => {

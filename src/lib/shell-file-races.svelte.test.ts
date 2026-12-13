@@ -127,12 +127,12 @@ describe('兩個檔一前一後交來（#384）', () => {
 		hand({ name: '全國賽.cheer', target: 'b', bytes: writeFlowFile(contest(), {}) });
 		await settle();
 		expect(session.flow?.name).toBe('練習');
-		expect(editor.file.handingFile).toBe(true);
+		expect(editor.file.openingShellItem).toBe(true);
 		decoding.resolve();
 		await settle();
 		expect(session.flow?.name).toBe('全國賽');
 		expect(asked).toHaveLength(1);
-		expect(editor.file.handingFile).toBe(false);
+		expect(editor.file.openingShellItem).toBe(false);
 		session.change(flowOf(renameFlow(session.flow!, '全國賽改')));
 		await editor.file.save();
 		await settle();
@@ -210,7 +210,7 @@ describe('還在問「丟掉修改」時又交來一個檔（#384 審查）', ()
 		await editor.file.answer('save');
 		await settle();
 		expect(editor.file.askingToOpen).toBe(true);
-		expect(editor.file.handingFile).toBe(true);
+		expect(editor.file.openingShellItem).toBe(true);
 		await editor.file.answer('cancel');
 		await settle();
 		expect(session.flow?.name).toBe('練習二');
@@ -256,7 +256,7 @@ describe('交檔時還有沒存的東西（#384）', () => {
 		hand({ name: '全國賽.cheer', bytes: writeFlowFile(contest(), {}) });
 		await settle();
 		expect(asked).toHaveLength(1);
-		expect(editor.file.handingFile).toBe(true);
+		expect(editor.file.openingShellItem).toBe(true);
 		expect(editor.file.asking).toBe(false);
 		asked[0].stay();
 		await settle();
@@ -271,7 +271,7 @@ describe('交檔時還有沒存的東西（#384）', () => {
 		await editor.file.answer('discard');
 		await settle();
 		expect(session.flow?.name).toBe('全國賽');
-		expect(editor.file.handingFile).toBe(false);
+		expect(editor.file.openingShellItem).toBe(false);
 		disconnect();
 	});
 
@@ -291,7 +291,7 @@ describe('交檔時還有沒存的東西（#384）', () => {
 		discard();
 		await settle();
 		expect(session.flow?.name).toBe('練習用');
-		expect(editor.file.handingFile).toBe(false);
+		expect(editor.file.openingShellItem).toBe(false);
 		disconnect();
 	});
 
@@ -488,10 +488,10 @@ describe('選檔畫面還開著時從「檔案」交來檔（#384 審查）', ()
 		const { editor } = testEditor(null);
 		const disconnect = editor.file.connect();
 		await flush();
-		expect(editor.file.handingFile).toBe(true);
+		expect(editor.file.openingShellItem).toBe(true);
 		reading.resolve(null);
 		await settle();
-		expect(editor.file.handingFile).toBe(false);
+		expect(editor.file.openingShellItem).toBe(false);
 		disconnect();
 	});
 });

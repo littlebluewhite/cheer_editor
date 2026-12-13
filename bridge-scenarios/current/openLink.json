@@ -1,0 +1,30 @@
+{
+  "about": "點分享連結打開 App（萬用連結）：網站的 apple-app-site-association 只認首頁的 #share=…，系統把網址交給 App。殼只拆出連結的那串字，網頁照分享連結的規則打開（有權限照權限，沒有只能看）。App 開著就說 linkOpened，網頁再拿（takeOpenedLink）；App 剛打開，網頁一開始就先拿，拿到就開它，不開上次那支。拿過就沒了：重新載入不會又打開。",
+  "scenarios": [
+    {
+      "name": "App 開著時點分享連結：殼說一聲，網頁拿那條連結打開",
+      "boot": {
+        "shellVersion": "0.1.0",
+        "shellBuild": 1,
+        "features": ["openLink"]
+      },
+      "steps": [
+        { "from": "web", "name": "takeOpenedLink", "reply": null },
+        { "from": "shell", "name": "linkOpened" },
+        { "from": "web", "name": "takeOpenedLink", "reply": "share-1" }
+      ]
+    },
+    {
+      "name": "點分享連結打開 App：網頁一開始先拿那條連結；拿過就沒了，重新載入不會又打開",
+      "boot": {
+        "shellVersion": "0.1.0",
+        "shellBuild": 1,
+        "features": ["openLink"]
+      },
+      "steps": [
+        { "from": "web", "name": "takeOpenedLink", "reply": "share-1" },
+        { "from": "web", "name": "takeOpenedLink", "reply": null }
+      ]
+    }
+  ]
+}

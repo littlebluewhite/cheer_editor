@@ -13,6 +13,12 @@ final class ShellViewController: UIViewController {
         context?.openFile?.handOver(url, inPlace: inPlace)
     }
 
+    /// 點分享連結打開 App（萬用連結）：交給網頁照分享連結打開。不是分享連結、App 裡沒有網頁就不理。
+    func openLink(_ url: URL) {
+        loadViewIfNeeded()
+        context?.openLink?.handOver(url)
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         // 網頁沒有深色模式：邊邊一直是淺的底色，狀態列的字也一直用深色（#376）

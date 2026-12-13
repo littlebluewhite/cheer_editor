@@ -37,6 +37,10 @@ final class ScenarioShell {
     var picked: URL?
     private(set) lazy var openFile = OpenFilePart(outbox: outbox, pick: { self.picked }, places: places)
 
+    // 點分享連結打開 App：情境裡點的連結（openLink.json 的 share-1）
+    let sharedLink = URL(string: "https://littlebluewhite.com/#share=share-1")!
+    private(set) lazy var openLink = OpenLinkPart(site: SiteAddress.production, outbox: outbox)
+
     // #385：原地打開的檔、存檔畫面存的都放這個資料夾（書籤是檔名）；askWhere 是存檔畫面（nil 是按取消）
     let fileFolder = handedFile("x").deletingLastPathComponent()
     private(set) lazy var places = FilePlaces.forScenario(folder: fileFolder)
@@ -101,6 +105,9 @@ final class ScenarioShell {
             // #384
             openFile,
 
+            // 點分享連結打開 App
+            openLink,
+
             // #385
             saveFile,
 
@@ -134,6 +141,9 @@ final class ScenarioShell {
             // #384：「檔案」點了 .cheer
             ("fileOpened", { self.openFile.handOver(handedFile("全國賽.cheer")) }),
 
+            // 點分享連結打開 App：App 開著時點了
+            ("linkOpened", { self.openLink.handOver(self.sharedLink) }),
+
             // #388：照 route.script 換下一個喇叭
             ("speakerChanged", { self.route.change() }),
 
@@ -150,6 +160,9 @@ final class ScenarioShell {
             // #384：點流程檔打開 App（網頁還沒起來就交了）；選檔畫面選了 .zip
             ("點流程檔打開 App：網頁一開始先拿那個檔；拿過就沒了，重新載入不會又打開", { self.openFile.handOver(handedFile("全國賽.cheer")) }),
             ("App 裡按「開啟流程檔」：殼叫出選檔畫面，選了回那個檔", { self.picked = self.inFolder("全國賽.zip") }),
+
+            // 點分享連結打開 App（網頁還沒起來就交了）
+            ("點分享連結打開 App：網頁一開始先拿那條連結；拿過就沒了，重新載入不會又打開", { self.openLink.handOver(self.sharedLink) }),
 
             // #385：「檔案」點了 .cheer（原檔）；App 關掉再開時那個檔還在；存檔畫面按取消
             ("從「檔案」打開的流程檔：存檔蓋回原本那個檔，不問存到哪", { self.openFile.handOver(self.inFolder("全國賽.cheer"), inPlace: true) }),

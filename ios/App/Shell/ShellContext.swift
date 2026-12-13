@@ -18,6 +18,9 @@ final class ShellContext {
     /// 「檔案」、分享選單交給 App 的檔交給它（#384，SceneDelegate 用）。ShellParts 建好那一塊才有。
     var openFile: OpenFilePart?
 
+    /// 點分享連結打開 App 時交給它（SceneDelegate 用）。ShellParts 建好那一塊才有。
+    var openLink: OpenLinkPart?
+
     func webSaidReady() {
         onReady.forEach { $0() }
     }

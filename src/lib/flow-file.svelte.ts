@@ -45,6 +45,7 @@ import { isNarrowScreen } from '#lib/editor-layout.js';
 import { loadLastFlow, loadSaveTarget, loadTabFlow, saveLastFlow, saveSaveTarget, saveTabFlow } from '#lib/local-settings.js';
 import { SETTINGS_FEATURE } from '#lib/shell-settings.js';
 import { OPEN_FILE_FEATURE, takeOpenedFile } from '#lib/shell-open-file.js';
+import { OPEN_LINK_FEATURE, takeOpenedLink } from '#lib/shell-open-link.js';
 import { SAVE_FILE_FEATURE, shareFlowFile } from '#lib/shell-save-file.js';
 import { m } from '#lib/paraglide/messages.js';
 
@@ -114,8 +115,10 @@ export class FlowFile {
 	#reopening = $state(host().shell.can(SETTINGS_FEATURE) && loadLastFlow() !== '');
 	/** 打開時讀草稿、開交來的檔（#384）：還沒做完時殼又交來檔，排在後面開。 */
 	#handing: Promise<unknown> = Promise.resolve();
-	/** 正在開殼交來的檔（拿到了、還沒開好或還在問）：App 換新網頁要等它（#384 審查）。 */
-	#handingFile = false;
+	/** 正在開殼交來的檔或分享連結（拿到了、還沒開好或還在問）：App 換新網頁要等它（#384 審查）。 */
+	#openingShellItem = false;
+	/** 殼交來第幾條分享連結：還在讀的舊的那條不蓋掉後點的。 */
+	#linkTurn = 0;
 
 	/** 給編輯器的流程算從檔案開的。 */
 	constructor(editor: Editor) {
@@ -183,13 +186,15 @@ export class FlowFile {
 		});
 		// 從「檔案」、分享選單交給開著的 App 的流程檔（#384）：殼說一聲，拿來照開檔的規則打開（有沒存的修改先問）。
 		// 一個一個開：等打開時回上次那支、前一個交來的檔（可能還在問）開完了才拿，不蓋掉還在問的、也不被慢的蓋過
-		const stopFiles = host().shell.on('fileOpened', () => {
-			const open = () => this.#openHandedFile();
+		const enqueue = (open: () => Promise<boolean>) => {
 			this.#handing = this.#handing.then(open, open);
-		});
+		};
+		const stopFiles = host().shell.on('fileOpened', () => enqueue(() => this.#openHandedFile()));
+		const stopLinks = host().shell.on('linkOpened', () => enqueue(() => this.#openHandedLink()));
 		return () => {
 			stopHearing();
 			stopFiles();
+			stopLinks();
 			// 首頁剛丟掉、還能復原的那支（換到別的頁面，例：登入）：結束復原期間。
 			void this.finishDiscard(false);
 			this.pageClosed();
@@ -468,7 +473,7 @@ export class FlowFile {
 	 * still：拿完了要換上之前再問一次還要不要（傳上雲端時又改了就不換）；打不開時不要了也不說（留著回首頁會看到舊的錯誤）。
 	 * first：先開這份離線副本，不先問伺服器（App 打開上次那支，#383）：先當斷著（只能看、能記），連上了就換成最新的。
 	 */
-	async openCloud(id: string, refresh = false, requested = () => true, first: OfflineCopy | null = null) {
+	async openCloud(id: string, refresh = false, requested = () => true, first: OfflineCopy | null = null, fromLink = false) {
 		const previous = this.cloudId === id ? this.cloud : null;
 		const sameConnection = previous?.connectionGuard();
 		const still = () => requested() && !previous?.switched && (sameConnection?.() ?? true);
@@ -519,6 +524,7 @@ export class FlowFile {
 			? await previous.unsentForRefresh(owner ?? undefined)
 			: await UnsentJournal.open(store, id, owner ?? undefined);
 		if (!unsent || !still()) return;
+		if (fromLink && this.ownsDraft && (!(await this.#saveBeforeLeaving()) || !still())) return;
 		const flow = unsent.pending ? withUnsent(fromServer, unsent.pending) : fromServer;
 		// 被新版擋住後換成最新的（#368）：換上的那支打招呼回答前也照樣擋住
 		const newVersion = this.cloud?.newVersion ?? false;
@@ -591,8 +597,9 @@ export class FlowFile {
 	 * 用分享連結打開（網址 #share=…）：已經登入、有權限的人照自己的權限打開（跟從首頁點的一樣）；
 	 * 沒有權限的只拿到編排（沒有紀錄），只能看：不連房間、沒有草稿。連結關了、換了，首頁說打不開。
 	 * 還在讀就換了另一條連結：這條讀到的（流程、打不開）都不用，只開最後那條（codex 審查）。
+	 * still：讀好了、要換上前最後再看一次，回 false 就不開（殼交來的連結）。
 	 */
-	async openLink(token: string) {
+	async openLink(token: string, still = () => true) {
 		const server = this.#editor.adapters.server;
 		const run = (this.#linkRun = {});
 		const stale = () => this.#linkRun !== run;
@@ -610,10 +617,11 @@ export class FlowFile {
 			this.#openError = m.file_link_dead();
 			return;
 		}
-		if (found.role) return this.openCloud(found.id, false, () => !stale());
+		if (found.role) return this.openCloud(found.id, false, () => !stale() && still(), null, true);
 		const flow = found.flow as Flow;
 		const music = await this.#editor.readMusic(await this.#cloudAudio(flow, (audioId) => server.linkAudioBytes(token, audioId)));
-		if (stale()) return;
+		if (stale() || !still()) return;
+		if (this.ownsDraft && (!(await this.#saveBeforeLeaving()) || stale() || !still())) return;
 		this.#start(flow, 'cloud', newDraftId(), music);
 		this.#source = { kind: 'link', id: found.id, openedAt: Date.now() };
 		this.#rememberLast();
@@ -921,7 +929,7 @@ export class FlowFile {
 			// 還在讀草稿（打開時）也照寫改過沒存的：草稿 id 是這支自己的，蓋不到別支；不寫回首頁就丟了（codex 審查）
 			else if (this.#draftChecked || (how === 'home' && this.ownsDraft)) {
 				// 回首頁不問（U10）：改過沒存的、剛新建不在檔案裡的只留在草稿裡，等寫進去才走（codex 審查）
-				if (how === 'home' && this.ownsDraft) return void this.#homeAfterDraft(then);
+				if (how === 'home' && this.ownsDraft) return void this.#saveBeforeLeaving(then);
 				void this.#saveDraftNow();
 			}
 			then();
@@ -932,11 +940,11 @@ export class FlowFile {
 	}
 
 	/**
-	 * 回首頁時改過沒存的：編輯器先凍住（savingHome，頁面擋掉點、按鍵、復原、存檔、選單），寫草稿，寫好了才回首頁（then）。
+	 * 回首頁或開分享連結前改過沒存的：編輯器先凍住（savingHome，頁面擋掉點、按鍵、復原、存檔、選單），寫草稿，寫好了才回首頁（home）或讓連結換上。
 	 * 寫不進去、10 秒還沒寫完：解開、留在原處、說一聲。凍住時點、按鍵都擋掉，但按回首頁前就按著的拖曳放開了還是會改流程：
 	 * 寫好時流程變了就再寫一次（還是凍著、一樣 10 秒內），寫好的是現在的樣子才回首頁（codex 審查）。
 	 */
-	async #homeAfterDraft(then: () => void) {
+	async #saveBeforeLeaving(home?: () => void) {
 		if (this.#savingHome) return;
 		const attempt = Symbol();
 		const session = this.#editor.session;
@@ -962,11 +970,12 @@ export class FlowFile {
 		this.#savingHome = null;
 		if (!session.flow || this.#draftId !== id) return;
 		// 沒寫進去（10 秒沒寫完的可能一直卡著）：不知道草稿裡有什麼了，再按回首頁重新寫，不再等這一次（codex 審查）
-		if (ok) then();
+		if (ok) home?.();
 		else {
 			this.#draftWriter.forget(id);
-			session.notice = m.file_draft_home_failed();
+			session.notice = home ? m.file_draft_home_failed() : m.link_draft_failed();
 		}
+		return ok;
 	}
 
 	/** 回首頁正在等草稿寫好：頁面把編輯器凍住、寫「存檔中…」。 */
@@ -1217,11 +1226,11 @@ export class FlowFile {
 	async #openHandedFile(): Promise<boolean> {
 		if (!host().shell.can(OPEN_FILE_FEATURE)) return false;
 		// 殼還在讀（例：iCloud 下載中）就算在開了：殼交出去就不留著，這時換新網頁要再交一次
-		this.#handingFile = true;
+		this.#openingShellItem = true;
 		try {
 			return await this.#takeHandedFile();
 		} finally {
-			this.#handingFile = false;
+			this.#openingShellItem = false;
 		}
 	}
 
@@ -1251,18 +1260,61 @@ export class FlowFile {
 		return true;
 	}
 
-	/** 殼交檔沒按鈕讓欄位失焦，拿到檔和換流程前各送出一次。還沒送到的編排不能丟。 */
-	#blockedBySteps(name: string) {
+	/** 殼交檔或連結沒按鈕讓欄位失焦，拿到檔和換流程前各送出一次。還沒送到的編排不能丟。 */
+	#blockedBySteps(name?: string) {
 		const { session, adapters } = this.#editor;
 		if (session.flow) adapters.pendingInput.flush();
 		const n = this.cloud?.unsent ?? 0;
-		if (n) session.notice = (n === 1 ? m.file_open_after_unsent_one : m.file_open_after_unsent)({ n, name });
+		if (n) session.notice = name === undefined
+			? (n === 1 ? m.link_open_after_unsent_one : m.link_open_after_unsent)({ n })
+			: (n === 1 ? m.file_open_after_unsent_one : m.file_open_after_unsent)({ n, name });
 		return n > 0;
 	}
 
-	/** 正在開殼交來的檔（還在解碼、還在問救回修改或丟掉修改）：不在這時換新網頁，不然要再交一次。 */
-	get handingFile(): boolean {
-		return this.#handingFile;
+	/**
+	 * 打開殼收著的分享連結（點分享連結打開 App）：照分享連結的規則（openLink）。直接換過去，不先問：
+	 * 本機流程等草稿存好再換。開著的雲端流程還有沒送到的步（說送到了再點一次）、
+	 * 全上表改過格子還開著（跟切頁一樣先問，丟掉才換）。殼不會、沒有連結回 false。
+	 */
+	async #openHandedLink(): Promise<boolean> {
+		if (!host().shell.can(OPEN_LINK_FEATURE)) return false;
+		this.#openingShellItem = true;
+		try {
+			const token = await takeOpenedLink(host().shell).catch(() => null);
+			if (!token) return false;
+			this.#reopening = false;
+			const turn = ++this.#linkTurn;
+			const { session } = this.#editor;
+			// 拿到連結時、讀好流程和音樂要換上時各看一次（讀的時候改的也算）。後來又點了別條：這條不開
+			const blocked = (left: PracticeLeave | null) => {
+				if (turn !== this.#linkTurn) return true;
+				if (this.#blockedBySteps()) return true;
+				const grid = session.practiceLeave;
+				if (grid && grid !== left) {
+					this.#askGrid(grid, () => void open(grid));
+					return true;
+				}
+				return false;
+			};
+			// 開著別支時打不開（連結關了、連不上）：首頁的錯誤看不到，改用提示說
+			const open = async (left: PracticeLeave | null) => {
+				await this.openLink(token, () => !blocked(left));
+				// 後來又點了別條（可能已經開好了）：這條打不開不說
+				if (turn !== this.#linkTurn) return;
+				if (!session.flow || !this.#openError) return;
+				session.notice = this.#openError;
+				this.#openError = '';
+			};
+			if (!blocked(null)) await open(null);
+			return true;
+		} finally {
+			this.#openingShellItem = false;
+		}
+	}
+
+	/** 正在開殼交來的檔、分享連結（還在解碼、還在問救回修改或丟掉修改）：不在這時換新網頁，不然要再交一次。 */
+	get openingShellItem(): boolean {
+		return this.#openingShellItem;
 	}
 
 	/** App 打開時正在回上次那支（還沒開好、還沒確定不見了）。 */
@@ -1321,6 +1373,10 @@ export class FlowFile {
 		// 點流程檔打開 App（#384）：開那個檔，不開上次那支。殼不會就不多等一下（網頁版照舊）
 		else if (host().shell.can(OPEN_FILE_FEATURE) && (await this.#openHandedFile())) {
 			// 開了交來的檔
+		}
+		// 點分享連結打開 App：開那條連結，不開上次那支。殼不會就不多等一下（網頁版照舊）
+		else if (host().shell.can(OPEN_LINK_FEATURE) && (await this.#openHandedLink())) {
+			// 開了交來的連結
 		}
 		else if (last.startsWith(CLOUD_LAST)) await this.#reopenCloud(last.slice(CLOUD_LAST.length));
 		else if (last) await this.#openDraft(last, true);
