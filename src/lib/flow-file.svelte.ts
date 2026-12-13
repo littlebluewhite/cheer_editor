@@ -78,8 +78,6 @@ export class FlowFile {
 	#openError = $state('');
 	/** 等教練回答「還沒存」：確定就做這件事（換流程，discard = 按的是「不存了」「不要了」）。open、changes、typed 見 Asking。 */
 	#asking = $state.raw<Asking | null>(null);
-	/** 等「還沒存」那題問完（答了、收掉、換成別題）的：殼交來的檔排隊開，前一個還在問就不拿下一個（#384 審查）。 */
-	#askedWaiters: (() => void)[] = [];
 	/** 取消目前全上表的離開提示，只釋放那次開檔保留的草稿。 */
 	#gridAsking: (() => void) | null = null;
 	/** 開檔時那個檔有改過沒存的草稿：等教練回答救回修改、用檔案、取消（answerDraft）。 */
@@ -322,7 +320,7 @@ export class FlowFile {
 	 * 打開流程檔的位元組。fileName = 從哪個檔開的（算已存）；null 是草稿救回來的，還算未存。
 	 * saver：存回那個檔的存檔薄層（沒有就第一次存檔時再建）。draftId：這支流程的草稿 id（沒給就照檔案算）。
 	 * 另一個分頁正在編這支流程就不開，說原因。打得開才問要不要丟掉現在的（#leave，U135）：打不開時說現在的流程沒動到。
-	 * blocked：換流程前最後再看一次，回 true 就不開（殼交來的檔，#384）。
+	 * handed：殼交來的檔名和已答應丟掉的全上表，等到換好或取消才拿下一檔。
 	 * read：已經拆過的（打開草稿時拆過一次，不再拆第二次，#379）。
 	 * musicLater：不等音樂解碼好就換上（回上次那支，先畫場地，#379）；解不開的音樂解完才說。
 	 */
@@ -331,7 +329,7 @@ export class FlowFile {
 		fileName: string | null,
 		saver: FileSaver | null = null,
 		draftId = fileDraftId(bytes),
-		blocked?: () => boolean,
+		handed?: { name: string; asked: PracticeLeave | null },
 		read?: ReadFlowFileResult,
 		musicLater = false,
 		stored?: { draft: Draft; flow: Flow | null } | null
@@ -356,7 +354,7 @@ export class FlowFile {
 		// 拿這支的鎖（沒有鎖的瀏覽器問別的分頁）：拿不到就是另一個分頁正在編（#444）
 		const release = await this.#tabs.reserve(draftId);
 		if (!release) return cannotOpen(m.file_other_tab());
-		let prompting = false;
+		let releaseOnAnswer = false;
 		try {
 			// 從檔案開的、這台電腦上有這個檔改過沒存的草稿（不是這個分頁正開著的）：先問，不蓋掉修改
 			if (fileName !== null && !(session.flow && draftId === this.#draftId)) {
@@ -369,17 +367,13 @@ export class FlowFile {
 					});
 					if (choice === 'cancel') return;
 					// 救回修改：App 裡存檔照樣蓋回這個檔（殼給的書籤，#385）；電腦上的 Chrome、Edge 照舊第一次存檔問存到哪
-					if (choice === 'draft') return await this.#openBytes(withMusic(changed.bytes, changed.music), null, saver?.remembered ? saver : null, draftId, blocked, undefined, false, stored);
+					if (choice === 'draft') return await this.#openBytes(withMusic(changed.bytes, changed.music), null, saver?.remembered ? saver : null, draftId, handed, undefined, false, stored);
 				}
 			}
 			// 檔案裡的音樂解碼好（這個瀏覽器解不開的標成壞的），換流程時換上
 			const later = musicLater ? this.#editor.musicLater(r.audio) : null;
 			const music = later ? later.music : await this.#editor.readMusic(r.audio);
-			if (blocked?.()) return;
-			// 殼交來的檔：全上表 blocked 剛問過了（答應丟掉的那張），#leave 不再問
-			const asked = blocked ? session.practiceLeave : null;
-			prompting = true;
-			this.#leave('open', () => {
+			const start = () => {
 				if (stored) this.#draftWriter.remember(stored.draft, stored.flow);
 				// 新建後沒改過的草稿（#406）：跟剛建好一樣，不算未存（不在檔案裡）
 				this.#start(r.flow, fileName !== null ? 'file' : asCreated(r.flow, draftId) ? 'new' : 'draft', draftId, music, saver);
@@ -397,7 +391,14 @@ export class FlowFile {
 				const said = parts.filter((x): x is string => !!x);
 				session.notice = said.length ? joinNotes(said) : '';
 				if (r.missingSegmentIds.length) this.#noteMissing();
-			}, asked, release);
+			};
+			// 網頁版交給提示接手保留，殼另等當次提示結束才取下一檔。
+			if (handed) {
+				await new Promise<void>((resolve) => this.#leave('open', start, handed.asked, resolve, handed.name));
+			} else {
+				releaseOnAnswer = true;
+				this.#leave('open', start, null, release);
+			}
 			// 音樂後來才解碼好（不等它）：還是這支流程的音樂才說有解不開的
 			void later?.decoded.then(() => {
 				if (this.#editor.music === music && music.hasBroken && !r.missingSegmentIds.length) {
@@ -405,7 +406,7 @@ export class FlowFile {
 				}
 			});
 		} finally {
-			if (!prompting) release();
+			if (!releaseOnAnswer) release();
 		}
 	}
 
@@ -959,24 +960,11 @@ export class FlowFile {
 	 * 全上表改過格子（session.practiceLeave，不在草稿裡）：回首頁也先問那一句，丟掉才往下（新建、開檔接著問存不存，#445）；
 	 * asked：答應丟掉的那張，表還沒收掉也不再問。
 	 */
-	#leave(how: Leave, then: () => void, asked: PracticeLeave | null = null, done?: () => void) {
+	#leave(how: Leave, then: () => void, asked: PracticeLeave | null = null, done?: () => void, handedName?: string) {
+		if (handedName !== undefined && this.#blockedBySteps(handedName)) return done?.();
 		const grid = this.#editor.session.practiceLeave;
 		if (grid && grid !== asked) {
-			// 表問的時候開檔拿著的鎖不放（#444）：答了才放，丟掉的接著問存不存、換流程，都還拿著
-			this.#gridAsking?.();
-			const cancel = () => {
-				if (this.#gridAsking !== cancel) return;
-				this.#gridAsking = null;
-				done?.();
-				this.#wake();
-			};
-			this.#gridAsking = cancel;
-			return grid(() => {
-				if (this.#gridAsking !== cancel) return;
-				this.#gridAsking = null;
-				this.#leave(how, then, grid, done);
-				this.#wake();
-			}, cancel);
+			return this.#askGrid(grid, () => this.#leave(how, then, grid, done, handedName), done);
 		}
 		const asking = this.#losing(how);
 		const go = (discard: boolean) => {
@@ -1066,7 +1054,9 @@ export class FlowFile {
 	) {
 		const editor = this.#editor;
 		// 換上了別支（例：選檔畫面選到的）：還在問的「丟掉修改」是問上一支的，收掉（交來的檔不卡在排隊）
+		this.#gridAsking?.();
 		if (this.#asking) this.#ask(null);
+		this.answerDraft('cancel');
 		this.#savingHome = null;
 		// 剛建好的不算未存（沒改過就換別的不用問），但不在檔案裡，照樣存草稿
 		// 草稿 id 先換：session 換流程時就跟別的分頁說正在編的是這支
@@ -1154,21 +1144,22 @@ export class FlowFile {
 		asking.then(choice === 'discard');
 	}
 
-	/** 換上（或收掉）「還沒存」那題：在等上一題問完的接著做。 */
 	#ask(next: Asking | null, accepted = false) {
 		if (!accepted) this.#asking?.cancel?.();
 		this.#asking = next;
-		this.#wake();
 	}
 
-	/** 叫醒在等問完的：各自再看一次還有沒有在問。 */
-	#wake() {
-		for (const done of this.#askedWaiters.splice(0)) done();
-	}
-
-	/** 「還沒存」那題、全上表那題（#445）都問完了（沒在問就是現在）。 */
-	async #asked(): Promise<void> {
-		while (this.#asking || this.#gridAsking) await new Promise<void>((done) => this.#askedWaiters.push(done));
+	/** 換題就取消前一次，遲到的回答不影響下一次開檔保留的草稿。 */
+	#askGrid(grid: PracticeLeave, go: () => void, stay?: () => void) {
+		this.#gridAsking?.();
+		const answer = (next?: () => void) => {
+			if (this.#gridAsking !== cancel) return;
+			this.#gridAsking = null;
+			next?.();
+		};
+		const cancel = () => answer(stay);
+		this.#gridAsking = cancel;
+		grid(() => answer(go), cancel);
 	}
 
 	/** 開檔時那個檔有改過沒存的草稿：問教練的那支流程（名字、草稿什麼時候存的）。沒在問是 null。 */
@@ -1301,31 +1292,24 @@ export class FlowFile {
 		if (!handed) return false;
 		const { file, target } = handed;
 		this.#reopening = false;
-		// 拿到檔時、換流程前（解碼音樂要等一下）各看一次：沒按鈕讓欄位失去焦點，打了還沒送出的字先送出（之後照「開別支」先問）；
-		// 開著的雲端流程還有沒送到的步：換掉就不見了（回首頁會先問，這裡沒有那個框），先不開，送到了再點一次。
-		// 全上表改過格子還開著（解碼時才改的也算）：跟切頁一樣先問，丟掉才從頭開（按取消就不開）；left：答應丟掉的那張，那張不再問（又開了別張照樣問）
-		type Guard = (go: () => void) => void;
-		const blocked = (left: Guard | null) => {
-			const { session, adapters } = this.#editor;
-			if (session.flow) adapters.pendingInput.flush();
-			const unsent = this.cloud?.unsent ?? 0;
-			if (unsent) session.notice = (unsent === 1 ? m.file_open_after_unsent_one : m.file_open_after_unsent)({ n: unsent, name: file.name });
-			if (unsent > 0) return true;
-			const leave = session.practiceLeave;
-			if (!leave || leave === left) return false;
-			leave(() => void open(leave));
-			return true;
-		};
-		// 「檔案」點的原檔：存檔蓋回它（#385）
-		const open = async (left: Guard | null) => {
-			const saver = target ? this.#editor.adapters.createSaver(target) : null;
-			await this.#openBytes(new Uint8Array(await file.arrayBuffer()), file.name, saver, undefined, () => blocked(left));
-		};
-		if (blocked(null)) return true;
-		await open(null);
-		// 要先問「還沒存」：問完了才拿下一個交來的檔，不換掉還在問的這一題
-		await this.#asked();
+		if (this.#blockedBySteps(file.name)) return true;
+		const asked = this.#editor.session.practiceLeave;
+		if (asked) {
+			const discard = await new Promise<boolean>((resolve) => this.#askGrid(asked, () => resolve(true), () => resolve(false)));
+			if (!discard) return true;
+		}
+		const saver = target ? this.#editor.adapters.createSaver(target) : null;
+		await this.#openBytes(new Uint8Array(await file.arrayBuffer()), file.name, saver, undefined, { name: file.name, asked });
 		return true;
+	}
+
+	/** 殼交檔沒按鈕讓欄位失焦，拿到檔和換流程前各送出一次。還沒送到的編排不能丟。 */
+	#blockedBySteps(name: string) {
+		const { session, adapters } = this.#editor;
+		if (session.flow) adapters.pendingInput.flush();
+		const n = this.cloud?.unsent ?? 0;
+		if (n) session.notice = (n === 1 ? m.file_open_after_unsent_one : m.file_open_after_unsent)({ n, name });
+		return n > 0;
 	}
 
 	/** 正在開殼交來的檔（還在解碼、還在問救回修改或丟掉修改）：不在這時換新網頁，不然要再交一次。 */
