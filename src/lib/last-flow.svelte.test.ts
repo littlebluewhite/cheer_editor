@@ -427,6 +427,9 @@ describe('上次那支是雲端流程', () => {
 		await settle();
 		expect(editor.file.source.kind).toBe('offline');
 		expect(session.flow?.name).toBe(libSample().name);
+		// 等連線的時候，另一頁又打開第二支。第一支只更新內容，不改打開順序。
+		s.state.flows.push({ ...s.state.flows[0], id: 'c2' });
+		await s.editor.file.openCloud('c2');
 		s.releaseRoom();
 		await settle();
 		expect(editor.file.source.kind).toBe('cloud');
@@ -434,6 +437,7 @@ describe('上次那支是雲端流程', () => {
 		gate.resolve();
 		await settle();
 		expect(s.offline.copy('c1')).toMatchObject({ name: '全國賽', step: 1 });
+		expect(s.offline.copyIds()).toEqual(['c1', 'c2']);
 	});
 
 	it('還沒連上那一下記的：連上後傳上去，只有一筆', async () => {

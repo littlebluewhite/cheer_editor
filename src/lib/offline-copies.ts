@@ -69,7 +69,7 @@ export class OfflineCopies {
 		const old = copies.find((c) => c.flowId === id);
 		if (file.source !== source || steps.switched || home.account === null) return;
 		if (home.account && home.account.id !== steps.recorderId) return;
-		const openedAt = open
+		const openedAt = open && !open.refresh
 			? Math.max(Date.now(), ...copies.filter((c) => c.flowId !== id).map((c) => c.openedAt + 1))
 			: old?.openedAt;
 		if (openedAt === undefined) return;
