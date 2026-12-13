@@ -18,7 +18,6 @@ import {
 	putRecords,
 	readFlowFile,
 	segmentSpans,
-	takeRecords,
 	totalSeconds,
 	writeFlowFile,
 	type Attempt,
@@ -35,8 +34,8 @@ import { DraftWriter } from '#lib/file/draft-writer.js';
 import { flowFileName, type FileSaver, type PickedFile, type SaveOutcome } from '#lib/file/save.js';
 import type { Editor } from '#lib/editor.svelte.js';
 import { MAX_CLOUD_AUDIO_BYTES, type MusicLibrary } from '#lib/music-library.svelte.js';
-import { OfflineAudio } from '#lib/offline-audio.js';
-import { copiesToDrop, myUnsent, unsentCount, type OfflineCopy } from '#lib/offline-store.js';
+import { OfflineCopies } from '#lib/offline-copies.js';
+import { myUnsent, type OfflineCopy } from '#lib/offline-store.js';
 import { cloudFailText, signedOutError, type CloudFlow } from '#lib/server-api.js';
 import { LOCAL, whatCanDo, type Abilities, type FlowSource } from '#lib/flow-source.js';
 import type { DroppedRecord } from '#lib/practice-rights.js';
@@ -53,11 +52,6 @@ import { m } from '#lib/paraglide/messages.js';
 const revokedText = (name: string) => m.file_revoked({ name });
 /** 流程被擁有者刪了回首頁時，黃條說的（#252）。byYou：我就是擁有者（在另一個分頁、另一台裝置刪的），寫「你（另一個分頁）」（#436 U145）。 */
 const deletedText = (name: string, byYou = false) => (byYou ? m.file_deleted_by_you : m.file_deleted)({ name });
-
-/** 伺服器拿到的雲端流程存成離線副本的樣子（時間之後填）。 */
-function copyOf(found: CloudFlow, name: string): Omit<OfflineCopy, 'savedAt' | 'openedAt'> {
-	return { flowId: found.id, name, role: found.role, step: found.step, flow: found.flow, records: found.records };
-}
 
 /** 上次那支是雲端流程時，記的是這個加流程的 id（#383；草稿 id 不會有冒號）。 */
 const CLOUD_LAST = 'cloud:';
@@ -441,6 +435,7 @@ export class FlowFile {
 
 	#closeCloud() {
 		this.cloud?.close();
+		this.#copies = null;
 		clearTimeout(this.#copyTimer);
 		if (this.#source.kind === 'link') this.#editor.session.readOnly = '';
 		this.#source = LOCAL;
@@ -511,9 +506,6 @@ export class FlowFile {
 		const audio = copy
 			? await store.copyAudio(id)
 			: await this.#cloudAudio(fromServer, (audioId) => (have[audioId] ? Promise.resolve(have[audioId]) : server.audioBytes(id, audioId)));
-		// 音樂跟離線副本存著的一樣：存離線副本時音樂不動
-		const sameAudio =
-			!!fromCopy && !copy && fromServer.audio.length === Object.keys(have).length && fromServer.audio.every((a) => a.id in have);
 		// App 打開時先開離線副本（first）：不等音樂解碼好，先畫場地（#379）
 		const music = first ? this.#editor.musicLater(audio).music : await this.#editor.readMusic(audio);
 		// 讀完音樂才讀這台存著的：等的時候別的分頁記的也拿到
@@ -536,37 +528,24 @@ export class FlowFile {
 		this.#start(flow, 'cloud', newDraftId(), music, null, !refresh);
 		const room = server.openRoom(id);
 		room.me = previous?.recorderId ?? owner ?? undefined;
-		const cloud = new CloudSteps(room, found.step, this.#editor.session, found.role, unsent, !!first);
+		const cloud = new CloudSteps(room, found.step, this.#editor.session, found.role, unsent, !!first, found.records);
 		if (newVersion) cloud.knownNewVersion();
 		this.#source = copy ? { kind: 'offline', id, steps: cloud, savedAt: copy.savedAt } : { kind: 'cloud', id, steps: cloud };
 		this.#rememberLast();
 		cloud.practice.recordedBy = Object.fromEntries(
 			found.records.flatMap((r) => (r.mine ? [] : [[(r.attempt as Attempt).id, r.by ?? '']]))
 		);
-		// 傳不上去了：這台存著的（沒傳的、離線副本）丟掉，回首頁說原因
-		const goneHome = (why: (name: string) => string) => () => {
+		const gone = (deleted: boolean) => {
 			const name = this.#editor.session.flow?.name ?? '';
-			cloud.forget();
-			void store.dropCopy(id);
-			this.#editor.session.open(null);
-			this.#revoked = joinSentences([why(name), m.file_copy_dropped()]);
+			const byYou = cloud.role === 'owner';
+			void this.#reviewLoss(cloud.lostRecords(), deleted ? name : undefined, byYou, () => {
+				void store.dropCopy(id);
+				this.#editor.session.open(null);
+				this.#revoked = joinSentences([deleted ? deletedText(name, byYou) : revokedText(name), m.file_copy_dropped()]);
+			});
 		};
-		const revoked = goneHome(revokedText);
-		// 被收回時還有沒傳的：先擋住列出來，按「知道了」才丟掉、回首頁
-		cloud.onrevoked = () => {
-			const rows = cloud.unsentRows;
-			if (rows.length) this.#lost = { rows, then: revoked };
-			else revoked();
-		};
-		// 我是擁有者：是我自己在另一個分頁、另一台裝置刪的（#436 U145）
-		const byYou = () => cloud.role === 'owner';
-		const deleted = goneHome((name) => deletedText(name, byYou()));
-		// 被刪掉時還有沒傳的：一樣先擋住列出來（框寫被刪掉了）
-		cloud.ondeleted = () => {
-			const rows = cloud.unsentRows;
-			if (rows.length) this.#lost = { rows, then: deleted, deleted: this.#editor.session.flow?.name ?? '', byYou: byYou() };
-			else deleted();
-		};
+		cloud.onrevoked = () => gone(false);
+		cloud.ondeleted = () => gone(true);
 		// 伺服器說我沒登入了（B15）：跟首頁一樣清掉登入狀態，開著的這支留著（只能看、能記），提示說原因（練習頁有自己那一條）
 		cloud.onsignedout = async () => {
 			await this.#editor.home.signedOut();
@@ -578,6 +557,7 @@ export class FlowFile {
 		// 從離線副本打開的：連上了就換成最新的
 		// 換上之前再問一次還開著這支（等的時候回首頁了就不換）
 		const stillOpen = () => this.cloud === cloud;
+		cloud.onconfirmed = () => this.#saveCopyLater();
 		cloud.onback = () => {
 			if (this.#source.kind === 'offline' && this.cloud === cloud) void this.openCloud(id, true, stillOpen);
 		};
@@ -589,70 +569,18 @@ export class FlowFile {
 			const now = this.#source;
 			if (lost && 'steps' in now && now.id === id && now.steps !== cloud) this.#editor.session.notice = (lost === 1 ? m.cloud_replaced_lost_one : m.cloud_replaced_lost)({ count: lost });
 		};
-		this.#copyAudio = new OfflineAudio();
-		await this.#keepCopy(
-			copy ?? { ...copyOf(found, flow.name), savedAt: Date.now(), openedAt: 0 },
-			audio,
-			!!copy || sameAudio,
-			stillOpen
-		);
+		this.#copies = new OfflineCopies(this.#editor);
+		await this.#copies.save({ found, audio, refresh, loaded: fromCopy ? have : undefined });
 	}
 
-	/** 離線副本存進這台（打開時、開著時換成最新的）時，存的那幾個音樂檔：換了才再存音樂。 */
-	#copyAudio = new OfflineAudio();
-	/** 開著時換成最新的：停手 1 秒才存。 */
+	#copies: OfflineCopies | null = null;
 	#copyTimer: ReturnType<typeof setTimeout> | undefined;
-
-	/**
-	 * 存一份離線副本（這次打開：最近打開的時間換成現在），再刪掉超過 5 支的（有沒傳紀錄的不刪）。
-	 * still：讀完這台的離線副本後還開著它（剛打開就被收回、被刪掉回首頁時，刪掉的那份不再存回來）。
-	 */
-	async #keepCopy(copy: OfflineCopy, audio: AudioBytes, knownOnDevice: boolean, still: () => boolean) {
-		const store = this.#editor.adapters.offline;
-		const copies = await store.copies();
-		if (!still()) return;
-		const openedAt = Math.max(Date.now(), ...copies.filter((c) => c.flowId !== copy.flowId).map((c) => c.openedAt + 1));
-		if (!(await this.#copyAudio.save(store, { ...copy, openedAt }, () => audio, knownOnDevice))) return;
-		const all = [...copies.filter((c) => c.flowId !== copy.flowId), { ...copy, openedAt }];
-		for (const drop of copiesToDrop(all, await store.unsent())) await store.dropCopy(drop);
-	}
 
 	/** 開著的雲端流程改了（自己、別人的改動、紀錄）：停手 1 秒後把離線副本換成現在的樣子。 */
 	#saveCopyLater() {
 		clearTimeout(this.#copyTimer);
-		if (!this.cloud) return;
-		this.#copyTimer = setTimeout(() => void this.#saveCopyNow(), DRAFT_DELAY_MS);
-	}
-
-	/**
-	 * 離線副本換成現在的樣子：只在連著、沒有還沒送到的步時（不然記的第幾步對不上）；這台還沒傳的紀錄不放進去（另外存）。
-	 * 已經被擠掉的不再放回來。
-	 */
-	async #saveCopyNow() {
-		const { session, adapters, music } = this.#editor;
-		const source = this.#source;
-		if (source.kind !== 'cloud' || !session.flow || source.steps.offline || source.steps.unsent) return;
-		const { id, steps: cloud } = source;
-		const old = (await adapters.offline.copies()).find((c) => c.flowId === id);
-		if (!old || this.cloud !== cloud) return;
-		const { flow, records } = takeRecords(session.flow);
-		const unsent = new Set(cloud.unsentIds);
-		const by = cloud.practice.recordedBy;
-		await this.#copyAudio.save(
-			adapters.offline,
-			{
-				...old,
-				name: flow.name,
-				savedAt: Date.now(),
-				role: cloud.role,
-				step: cloud.seen,
-				flow,
-				records: records
-					.filter((r) => !unsent.has(r.attempt.id))
-					.map((r) => ({ ...r, by: by[r.attempt.id] || null, mine: !(r.attempt.id in by) }))
-			},
-			() => music.bytes(flow)
-		);
+		const copies = this.#copies;
+		if (copies) this.#copyTimer = setTimeout(() => void copies.save(), DRAFT_DELAY_MS);
 	}
 
 	/** 最後一次用分享連結打開（openLink）：還在讀就換了連結，前一次讀到的不用。 */
@@ -707,6 +635,17 @@ export class FlowFile {
 		then?.();
 	}
 
+	/** 只有刪除時直接核對結清，不用開空表。 */
+	async #reviewLoss(loss: ReturnType<UnsentJournal['loss']> | null, deleted: string | undefined, byYou: boolean, done: () => void | Promise<void>) {
+		if (!loss) return done();
+		const then = async () => {
+			await loss.confirm();
+			await done();
+		};
+		if (loss.rows.length) this.#lost = { rows: loss.rows, deleted, byYou, then };
+		else await then();
+	}
+
 	/**
 	 * 首頁連上網路、拿到雲端流程的清單（cloudIds：我還打得開的）：不在裡面的（被收回、被刪掉）離線副本刪掉（#261），
 	 * 首頁最上面黃的那條說哪幾支（deletedIds 裡的是被擁有者刪掉的，寫被刪掉了）。
@@ -719,35 +658,22 @@ export class FlowFile {
 		if (!gone.length) return;
 		const unsent = await myUnsent(store, await this.#editor.home.myId());
 		const names: string[] = [];
-		const queue: { rows: DroppedRecord[]; then: () => void }[] = [];
-		const next = () => {
-			const lost = queue.shift();
-			if (lost) this.#lost = lost;
-		};
 		const deleted = new Set(deletedIds);
-		const tell = (name: string, flowId: string, byYou: boolean) => {
-			names.push(deleted.has(flowId) ? deletedText(name, byYou) : revokedText(name));
-			this.#revoked = joinSentences([...names, m.file_copy_dropped()]);
-		};
-		for (const c of gone) {
-			const u = unsent.find((x) => x.flowId === c.flowId);
-			if (u && unsentCount(u) > 0) {
-				queue.push({
-					rows: u.records.map((r) => r.row),
-					then: () => {
-						void store.saveUnsent({ ...u, records: [], amends: [], dropped: [] });
-						void store.dropCopy(c.flowId);
-						tell(c.name, c.flowId, c.role === 'owner');
-						next();
-					},
-					...(deleted.has(c.flowId) && { deleted: c.name, byYou: c.role === 'owner' })
-				});
-			} else {
+		const next = async (): Promise<void> => {
+			const c = gone.shift();
+			if (!c) return;
+			const byYou = c.role === 'owner';
+			const removed = deleted.has(c.flowId);
+			const done = async () => {
 				await store.dropCopy(c.flowId);
-				tell(c.name, c.flowId, c.role === 'owner');
-			}
-		}
-		next();
+				names.push(removed ? deletedText(c.name, byYou) : revokedText(c.name));
+				this.#revoked = joinSentences([...names, m.file_copy_dropped()]);
+				await next();
+			};
+			const u = unsent.find((x) => x.flowId === c.flowId);
+			await this.#reviewLoss(UnsentJournal.copyLoss(store, c, u), removed ? c.name : undefined, byYou, done);
+		};
+		await next();
 	}
 
 	/**
@@ -759,14 +685,15 @@ export class FlowFile {
 		// 在「我的流程」裡：是我自己在另一個分頁、另一台裝置刪的（#436 U145）
 		const byYou = !!this.#editor.home.myFlows?.mine.some((c) => c.id === id);
 		const name = this.#editor.home.forget(id);
-		const copies = await store.copies();
-		if (copies.some((c) => c.flowId === id)) {
-			await this.dropGoneCopies(
-				copies.map((c) => c.flowId).filter((f) => f !== id),
-				[id]
-			);
-		} else if (name) this.#revoked = deletedText(name, byYou);
-		else this.#openError = m.file_cloud_gone();
+		const copy = (await store.copies()).find((c) => c.flowId === id);
+		const pending = (await myUnsent(store, await this.#editor.home.myId())).find((u) => u.flowId === id);
+		const title = copy?.name || name || pending?.flowName;
+		if (!title) this.#openError = m.file_cloud_gone();
+		else await this.#reviewLoss(UnsentJournal.copyLoss(store, copy, pending), title, byYou, async () => {
+			if (copy) await store.dropCopy(id);
+			const reason = deletedText(title, byYou);
+			this.#revoked = copy ? joinSentences([reason, m.file_copy_dropped()]) : reason;
+		});
 	}
 
 	/** 被收回、被刪掉回首頁時，首頁最上面黃的那條（「你已經不能打開「…」。」）；沒有是空字串。 */

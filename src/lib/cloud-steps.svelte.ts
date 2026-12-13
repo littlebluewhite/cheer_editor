@@ -24,7 +24,7 @@
 // 連上、連回來時（#255）伺服器也給現在的紀錄：拿流程之後、斷線時別人記的、改的、刪的換上，自己還沒傳到的照這邊的。
 // 斷網時記的（#260）：房間斷了照記，還沒傳的（記了的、改了刪了的）存在這台（離線存放，撐得過重新整理），連上了打招呼、自動傳。
 // 改記號先改還沒傳的那一次；刪除一律連上再送（別的分頁可能已傳）。斷著時說為什麼（link：斷網、伺服器沒回應、登入過期），
-// 連上後傳的時候「傳中…（N 筆）」，傳完一下子「都傳上去了。」。被收回時還有沒傳的：unsentRows 列出來（擋住的框），forget 丟掉。
+// 連上後傳的時候「傳中…（N 筆）」，傳完一下子「都傳上去了。」。被收回時還有沒傳的：lostRecords 列出來（擋住的框）。
 // iPhone、iPad 的 Safari（不是從主畫面打開的）打開這支後第一次記，提醒加到主畫面（homeHint）。
 // 一起記全上（#262，ADR 0015）：伺服器說現在誰在記哪次全上、誰拿著哪幾組（runs，只有能記的人收得到）。
 // 開、加入全上表（enterRun）把全上 id、日期、開的時間和拿著、點過的組報給伺服器，連上（斷線回來、伺服器重開）再報一次；
@@ -40,16 +40,11 @@
 // 分頁回到前面時看這台記著的登入的是誰（已登出的分頁、斷網時也擋得到）。本人再登入回來：連上了照舊能改、能記。
 
 import {
-	actionWhy,
 	applyRemoteChange,
-	attemptText,
 	carryRecords,
-	memberName,
-	perPerson,
 	putRecords,
 	recordsPatch,
 	runCommands,
-	squadWhy,
 	takeRecords,
 	undone,
 	undoRecords,
@@ -70,7 +65,7 @@ import { Flash } from '#lib/flash.svelte.js';
 import { ALL_ALLOWED, type AlreadyRecorded, type DroppedRecord, type PracticeRights } from '#lib/practice-rights.js';
 import type { AmendRequest } from '#lib/offline-store.js';
 import { recordBatches, recordReply, settleRecordReplies, type RecordBatch } from '#lib/record-replies.js';
-import type { UnsentJournal } from '#lib/unsent-journal.js';
+import { droppedRow, type UnsentJournal } from '#lib/unsent-journal.js';
 import { readyMe, type CloudRecord, type FlowRoom, type Present, type Role, type RoomDown, type RoomMessage, type RunView, type SentBack } from '#lib/server-api.js';
 import { runKey, runKeyLabel } from '#lib/run-keys.js';
 
@@ -195,6 +190,8 @@ export class CloudSteps {
 	runRefused = $state.raw<RunRefused | null>(null);
 	/** 斷線後又連上了（伺服器說可以送步，#261）：從離線副本打開的，流程檔接上換成最新的。 */
 	onback: () => void = () => {};
+	/** 最後一步收下、權限改了：編排可能和畫面一樣，仍要通知離線副本。 */
+	onconfirmed: () => void = () => {};
 	/** 換人了、本人連回來了（#447）：這台登入的是誰變了，流程檔接上（首頁重問「我是誰」，不清這台存的）。 */
 	onswitched: () => void = () => {};
 	/**
@@ -208,8 +205,9 @@ export class CloudSteps {
 	 * keep：還沒傳的存在這台（打開時這台已經存著的接著傳；流程裡已經放進去了，見 withUnsent）。
 	 * waiting：先當斷著（App 打開上次那支時先開的離線副本，#383）：只能看、能記，伺服器說可以送步時算連回來（onback）。
 	 */
-	constructor(room: FlowRoom, step: number, session: EditorSession, role: Role = 'owner', keep: UnsentJournal | null = null, waiting = false) {
+	constructor(room: FlowRoom, step: number, session: EditorSession, role: Role = 'owner', keep: UnsentJournal | null = null, waiting = false, records: CloudRecord[] = []) {
 		this.#room = room;
+		this.#rememberRecords(records);
 		this.#session = session;
 		this.#seen = step;
 		this.#server = session.flow ? { flow: session.flow, step } : null;
@@ -245,6 +243,23 @@ export class CloudSteps {
 		this.#lock();
 	}
 
+	// 畫面混有還沒傳的新增、修改與刪除。離線副本只用伺服器確認的原紀錄（ADR 0011）。
+	#confirmed = new Map<string, CloudRecord>();
+
+	get confirmedRecords(): CloudRecord[] {
+		return [...this.#confirmed.values()];
+	}
+
+	#rememberRecords(incoming: CloudRecord[], deleted: string[] = []) {
+		for (const id of deleted) this.#confirmed.delete(id);
+		for (const r of incoming) this.#confirmed.set(attemptOf(r).id, r);
+	}
+
+	/** 房間已連上，收到的步都依序接上了。 */
+	get caughtUp(): boolean {
+		return this.#ready && !this.#closed && !this.#later.size;
+	}
+
 	/** 上次看到第幾步（離線副本記著，連上時從這裡補，#261）。 */
 	get seen(): number {
 		return this.#seen;
@@ -272,22 +287,13 @@ export class CloudSteps {
 		this.homeHint = false;
 	}
 
-	/**
-	 * 還沒傳上去的那幾次（被收回時擋住的框列出來）：記了的、改了的（表上那一列；改的照現在的動作、組的名字）。刪的不列。
-	 */
-	get unsentRows(): DroppedRecord[] {
-		const flow = this.#session.flow;
-		const rows = [...this.#unsent.values()].map((u) => u.row);
-		const listed = new Set(rows.map((r) => r.id));
-		for (const { request } of this.#pendingAmends()) {
-			if (request.kind !== 'changeRecords' || !flow) continue;
-			for (const a of request.attempts as StoredAttempt[]) {
-				if (listed.has(a.attempt.id) || !flow.actions.some((x) => x.id === a.actionId)) continue;
-				listed.add(a.attempt.id);
-				rows.push(droppedRow(flow, a));
-			}
-		}
-		return rows;
+	/** 已失去權限：停止收發和編輯，連等回覆中的操作一起列出。 */
+	lostRecords() {
+		this.#room.close();
+		this.role = 'viewer';
+		this.#lock();
+		const flow = this.#session.flow!;
+		return this.#keep!.loss(flow, takeRecords(flow).records, this.#keptUnsent);
 	}
 
 	/**
@@ -356,15 +362,6 @@ export class CloudSteps {
 			keys: mine.map((k) => k.key),
 			touched: [...new Set([...run.touched.filter((k) => mine.some((m) => m.key === k)), ...touched])]
 		};
-	}
-
-	/** 這支流程這台存著的都丟掉（被收回、流程被刪了：傳不上去了）。 */
-	forget() {
-		this.#unsent.clear();
-		this.#amends = [];
-		this.#batches = [];
-		this.practice.droppedRecords = [];
-		this.#touch();
 	}
 
 	/** 不能改的原因：有新版優先，再來是斷線，再來是我是記錄者、檢視者；能改是 null。「編輯」按鈕和改流程的鎖都照這個。 */
@@ -620,6 +617,7 @@ export class CloudSteps {
 			this.ondeleted();
 		} else if (m.kind === 'roleChanged') {
 			this.#roleChanged(m.role, m.flow as Flow, m.step);
+			this.onconfirmed();
 		} else if (m.kind === 'present') {
 			this.present = m.people;
 		} else if (m.kind === 'changed') {
@@ -655,6 +653,7 @@ export class CloudSteps {
 			this.#queue = this.#queue.slice(1);
 			if (!this.#queue.length) this.#hidden.clear();
 			this.#settleScreen();
+			if (!this.#queue.length) this.onconfirmed();
 			this.#sendHead();
 		} else {
 			// 退回：這一步和後面還沒送的一起不要，換成伺服器的樣子
@@ -860,6 +859,7 @@ export class CloudSteps {
 		for (const { ids, request } of corrections) this.#send(ids, request);
 		const later = new Set(this.#batches.flatMap((b) => b.ids));
 		const kept = new Map(reply.saved.map((r) => [attemptOf(r).id, r]));
+		this.#rememberRecords(reply.saved, sent.ids.filter((id) => !kept.has(id)));
 		const rows = reply.dropped.flatMap((d) => {
 			const u = this.#unsent.get(d.id);
 			if (!u) return [];
@@ -898,6 +898,7 @@ export class CloudSteps {
 	 * 我改了、還在等回答的那幾次先不動（伺服器的樣子比我的改動舊，等那一批的回答）。
 	 */
 	#others(incoming: CloudRecord[], deleted: string[]) {
+		this.#rememberRecords(incoming, deleted);
 		const flow = this.#session.flow;
 		if (!flow) return;
 		const pending = new Set(this.#pendingAmends().flatMap((a) => a.ids));
@@ -924,6 +925,8 @@ export class CloudSteps {
 	 * 我還沒傳到的（記了的、改了刪了救回的）照我這邊的，連上後再送。
 	 */
 	#caughtUp(server: CloudRecord[]) {
+		this.#confirmed.clear();
+		this.#rememberRecords(server);
 		const flow = this.#session.flow;
 		if (!flow) return;
 		const pending = new Set([...this.#unsent.keys(), ...this.#pendingAmends().flatMap((a) => a.ids)]);
@@ -1030,21 +1033,6 @@ export function droppedTexts({ action, who, note, why }: DroppedRecord): { actio
 const attemptOf = (r: CloudRecord) => r.attempt as StoredAttempt['attempt'];
 /** 伺服器送來的一次放回流程的樣子。 */
 const stored = (r: CloudRecord): StoredAttempt => ({ actionId: r.actionId, attempt: attemptOf(r) });
-
-/** 沒存進去時表上那一列：記的當下的日期、動作、組（或隊員）、記號（之後動作、組可能被刪掉，名字先記下來）。 */
-function droppedRow(flow: Flow, { actionId, attempt }: StoredAttempt): DroppedRecord {
-	const action = flow.actions.find((a) => a.id === actionId)!;
-	const why = { action: actionWhy(action), who: perPerson(action.category) ? memberName(flow, attempt.who) : squadWhy(flow, action, attempt.who) };
-	return {
-		id: attempt.id,
-		date: attempt.date,
-		action: whyText(why.action),
-		who: whyText(why.who),
-		marks: attemptText(action, attempt),
-		runThrough: attempt.practice === 'runThrough',
-		why
-	};
-}
 
 /**
  * 分頁回到前面（visibilitychange 變看得到、視窗拿到焦點）、App 回到前景（WKWebView 不一定發 visibilitychange）時叫 look；回不再聽。

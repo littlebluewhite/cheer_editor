@@ -1,5 +1,7 @@
-import { putRecords, takeRecords, type Flow, type StoredAttempt } from '#lib/core';
-import { mergeUnsent, myUnsent, type OfflineStore, type UnsentRecords } from '#lib/offline-store.js';
+import type { DroppedRecord } from '#lib/practice-rights.js';
+import { whyText } from '#lib/reason-text.js';
+import { actionWhy, attemptText, memberName, perPerson, squadNumber, squadWhy, putRecords, takeRecords, type Flow, type StoredAttempt } from '#lib/core';
+import { mergeUnsent, myUnsent, type OfflineCopy, type OfflineStore, type UnsentRecords } from '#lib/offline-store.js';
 import { settleRecordReplies, type RecordReply } from '#lib/record-replies.js';
 
 type Contents = Omit<UnsentRecords, 'flowId' | 'owner'>;
@@ -22,6 +24,37 @@ export class UnsentJournal {
 	static async open(store: OfflineStore, flowId: string, owner?: number) {
 		const pending = await readForOpen(store, flowId, owner);
 		return new UnsentJournal(store, flowId, owner, pending);
+	}
+
+	static copyLoss(store: OfflineStore, copy: OfflineCopy | undefined, pending: UnsentRecords | undefined) {
+		if (!pending || (!pending.records.length && !pending.amends.length)) return null;
+		const journal = new UnsentJournal(store, pending.flowId, pending.owner, pending);
+		return journal.loss(copy?.flow as Flow | undefined, (copy?.records ?? []) as StoredAttempt[], pending);
+	}
+
+	/** 刪除只隱藏那一次，救回時仍有最後的記號。只有救回 id 時才找原紀錄。 */
+	loss(flow: Flow | undefined, originals: StoredAttempt[], contents: Contents) {
+		const pending = this.#keyed(contents);
+		const rows = new Map(pending.records.map(({ row }) => [row.id, row]));
+		const deleted = new Set<string>();
+		for (const { request } of pending.amends) {
+			if (request.kind === 'changeRecords') {
+				for (const a of request.attempts as StoredAttempt[]) rows.set(a.attempt.id, droppedRow(flow, a, rows.get(a.attempt.id)));
+			} else if (request.kind === 'deleteRecords') {
+				for (const id of request.ids) deleted.add(id);
+			} else {
+				for (const id of request.ids) {
+					deleted.delete(id);
+					if (rows.has(id)) continue;
+					const original = originals.find((a) => a.attempt.id === id);
+					rows.set(id, original ? droppedRow(flow, original) : { id, date: '—', action: '—', who: '—', marks: '—', runThrough: false });
+				}
+			}
+		}
+		return {
+			rows: [...rows.values()].filter(({ id }) => !deleted.has(id)),
+			confirm: () => this.save({ ...pending, records: [], amends: [] })
+		};
 	}
 
 	#keyed({ flowName, records, amends, dropped }: Contents): UnsentRecords {
@@ -147,4 +180,23 @@ export function withUnsent(flow: Flow, saved: UnsentRecords): Flow {
 		}
 	}
 	return putRecords(flow, [...byId.values()]);
+}
+
+/** 沒存進去時表上那一列：記的當下的日期、動作、組（或隊員）、記號（之後動作、組可能被刪掉，名字先記下來）。 */
+export function droppedRow(flow: Flow | undefined, { actionId, attempt }: StoredAttempt, saved?: DroppedRecord): DroppedRecord {
+	const action = flow?.actions.find((a) => a.id === actionId);
+	// 已消失的動作或組不能再推算名稱、組號，沿用當時存下的字。
+	const who = flow && action && (perPerson(action.category)
+		? memberName(flow, attempt.who)
+		: squadNumber(action, attempt.who) && squadWhy(flow, action, attempt.who));
+	const why = action && who ? { action: actionWhy(action), who } : undefined;
+	return {
+		id: attempt.id,
+		date: attempt.date || saved?.date || '—',
+		action: action ? whyText(actionWhy(action)) : saved?.action || '—',
+		who: who ? whyText(who) : saved?.who || '—',
+		marks: (action && attemptText(action, attempt)) || Object.values(attempt.marks).join('') || '—',
+		runThrough: attempt.practice === 'runThrough',
+		why
+	};
 }
