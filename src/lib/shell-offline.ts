@@ -84,17 +84,28 @@ export function shellOfflineStore(shell: Shell): OfflineStore {
 			}
 			return audio;
 		},
-		saveCopy(copy, audio) {
+		async saveCopy(copy, audio) {
 			const flowId = copy.flowId;
-			return write(
-				['copySave', { flowId, value: storedCopy(copy) }],
-				...(audio
-					? [
-							['copyAudioKeep', { flowId, ids: Object.keys(audio) }] as [string, unknown],
-							...Object.entries(audio).map(([audioId, bytes]): [string, unknown] => ['copyAudioSave', { flowId, audioId, bytes: bytes.toBase64() }])
-						]
-					: [])
-			);
+			try {
+				await ask('copySave', { flowId, value: storedCopy(copy) });
+			} catch {
+				return 'failed';
+			}
+			if (!audio) return 'saved';
+			try {
+				await ask('copyAudioKeep', { flowId, ids: Object.keys(audio) });
+			} catch {
+				return 'incomplete';
+			}
+			let complete = true;
+			for (const [audioId, bytes] of Object.entries(audio)) {
+				try {
+					await ask('copyAudioSave', { flowId, audioId, bytes: bytes.toBase64() });
+				} catch {
+					complete = false;
+				}
+			}
+			return complete ? 'saved' : 'incomplete';
 		},
 		dropCopy: (flowId) => write(['copyDrop', { flowId }]),
 		clearCopies: () => write(['copiesClear']),
