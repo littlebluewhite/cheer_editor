@@ -212,6 +212,22 @@ describe('斷網時改、刪自己記的', () => {
 		});
 	}
 
+	it('新增和修改都在等回答時被收回：只能核對最後一個記號，不能再記', async () => {
+		const s = await open();
+		s.state.holdRoom = true;
+		await recordOne();
+		await changeFirst('小失誤');
+		s.state.holdRoom = false;
+		s.changeRole('c1', lin.email, null);
+		await settle();
+		const box = screen.getByRole('dialog', { name: '擁有者收回了你的權限，這 1 筆沒存進去' });
+		expect(within(box).getAllByRole('cell').map((c) => c.textContent)).toEqual([localDate(), '技巧·Lib', '第 1 組 小美', '△··']);
+		expect(s.page.session.practice.cannotRecord).toBeTruthy();
+		await fireEvent.click(within(box).getByRole('button', { name: '知道了' }));
+		await settle();
+		expect(s.offline.of('c1', 1)).toBeNull();
+	});
+
 	it('救回後又改了記號，連上後保留最後一次修改', async () => {
 		const s = await sentFromHome();
 		await fireEvent.click(card('第 1 組 小美').getByRole('button', { name: '刪掉我的上一次' }));
