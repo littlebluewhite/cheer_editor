@@ -212,6 +212,38 @@ describe('斷網時改、刪自己記的', () => {
 		});
 	}
 
+	it('記號還沒寫進裝置就被收回，核對時讀寫失敗都可再試，成功才移除舊值和副本', async () => {
+		const s = await open();
+		s.state.holdRoom = true;
+		await recordOne();
+		const store = s.offline.store;
+		const update = store.updateUnsent;
+		store.updateUnsent = async () => false;
+		await changeFirst('小失誤');
+		s.state.holdRoom = false;
+		s.changeRole('c1', lin.email, null);
+		await settle();
+		const confirm = async () => {
+			const dialog = screen.getByRole('dialog', { name: /這 1 筆沒存進去/ });
+			expect(dialog.textContent).toContain('△··');
+			await fireEvent.click(within(dialog).getByRole('button', { name: '知道了' }));
+			await settle();
+		};
+		await confirm();
+		expect(s.offline.copyIds()).toEqual(['c1']);
+		store.updateUnsent = async (id, owner, change) => {
+			change(s.offline.of(id, owner));
+			return false;
+		};
+		await confirm();
+		expect(s.offline.copyIds()).toEqual(['c1']);
+		expect(s.offline.of('c1', 1)?.records[0].row.marks).toBe('✓··');
+		store.updateUnsent = update;
+		await confirm();
+		expect(s.offline.of('c1', 1)).toBeNull();
+		expect(s.offline.copyIds()).toEqual([]);
+	});
+
 	it('新增和修改都在等回答時被收回：只能核對最後一個記號，不能再記', async () => {
 		const s = await open();
 		s.state.holdRoom = true;
@@ -424,6 +456,23 @@ describe('開著的分頁換別人登入了（#447）：只能看，什麼都不
 		expect(s.offline.of('c1', 1)?.records.length ?? 0).toBe(before);
 		expect(stored(s)).toEqual([]);
 	}
+
+	it('被收回的提示還開著就換人登入，舊回答不能丟掉任何一方的紀錄', async () => {
+		const s = await openWith();
+		s.state.holdRoom = true;
+		await recordOne();
+		s.state.holdRoom = false;
+		s.changeRole('c1', lin.email, null);
+		await settle();
+		const box = screen.getByRole('dialog', { name: /這 1 筆沒存進去/ });
+		await chenSignsIn(s);
+		await s.offline.store.saveUnsent({ ...unsentOf('c1', '測試', 2), owner: 3 });
+		await fireEvent.click(within(box).getByRole('button', { name: '知道了' }));
+		await settle();
+		expect(s.offline.of('c1', 1)?.records).toHaveLength(1);
+		expect(s.offline.of('c1', 3)?.records).toHaveLength(2);
+		expect(s.offline.copyIds()).toEqual(['c1']);
+	});
 
 	it('斷線記一次、陳教練（編輯者）登入、連回來：伺服器沒收到，這台林教練名下還在；畫面寫換人了，不能改、不能記', async () => {
 		const s = await openWith('editor');
@@ -997,6 +1046,34 @@ describe('同一台兩個分頁開同一支（#448）：存的時候先讀這台
 		};
 		return gate;
 	}
+
+	it('首頁確認時練習分頁又記一次：第一個回答只清掉看過的那次，再提示新的', async () => {
+		const { offline, fake } = setup();
+		const practice = await tab(offline, fake);
+		fake.network('offline');
+		await settle();
+		await practice.record('成功');
+		const home = fakeServer({ users: [lin, wang], signedIn: lin.email });
+		const view = render(Page, editorPage(null, { server: home.server, offline: offline.store }).props);
+		const q = within(view.container as HTMLElement);
+		await settle();
+		const dialog = () => q.getByRole('dialog', { name: /這 1 筆沒存進去/ });
+		expect(dialog().textContent).toContain('✓··');
+		await practice.record('失敗');
+		const first = within(dialog()).getByRole('button', { name: '知道了' });
+		await fireEvent.click(first);
+		await settle();
+		expect(kept(offline)).toEqual(['✗']);
+		expect(dialog().textContent).toContain('✗··');
+		expect(offline.copyIds()).toEqual(['c1']);
+		await fireEvent.click(first);
+		await settle();
+		expect(kept(offline)).toEqual(['✗']);
+		await fireEvent.click(within(dialog()).getByRole('button', { name: '知道了' }));
+		await settle();
+		expect(offline.of('c1', 1)).toBeNull();
+		expect(offline.copyIds()).toEqual([]);
+	});
 
 	it('斷網，分頁 1 記 ✓、分頁 2 記 ✗：這台兩次都在；關掉分頁 1 再打開這支，兩次都在', async () => {
 		const { offline, fake } = setup();
