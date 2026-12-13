@@ -223,6 +223,131 @@ function appCopies(failOnce: string, failFlow = 'c1') {
 	return { ...offline, writes };
 }
 
+function delayWrite(offline: ReturnType<typeof fakeOfflineStore>) {
+	const gate = Promise.withResolvers<void>();
+	const save = offline.store.saveCopy;
+	vi.spyOn(offline.store, 'saveCopy').mockImplementationOnce(async (copy, bytes) => {
+		await gate.promise;
+		return save(copy, bytes);
+	});
+	return gate.resolve;
+}
+
+describe('離線副本的寫入順序（#468）', () => {
+	it.each(['登出', '收回', '刪除'])('寫入期間%s，放行後副本仍然刪掉，只有登出保留本人的紀錄', async (reason) => {
+		const s = home([cloudFlow('c1', '流程1', 'recorder')]);
+		await settle();
+		await openFromHome('流程1');
+		const resume = delayWrite(s.offline);
+		vi.useFakeTimers();
+		s.joinAs('c1', wang.email).step({ name: 'renameFlow', args: ['全國賽'] });
+		await vi.advanceTimersByTimeAsync(1100);
+		vi.useRealTimers();
+		await fireEvent.click(screen.getByRole('button', { name: '練習' }));
+		s.state.holdRoom = true;
+		const card = within(screen.getByRole('region', { name: '第 1 組 小美' }));
+		await fireEvent.click(screen.getByRole('button', { name: '第 1 組 小美 上法 成功' }));
+		await fireEvent.click(card.getByRole('button', { name: '存這一次' }));
+		await settle();
+		s.state.holdRoom = false;
+		if (reason === '登出') s.network('expired');
+		else if (reason === '收回') s.changeRole('c1', lin.email, null);
+		else s.deleteFlow('c1');
+		await settle();
+		if (reason !== '登出') await fireEvent.click(screen.getByRole('button', { name: '知道了' }));
+		await settle();
+		resume();
+		await settle();
+		expect(s.offline.copyIds()).toEqual([]);
+		if (reason === '登出') expect(s.offline.of('c1', 1)?.records).toHaveLength(1);
+		else expect(s.offline.of('c1', 1)).toBeNull();
+	});
+
+	it('第六支寫失敗仍保留前五支，成功才淘汰第一支，較早的慢寫入不能把它加回', async () => {
+		const s = home([1, 2, 3, 4, 5, 6].map((i) => cloudFlow(`c${i}`, `流程${i}`)));
+		await settle();
+		await openFromHome('流程1');
+		vi.useFakeTimers();
+		const resume = delayWrite(s.offline);
+		await rename('全國賽');
+		await vi.advanceTimersByTimeAsync(1100);
+		vi.useRealTimers();
+		for (const i of [2, 3, 4, 5]) {
+			await goHome();
+			await openFromHome(`流程${i}`);
+		}
+		await goHome();
+		vi.spyOn(s.offline.store, 'saveCopy').mockResolvedValueOnce('failed');
+		await openFromHome('流程6');
+		expect(s.offline.copyIds()).toEqual(['c1', 'c2', 'c3', 'c4', 'c5']);
+		await goHome();
+		await openFromHome('流程6');
+		resume();
+		await settle();
+		expect(s.offline.copyIds()).toEqual(['c2', 'c3', 'c4', 'c5', 'c6']);
+		await reloadOffline(s);
+		expect(screen.queryByRole('button', { name: /^全國賽/ })).toBeNull();
+	});
+
+	it('舊副本還在寫就重開同一支，這次沒存好音樂，改名時仍會補存', async () => {
+		const f = cloudFlow('c1', '流程1', 'owner', { a1: new Uint8Array([1]) });
+		f.flow = flowOf(loadSegmentAudio(f.flow, 's1', '主歌.mp3'));
+		const offline = appCopies('a1');
+		const s = home([f], offline);
+		await settle();
+		await openFromHome('流程1');
+		vi.useFakeTimers();
+		const resume = delayWrite(offline);
+		await rename('初賽');
+		await vi.advanceTimersByTimeAsync(1100);
+		await rename('決賽');
+		vi.useRealTimers();
+		await goHome();
+		const save = offline.store.saveCopy;
+		vi.spyOn(offline.store, 'saveCopy').mockImplementationOnce(async (copy) => {
+			await save(copy, {});
+			return 'incomplete';
+		});
+		await openFromHome('決賽');
+		resume();
+		await settle();
+		expect(await offline.store.copies()).toMatchObject([{ name: '決賽', step: 2 }]);
+		expect(await offline.store.copyAudio('c1')).toEqual({});
+		vi.useFakeTimers();
+		await rename('全國賽');
+		await vi.advanceTimersByTimeAsync(1100);
+		vi.useRealTimers();
+		await settle();
+		expect(await offline.store.copies()).toMatchObject([{ name: '全國賽', step: 3 }]);
+		expect(await offline.store.copyAudio('c1')).toEqual(f.audio);
+	});
+
+	it('改名還在寫入時又換歌，斷網重開拿到最後一步和換好的歌', async () => {
+		const f = cloudFlow('c1', '流程1', 'recorder', { a1: new Uint8Array([1]), a2: new Uint8Array([2]) });
+		f.flow = flowOf(loadSegmentAudio(f.flow, 's1', '主歌.mp3'));
+		f.flow = flowOf(loadSegmentAudio(flowOf(addSegment(f.flow, 'music')), 's2', '副歌.mp3'));
+		const offline = appCopies('');
+		const s = home([f], offline);
+		await settle();
+		await openFromHome('流程1');
+		vi.useFakeTimers();
+		const resume = delayWrite(offline);
+		const owner = s.joinAs('c1', wang.email);
+		owner.step({ name: 'renameFlow', args: ['全國賽'] });
+		await vi.advanceTimersByTimeAsync(1100);
+		owner.step({ name: 'updateSegment', args: ['s1', { audioId: 'a2' }] });
+		await vi.advanceTimersByTimeAsync(1100);
+		resume();
+		vi.useRealTimers();
+		await settle();
+		expect(await offline.store.copies()).toMatchObject([{ name: '全國賽', step: 2 }]);
+		expect(await offline.store.copyAudio('c1')).toEqual({ a2: new Uint8Array([2]) });
+		const o = await reloadOffline(s);
+		await openFromHome('全國賽');
+		expect(o.page.editor.session.flow?.segments[0]).toMatchObject({ audioId: 'a2' });
+	});
+});
+
 describe('App 離線副本的音樂', () => {
 	it('兩支流程用相同音樂 id，第二支沒存好，斷網重開提示缺音樂，連回後補自己的歌', async () => {
 		const one = cloudFlow('c1', '流程1', 'owner', { a1: new Uint8Array([1]) });

@@ -411,6 +411,31 @@ describe('上次那支是雲端流程', () => {
 		expect([...(s.offline.audioOf('c1')?.a1 ?? [])]).toEqual([1, 2, 3]);
 	});
 
+	it('先開離線副本，更新打開時間還沒寫完就連上，放行後保存最新一步', async () => {
+		const s = await openedBefore();
+		s.joinAs('c1', WANG).step({ name: 'renameFlow', args: ['全國賽'] });
+		await settle();
+		s.state.holdRoom = true;
+		const gate = Promise.withResolvers<void>();
+		const save = s.offline.store.saveCopy;
+		s.offline.store.saveCopy = async (copy, bytes) => {
+			s.offline.store.saveCopy = save;
+			await gate.promise;
+			return save(copy, bytes);
+		};
+		const { editor, session } = reopenApp(s);
+		await settle();
+		expect(editor.file.source.kind).toBe('offline');
+		expect(session.flow?.name).toBe(libSample().name);
+		s.releaseRoom();
+		await settle();
+		expect(editor.file.source.kind).toBe('cloud');
+		expect(session.flow?.name).toBe('全國賽');
+		gate.resolve();
+		await settle();
+		expect(s.offline.copy('c1')).toMatchObject({ name: '全國賽', step: 1 });
+	});
+
 	it('還沒連上那一下記的：連上後傳上去，只有一筆', async () => {
 		const s = await openedBefore();
 		s.state.holdRoom = true;

@@ -34,7 +34,7 @@ import { DraftWriter } from '#lib/file/draft-writer.js';
 import { flowFileName, type FileSaver, type PickedFile, type SaveOutcome } from '#lib/file/save.js';
 import type { Editor } from '#lib/editor.svelte.js';
 import { MAX_CLOUD_AUDIO_BYTES, type MusicLibrary } from '#lib/music-library.svelte.js';
-import { OfflineCopies } from '#lib/offline-copies.js';
+import { dropCopy, OfflineCopies } from '#lib/offline-copies.js';
 import { myUnsent, type OfflineCopy } from '#lib/offline-store.js';
 import { cloudFailText, signedOutError, type CloudFlow } from '#lib/server-api.js';
 import { LOCAL, whatCanDo, type Abilities, type FlowSource } from '#lib/flow-source.js';
@@ -539,7 +539,7 @@ export class FlowFile {
 			const name = this.#editor.session.flow?.name ?? '';
 			const byYou = cloud.role === 'owner';
 			void this.#reviewLoss(cloud.lostRecords(), deleted ? name : undefined, byYou, () => {
-				void store.dropCopy(id);
+				void dropCopy(store, id);
 				this.#editor.session.open(null);
 				this.#revoked = joinSentences([deleted ? deletedText(name, byYou) : revokedText(name), m.file_copy_dropped()]);
 			});
@@ -665,7 +665,7 @@ export class FlowFile {
 			const byYou = c.role === 'owner';
 			const removed = deleted.has(c.flowId);
 			const done = async () => {
-				await store.dropCopy(c.flowId);
+				await dropCopy(store, c.flowId);
 				names.push(removed ? deletedText(c.name, byYou) : revokedText(c.name));
 				this.#revoked = joinSentences([...names, m.file_copy_dropped()]);
 				await next();
@@ -690,7 +690,7 @@ export class FlowFile {
 		const title = copy?.name || name || pending?.flowName;
 		if (!title) this.#openError = m.file_cloud_gone();
 		else await this.#reviewLoss(UnsentJournal.copyLoss(store, copy, pending), title, byYou, async () => {
-			if (copy) await store.dropCopy(id);
+			await dropCopy(store, id);
 			const reason = deletedText(title, byYou);
 			this.#revoked = copy ? joinSentences([reason, m.file_copy_dropped()]) : reason;
 		});
@@ -715,7 +715,7 @@ export class FlowFile {
 		const revoked = cloud.onrevoked;
 		cloud.onrevoked = () => this.#editor.session.open(null);
 		// 自己離開的：這台的離線副本先刪（#261），回首頁時才不當作被收回寫黃條；沒離開成，下次打開會再留一份
-		await this.#editor.adapters.offline.dropCopy(id);
+		await dropCopy(this.#editor.adapters.offline, id);
 		try {
 			await this.#editor.adapters.server.leave(id);
 		} catch (e) {
@@ -734,7 +734,7 @@ export class FlowFile {
 		const deleted = cloud.ondeleted;
 		cloud.ondeleted = () => this.#editor.session.open(null);
 		// 自己刪的：這台的離線副本先刪（#261），理由同上
-		await this.#editor.adapters.offline.dropCopy(id);
+		await dropCopy(this.#editor.adapters.offline, id);
 		try {
 			await this.#editor.adapters.server.deleteFlow(id);
 		} catch (e) {
