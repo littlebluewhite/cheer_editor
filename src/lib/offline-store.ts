@@ -58,7 +58,7 @@ export interface SignedInHere {
 export type CopySaveResult = 'saved' | 'incomplete' | 'failed';
 
 export interface OfflineStore {
-	/** 每支流程這台還沒傳的（和沒存進去的清單），不照順序。讀不到是空的。 */
+	/** 每支流程這台還沒傳的（和沒存進去的清單），不照順序。讀不到就丟錯，不能當作沒有紀錄來淘汰副本。 */
 	unsent(): Promise<UnsentRecords[]>;
 	/** 存一支流程、一個使用者的（unsentKey），蓋掉舊的；都空了就刪掉那一份。 */
 	saveUnsent(unsent: UnsentRecords): Promise<void>;
@@ -249,21 +249,17 @@ export function createIndexedDbOfflineStore(): OfflineStore {
 	return {
 		async unsent() {
 			const found: UnsentRecords[] = [];
-			try {
-				await run(UNSENT, 'readonly', (s) => {
-					const req = s.openCursor();
-					req.onsuccess = () => {
-						const cursor = req.result;
-						if (!cursor) return;
-						const u = readUnsent(cursor.value);
-						if (u) found.push(u);
-						cursor.continue();
-					};
-					return req;
-				});
-			} catch {
-				return [];
-			}
+			await run(UNSENT, 'readonly', (s) => {
+				const req = s.openCursor();
+				req.onsuccess = () => {
+					const cursor = req.result;
+					if (!cursor) return;
+					const u = readUnsent(cursor.value);
+					if (u) found.push(u);
+					cursor.continue();
+				};
+				return req;
+			});
 			return found;
 		},
 		async saveUnsent(u) {

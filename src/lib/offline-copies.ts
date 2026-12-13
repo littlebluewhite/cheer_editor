@@ -52,7 +52,11 @@ export class OfflineCopies {
 
 		// 排到淘汰這支時，可能又開過或多記了一次，重新核對。
 		const store = this.editor.adapters.offline;
-		const expired = async () => copiesToDrop(await store.copies(), await store.unsent());
+		const expired = async () => {
+			const copies = await store.copies();
+			const unsent = await store.unsent().catch(() => null);
+			return unsent ? copiesToDrop(copies, unsent) : [];
+		};
 		for (const id of await expired()) {
 			await inOrder(id, async () => {
 				if ((await expired()).includes(id)) await store.dropCopy(id);

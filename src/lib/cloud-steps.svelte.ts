@@ -289,6 +289,9 @@ export class CloudSteps {
 
 	/** 已失去權限：停止收發和編輯，連等回覆中的操作一起列出。 */
 	lostRecords() {
+		this.#connection++;
+		this.#ready = false;
+		clearTimeout(this.#readRetry);
 		this.#room.close();
 		this.role = 'viewer';
 		this.#lock();

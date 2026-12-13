@@ -42,7 +42,7 @@ export function shellOfflineStore(shell: Shell): OfflineStore {
 	};
 	return {
 		async unsent() {
-			return (await read<unknown[]>('unsentList', undefined, [])).flatMap((v) => readUnsent(v) ?? []);
+			return (await listUnsent()).filter((u) => u !== null);
 		},
 		// 殼照給的 flowId 當檔名：給的是 unsentKey（流程 id 接記的人的 id，#442）
 		async saveUnsent(u) {

@@ -179,6 +179,19 @@ describe('離線副本只存已收的步（#466）', () => {
 		expect(s.offline.copy('c1')).toMatchObject({ role: 'editor', step: 0 });
 	});
 
+	it('等副本清單時被刪除，核對紀錄期間不能把未收到的改名存進副本', async () => {
+		const s = await readingCopies();
+		await s.offline.store.saveUnsent({ ...unsentOf('c1', '流程1', 1), owner: 1 });
+		s.state.holdRoom = true;
+		await rename('未收');
+		s.state.holdRoom = false;
+		s.deleteFlow('c1');
+		s.resume();
+		await vi.advanceTimersByTimeAsync(1100);
+		expect(screen.getByRole('dialog', { name: /這 1 筆沒存進去/ })).toBeTruthy();
+		expect(s.offline.copy('c1')?.name).not.toBe('未收');
+	});
+
 	it('等清單時斷線，不更新副本', async () => {
 		const s = await readingCopies();
 		s.disconnect();
@@ -199,10 +212,12 @@ function appCopies(failOnce: string, failFlow = 'c1') {
 		on: () => () => {},
 		async send(name, body) {
 			if (name === 'copyList') return [...copies.values()];
+			if (name === 'unsentList') throw new Error('read');
 			const { flowId, audioId, bytes, ids, value } = body as { flowId: string; audioId: string; bytes: string; ids: string[]; value: unknown };
 			const audio = songs.get(flowId) ?? new Map<string, string>();
 			songs.set(flowId, audio);
 			if (name === 'copySave') copies.set(flowId, value);
+			if (name === 'copyDrop') copies.delete(flowId);
 			if (name === 'copyAudioKeep') for (const id of audio.keys()) if (!ids.includes(id)) audio.delete(id);
 			if (name === 'copyAudioList') return [...audio.keys()];
 			if (name === 'copyAudioLoad') return audio.get(audioId);
@@ -218,9 +233,9 @@ function appCopies(failOnce: string, failFlow = 'c1') {
 		}
 	});
 	const offline = fakeOfflineStore();
-	const { copies: list, copyAudio, saveCopy } = shell;
-	Object.assign(offline.store, { copies: list, copyAudio, saveCopy });
-	return { ...offline, writes };
+	const { copies: list, copyAudio, saveCopy, dropCopy } = shell;
+	Object.assign(offline.store, { copies: list, copyAudio, saveCopy, dropCopy });
+	return { ...offline, writes, shell };
 }
 
 function delayWrite(offline: ReturnType<typeof fakeOfflineStore>) {
@@ -261,6 +276,19 @@ describe('離線副本的寫入順序（#468）', () => {
 		expect(s.offline.copyIds()).toEqual([]);
 		if (reason === '登出') expect(s.offline.of('c1', 1)?.records).toHaveLength(1);
 		else expect(s.offline.of('c1', 1)).toBeNull();
+	});
+
+	it('殼讀不到還沒傳的紀錄時，第六支存好也不能淘汰任何副本', async () => {
+		const offline = appCopies('');
+		const s = home([1, 2, 3, 4, 5, 6].map((i) => cloudFlow(`c${i}`, `流程${i}`)), offline);
+		await settle();
+		for (const i of [1, 2, 3, 4, 5]) {
+			await openFromHome(`流程${i}`);
+			await goHome();
+		}
+		offline.store.unsent = offline.shell.unsent;
+		await openFromHome('流程6');
+		expect(await offline.store.copies()).toHaveLength(6);
 	});
 
 	it('第六支寫失敗仍保留前五支，成功才淘汰第一支，較早的慢寫入不能把它加回', async () => {
@@ -650,6 +678,24 @@ describe('登出、被收回、被刪掉', () => {
 		expect(screen.getByRole('alert').textContent).toContain('你（另一個分頁）刪掉了「流程1」。你已經不能打開「王教練的流程」。這台留著的那份也刪掉了。');
 	});
 
+	it('登出後只剩紀錄，原使用者登入時仍可核對被收回的流程，不影響別人的紀錄與沒存進去清單', async () => {
+		const pending = { ...unsentOf('c2', '王教練的流程', 1), owner: 1 };
+		const other = { ...pending, owner: 2 };
+		const dropped = { ...unsentOf('c3', '另一支', 0), owner: 1, dropped: [pending.records[0].row] };
+		const offline = fakeOfflineStore({ unsent: [pending, other, dropped] });
+		home([], offline);
+		await settle();
+		const box = screen.getByRole('dialog', { name: /這 1 筆沒存進去/ });
+		expect(box.textContent).toContain('✓');
+		expect(offline.of('c2', 1)).toEqual(pending);
+		await fireEvent.click(within(box).getByRole('button', { name: '知道了' }));
+		await settle();
+		expect(offline.of('c2', 1)).toBeNull();
+		expect(offline.of('c2', 2)).toEqual(other);
+		expect(offline.of('c3', 1)).toEqual(dropped);
+		expect(screen.getByRole('alert').textContent?.trim()).toBe('你已經不能打開「王教練的流程」。');
+	});
+
 	it('首頁被收回時只改過記號：列出離線副本上那一次的最新記號，確認後才清掉', async () => {
 		const s = await openedTwo();
 		s.view.unmount();
@@ -714,6 +760,28 @@ describe('登出、被收回、被刪掉', () => {
 		expect(s.offline.copyIds()).toContain('c2');
 		expect(s.offline.of('c2', 1)).toEqual(pending);
 		expect(screen.getByRole('dialog', { name: /這 1 筆沒存進去/ }).textContent).toContain('✓');
+	});
+
+	it('開著時被收回，只剩刪除但裝置核對失敗，恢復後自動再試並回首頁', async () => {
+		const s = home([cloudFlow('c1', '流程1', 'recorder')]);
+		await settle();
+		await openFromHome('流程1');
+		const store = s.offline.store;
+		const ids = ['deleted'];
+		await store.saveUnsent({ ...unsentOf('c1', '流程1', 0), owner: 1, amends: [{ ids, request: { kind: 'deleteRecords', ids } }] });
+		const failing = vi.spyOn(store, 'updateUnsent').mockResolvedValue(false);
+		vi.useFakeTimers();
+		s.changeRole('c1', lin.email, null);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(screen.queryByRole('dialog')).toBeNull();
+		expect(screen.queryByText(/你已經不能打開/)).toBeNull();
+		expect(s.offline.copyIds()).toEqual(['c1']);
+		expect(s.offline.of('c1', 1)?.amends).toHaveLength(1);
+		failing.mockRestore();
+		await vi.advanceTimersByTimeAsync(2500);
+		expect(screen.getByRole('alert').textContent).toContain('你已經不能打開「流程1」。');
+		expect(s.offline.copyIds()).toEqual([]);
+		expect(s.offline.of('c1', 1)).toBeNull();
 	});
 
 	it('只剩刪除時說明原因，不開空表，保留獨立的沒存進去清單和別人的紀錄', async () => {
