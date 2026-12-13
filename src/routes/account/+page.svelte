@@ -20,6 +20,7 @@
 	import { host } from '#lib/host.js';
 	import { appDevice } from '#lib/app-shell.js';
 	import { browserNetwork, type NetworkAdapter } from '#lib/network.js';
+	import { clearCopies } from '#lib/offline-copies.js';
 	import { discardUnsent, unsentFlows, type OfflineStore, type UnsentRecords } from '#lib/offline-store.js';
 	import { sendUnsent } from '#lib/send-unsent.js';
 	import {
@@ -148,7 +149,7 @@
 			await server.logout();
 			if (discard) await discardUnsent(offline, me?.id ?? null);
 			// 離線副本跟著帳號：登出就清掉（#261）
-			await offline.clearCopies();
+			await clearCopies(offline);
 			go(resolve('/'));
 		} catch {
 			// 沒登出成功：什麼都不變
@@ -201,7 +202,7 @@
 				return;
 			}
 			if (discard) await discardUnsent(offline, me?.id ?? null);
-			await offline.clearCopies();
+			await clearCopies(offline);
 			requested = me?.email ?? '';
 			me = null;
 			deleting = null;

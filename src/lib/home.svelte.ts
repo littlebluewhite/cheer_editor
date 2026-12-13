@@ -9,6 +9,7 @@
 // 我的帳號頁（它自己連伺服器）。
 
 import type { Editor } from '#lib/editor.svelte.js';
+import { clearCopies, dropCopy } from '#lib/offline-copies.js';
 import { discardUnsent, myUnsent, unsentCount, unsentFlows, type OfflineCopy, type UnsentRecords } from '#lib/offline-store.js';
 import { cloudFailText, signedOutError, type Me, type MyFlows } from '#lib/server-api.js';
 import { sendUnsent } from '#lib/send-unsent.js';
@@ -190,7 +191,7 @@ export class Home {
 			this.#rowNote = { text: cloudFailText(e, m.home_delete_unreachable()), failed: true };
 			return;
 		}
-		await offline.dropCopy(id);
+		await dropCopy(offline, id);
 		await offline.updateUnsent(id, this.#id() ?? undefined, (now) => now && { ...now, records: [], amends: [], dropped: [] });
 		const list = this.#myFlows;
 		if (list) this.#myFlows = { ...list, mine: list.mine.filter((c) => c.id !== id) };
@@ -231,7 +232,7 @@ export class Home {
 		this.#account = null;
 		this.#myFlows = null;
 		this.#signedOutWhy = m.cloud_signed_out();
-		await offline.clearCopies();
+		await clearCopies(offline);
 		if (await server.loginExpired()) this.#signedOutWhy = m.login_expired();
 	}
 
@@ -248,7 +249,7 @@ export class Home {
 			await server.logout();
 			if (discard) await discardUnsent(offline, this.#id());
 			// 離線副本跟著帳號：登出就清掉（#261）；草稿不屬於哪個帳號，留著
-			await offline.clearCopies();
+			await clearCopies(offline);
 			this.#account = null;
 		} catch {
 			// 沒登出成功：什麼都不變
