@@ -9,7 +9,7 @@ import { localDate } from '#lib/local-date.js';
 import type { UnsentRecords } from '#lib/offline-store.js';
 import { shellOfflineStore } from '#lib/shell-offline.js';
 import type { Me } from '#lib/server-api.js';
-import { editorPage, fakeDraftStore, fakeOfflineStore, fakeServer, flush, type FakeCloudFlow } from '#lib/test-fakes.js';
+import { editorPage, fakeDraftStore, fakeOfflineStore, fakeServer, flush, fromMenu, type FakeCloudFlow } from '#lib/test-fakes.js';
 import { flowOf, libSample } from '#lib/test-flows.js';
 import Page from './+page.svelte';
 
@@ -78,6 +78,114 @@ afterEach(() => {
 	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
 	vi.useRealTimers();
+});
+
+async function rename(name: string) {
+	await fromMenu('流程設定');
+	await fireEvent.change(screen.getByLabelText('流程名字'), { target: { value: name } });
+	await fireEvent.click(screen.getByRole('button', { name: '關閉' }));
+}
+
+async function readingCopies() {
+	const s = home([cloudFlow('c1', '流程1'), cloudFlow('c2', '流程2')]);
+	await settle();
+	await openFromHome('流程1');
+	vi.useFakeTimers();
+	await rename('已收');
+	expect(s.state.flows[0].step).toBe(1);
+	const gate = Promise.withResolvers<void>();
+	const copies = s.offline.store.copies;
+	vi.spyOn(s.offline.store, 'copies').mockImplementationOnce(async () => {
+		await gate.promise;
+		return copies();
+	});
+	await vi.advanceTimersByTimeAsync(1100);
+	return { ...s, resume: gate.resolve };
+}
+
+describe('離線副本只存已收的步（#466）', () => {
+	it.each(['收下', '退回'])('讀清單期間又改名：房間%s後自動更新，名稱跟步數一致', async (reply) => {
+		const s = await readingCopies();
+		const other = s.joinAs('c1', lin.email);
+		await vi.advanceTimersByTimeAsync(0);
+		s.state.holdRoom = true;
+		if (reply === '退回') other.step({ name: 'renameFlow', args: ['另一頁'] });
+		await rename('未收');
+		s.resume();
+		await vi.advanceTimersByTimeAsync(1100);
+		expect(s.offline.copy('c1')!.name).not.toBe('未收');
+
+		s.releaseRoom();
+		await vi.advanceTimersByTimeAsync(1100);
+		const name = reply === '收下' ? '未收' : '另一頁';
+		expect(s.page.session.flow?.name).toBe(name);
+		expect(s.offline.copy('c1')).toMatchObject({ name, step: 2, flow: { name } });
+	});
+
+	it('已存的 ✓ 和等回覆的 △ 分開留，離線重開只合入本人改的那一次', async () => {
+		const flow = cloudFlow('c1', '流程1');
+		flow.records = [{ ...unsentOf('c1', '流程1', 1).records[0].record, by: lin.email }];
+		const s = home([flow]);
+		await settle();
+		await openFromHome('流程1');
+		await fireEvent.click(screen.getByRole('button', { name: '練習' }));
+		const card = () => within(screen.getByRole('region', { name: '第 1 組 小美' }));
+		vi.useFakeTimers();
+		s.state.holdRoom = true;
+		await fireEvent.click(card().getByRole('button', { name: /^改第 1 次/ }));
+		await fireEvent.click(screen.getByRole('button', { name: '第 1 次 上法 小失誤' }));
+		await fireEvent.click(screen.getByRole('button', { name: '存修改' }));
+		await vi.advanceTimersByTimeAsync(1100);
+		expect(s.offline.copy('c1')!.records).toMatchObject([{ attempt: { marks: { p1: '✓' } } }]);
+		expect(s.offline.of('c1', 1)!.amends).toHaveLength(1);
+		vi.useRealTimers();
+		await s.offline.store.saveUnsent({ ...unsentOf('c1', '流程1', 2), owner: 2 });
+		await reloadOffline(s);
+		await openFromHome('流程1');
+		await fireEvent.click(screen.getByRole('button', { name: '練習' }));
+		const list = within(card().getByRole('list', { name: '這天的每一次' }));
+		expect(list.getAllByRole('listitem').map((item) => item.textContent?.trim())).toEqual(['△——沒傳']);
+	});
+
+	it.each(['換流程', '登出', '副本被移除'])('等清單時%s，不再寫回原流程', async (reason) => {
+		const s = await readingCopies();
+		vi.useRealTimers();
+		if (reason === '副本被移除') await s.offline.store.dropCopy('c1');
+		else {
+			await goHome();
+			if (reason === '換流程') await openFromHome('流程2');
+			else {
+				await fireEvent.click(screen.getByRole('button', { name: '林教練 ▾' }));
+				await fireEvent.click(screen.getByRole('menuitem', { name: '登出' }));
+				await settle();
+			}
+		}
+		s.resume();
+		await settle();
+		if (reason === '換流程') {
+			expect(s.offline.copy('c1')).toMatchObject({ name: '流程1', step: 0 });
+			expect(s.offline.copy('c2')?.name).toBe('流程2');
+		} else expect(s.offline.copyIds()).toEqual([]);
+	});
+
+	it('只改權限不改編排，副本也跟著更新', async () => {
+		const s = home([cloudFlow('c1', '流程1', 'recorder')]);
+		await settle();
+		await openFromHome('流程1');
+		vi.useFakeTimers();
+		await vi.advanceTimersByTimeAsync(1100);
+		s.changeRole('c1', lin.email, 'editor');
+		await vi.advanceTimersByTimeAsync(1100);
+		expect(s.offline.copy('c1')).toMatchObject({ role: 'editor', step: 0 });
+	});
+
+	it('等清單時斷線，不更新副本', async () => {
+		const s = await readingCopies();
+		s.disconnect();
+		s.resume();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(s.offline.copy('c1')).toMatchObject({ name: '流程1', step: 0 });
+	});
 });
 
 /** App 殼照流程分開存，指定的音樂第一次寫不進去。 */

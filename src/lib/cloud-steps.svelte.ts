@@ -190,6 +190,8 @@ export class CloudSteps {
 	runRefused = $state.raw<RunRefused | null>(null);
 	/** 斷線後又連上了（伺服器說可以送步，#261）：從離線副本打開的，流程檔接上換成最新的。 */
 	onback: () => void = () => {};
+	/** 最後一步收下、權限改了：編排可能和畫面一樣，仍要通知離線副本。 */
+	onconfirmed: () => void = () => {};
 	/** 換人了、本人連回來了（#447）：這台登入的是誰變了，流程檔接上（首頁重問「我是誰」，不清這台存的）。 */
 	onswitched: () => void = () => {};
 	/**
@@ -203,8 +205,9 @@ export class CloudSteps {
 	 * keep：還沒傳的存在這台（打開時這台已經存著的接著傳；流程裡已經放進去了，見 withUnsent）。
 	 * waiting：先當斷著（App 打開上次那支時先開的離線副本，#383）：只能看、能記，伺服器說可以送步時算連回來（onback）。
 	 */
-	constructor(room: FlowRoom, step: number, session: EditorSession, role: Role = 'owner', keep: UnsentJournal | null = null, waiting = false) {
+	constructor(room: FlowRoom, step: number, session: EditorSession, role: Role = 'owner', keep: UnsentJournal | null = null, waiting = false, records: CloudRecord[] = []) {
 		this.#room = room;
+		this.#rememberRecords(records);
 		this.#session = session;
 		this.#seen = step;
 		this.#server = session.flow ? { flow: session.flow, step } : null;
@@ -238,6 +241,23 @@ export class CloudSteps {
 	knownNewVersion() {
 		this.newVersion = true;
 		this.#lock();
+	}
+
+	// 畫面混有還沒傳的新增、修改與刪除。離線副本只用伺服器確認的原紀錄（ADR 0011）。
+	#confirmed = new Map<string, CloudRecord>();
+
+	get confirmedRecords(): CloudRecord[] {
+		return [...this.#confirmed.values()];
+	}
+
+	#rememberRecords(incoming: CloudRecord[], deleted: string[] = []) {
+		for (const id of deleted) this.#confirmed.delete(id);
+		for (const r of incoming) this.#confirmed.set(attemptOf(r).id, r);
+	}
+
+	/** 房間已連上，收到的步都依序接上了。 */
+	get caughtUp(): boolean {
+		return this.#ready && !this.#closed && !this.#later.size;
 	}
 
 	/** 上次看到第幾步（離線副本記著，連上時從這裡補，#261）。 */
@@ -597,6 +617,7 @@ export class CloudSteps {
 			this.ondeleted();
 		} else if (m.kind === 'roleChanged') {
 			this.#roleChanged(m.role, m.flow as Flow, m.step);
+			this.onconfirmed();
 		} else if (m.kind === 'present') {
 			this.present = m.people;
 		} else if (m.kind === 'changed') {
@@ -632,6 +653,7 @@ export class CloudSteps {
 			this.#queue = this.#queue.slice(1);
 			if (!this.#queue.length) this.#hidden.clear();
 			this.#settleScreen();
+			if (!this.#queue.length) this.onconfirmed();
 			this.#sendHead();
 		} else {
 			// 退回：這一步和後面還沒送的一起不要，換成伺服器的樣子
@@ -837,6 +859,7 @@ export class CloudSteps {
 		for (const { ids, request } of corrections) this.#send(ids, request);
 		const later = new Set(this.#batches.flatMap((b) => b.ids));
 		const kept = new Map(reply.saved.map((r) => [attemptOf(r).id, r]));
+		this.#rememberRecords(reply.saved, sent.ids.filter((id) => !kept.has(id)));
 		const rows = reply.dropped.flatMap((d) => {
 			const u = this.#unsent.get(d.id);
 			if (!u) return [];
@@ -875,6 +898,7 @@ export class CloudSteps {
 	 * 我改了、還在等回答的那幾次先不動（伺服器的樣子比我的改動舊，等那一批的回答）。
 	 */
 	#others(incoming: CloudRecord[], deleted: string[]) {
+		this.#rememberRecords(incoming, deleted);
 		const flow = this.#session.flow;
 		if (!flow) return;
 		const pending = new Set(this.#pendingAmends().flatMap((a) => a.ids));
@@ -901,6 +925,8 @@ export class CloudSteps {
 	 * 我還沒傳到的（記了的、改了刪了救回的）照我這邊的，連上後再送。
 	 */
 	#caughtUp(server: CloudRecord[]) {
+		this.#confirmed.clear();
+		this.#rememberRecords(server);
 		const flow = this.#session.flow;
 		if (!flow) return;
 		const pending = new Set([...this.#unsent.keys(), ...this.#pendingAmends().flatMap((a) => a.ids)]);
