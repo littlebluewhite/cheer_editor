@@ -620,30 +620,35 @@ export class FlowFile {
 	}
 
 	/**
-	 * 被收回、流程被刪了時還沒傳的（#260）：擋住畫面的框列出來；按「知道了」（lostKnown）才丟掉、回首頁。沒有是 null。
+	 * 被收回、流程被刪了時還沒傳的（#260）：擋住畫面的框列出來；按「知道了」才丟掉、回首頁。沒有是 null。
 	 * deleted：流程被擁有者刪了（那支的名字，框寫被刪掉了）；被收回是 undefined。byYou：擁有者就是我（在另一個分頁刪的，#436）。
 	 */
-	#lost = $state.raw<{ rows: DroppedRecord[]; then: () => void; deleted?: string; byYou?: boolean } | null>(null);
-	get lost(): { rows: DroppedRecord[]; deleted?: string; byYou?: boolean } | null {
-		const lost = this.#lost;
-		return lost && { rows: lost.rows, deleted: lost.deleted, byYou: lost.byYou };
-	}
-	/** 被收回的框按「知道了」：沒傳的丟掉，回首頁。 */
-	lostKnown() {
-		const then = this.#lost?.then;
-		this.#lost = null;
-		then?.();
+	#lost = $state.raw<{ rows: DroppedRecord[]; confirm: () => void; deleted?: string; byYou: boolean } | null>(null);
+	get lost() {
+		return this.#lost;
 	}
 
 	/** 只有刪除時直接核對結清，不用開空表。 */
 	async #reviewLoss(loss: ReturnType<UnsentJournal['loss']> | null, deleted: string | undefined, byYou: boolean, done: () => void | Promise<void>) {
 		if (!loss) return done();
-		const then = async () => {
-			await loss.confirm();
-			await done();
+		const cloud = this.cloud;
+		let busy = false;
+		const account = this.#editor.home.account?.id;
+		const current = (): boolean => this.cloud === cloud && !cloud?.switched && this.#editor.home.account?.id === account
+			&& (loss.rows.length ? this.#lost?.confirm === confirm : !this.#lost);
+		const confirm = async () => {
+			if (busy || !current()) return;
+			busy = true;
+			const next = await loss.confirm(current);
+			if (next === 'retry') {
+				busy = false;
+				return;
+			}
+			this.#lost = null;
+			await this.#reviewLoss(next, deleted, byYou, done);
 		};
-		if (loss.rows.length) this.#lost = { rows: loss.rows, deleted, byYou, then };
-		else await then();
+		if (loss.rows.length) this.#lost = { rows: loss.rows, deleted, byYou, confirm };
+		else await confirm();
 	}
 
 	/**
@@ -656,7 +661,9 @@ export class FlowFile {
 		const open = new Set(cloudIds);
 		const gone = (await store.copies()).filter((c) => !open.has(c.flowId));
 		if (!gone.length) return;
-		const unsent = await myUnsent(store, await this.#editor.home.myId());
+		const owner = await this.#editor.home.myId();
+		if (owner === null) return;
+		const unsent = await myUnsent(store, owner);
 		const names: string[] = [];
 		const deleted = new Set(deletedIds);
 		const next = async (): Promise<void> => {
@@ -671,7 +678,7 @@ export class FlowFile {
 				await next();
 			};
 			const u = unsent.find((x) => x.flowId === c.flowId);
-			await this.#reviewLoss(UnsentJournal.copyLoss(store, c, u), removed ? c.name : undefined, byYou, done);
+			await this.#reviewLoss(UnsentJournal.copyLoss(store, c.flowId, owner, c, u), removed ? c.name : undefined, byYou, done);
 		};
 		await next();
 	}
@@ -686,10 +693,12 @@ export class FlowFile {
 		const byYou = !!this.#editor.home.myFlows?.mine.some((c) => c.id === id);
 		const name = this.#editor.home.forget(id);
 		const copy = (await store.copies()).find((c) => c.flowId === id);
-		const pending = (await myUnsent(store, await this.#editor.home.myId())).find((u) => u.flowId === id);
+		const owner = await this.#editor.home.myId();
+		if (owner === null) return;
+		const pending = (await myUnsent(store, owner)).find((u) => u.flowId === id);
 		const title = copy?.name || name || pending?.flowName;
 		if (!title) this.#openError = m.file_cloud_gone();
-		else await this.#reviewLoss(UnsentJournal.copyLoss(store, copy, pending), title, byYou, async () => {
+		else await this.#reviewLoss(UnsentJournal.copyLoss(store, id, owner, copy, pending), title, byYou, async () => {
 			if (copy) await store.dropCopy(id);
 			const reason = deletedText(title, byYou);
 			this.#revoked = copy ? joinSentences([reason, m.file_copy_dropped()]) : reason;

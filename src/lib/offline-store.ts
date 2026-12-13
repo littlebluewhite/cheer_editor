@@ -65,8 +65,9 @@ export interface OfflineStore {
 	/**
 	 * 一支流程、一個使用者的讀了改、存回去，中間別的分頁存不進來：沒存著的 now 是 null，change 回 null 是不存；
 	 * 改完都空了就刪掉那一份。讀或存失敗回 false，不能把它當作這台沒有紀錄。
+	 * 確認失去權限的提示時帶 recorder：裝置上已換人就不動，回 false。
 	 */
-	updateUnsent(flowId: string, owner: number | undefined, change: (now: UnsentRecords | null) => UnsentRecords | null): Promise<boolean>;
+	updateUnsent(flowId: string, owner: number | undefined, change: (now: UnsentRecords | null) => UnsentRecords | null, recorder?: number): Promise<boolean>;
 	/** 舊版那份和本人現有的在同一次讀改存合起來；回傳認領後的本人紀錄。 */
 	claimUnsent(flowId: string, owner: number): Promise<UnsentRecords | null>;
 	/** 整台都丟掉，別人記的也是（App 的情境檔凍著這一句；登出選「丟掉，登出」只丟自己的，用 discardUnsent）。 */
@@ -273,20 +274,27 @@ export function createIndexedDbOfflineStore(): OfflineStore {
 				// 存不了：只留在這個分頁
 			}
 		},
-		async updateUnsent(flowId, owner, change) {
+		async updateUnsent(flowId, owner, change, recorder) {
 			const key = unsentKey(flowId, owner);
+			let switched = false;
 			try {
 				await run(UNSENT, 'readwrite', (s) => {
+					const here = recorder === undefined ? null : s.transaction.objectStore(META).get(SIGNED_IN);
 					const req = s.get(key);
 					req.onsuccess = () => {
+						const current = (here?.result as SignedInHere | undefined)?.me.id;
+						if (current !== undefined && current !== recorder) {
+							switched = true;
+							return;
+						}
 						const u = change(readUnsent(req.result));
 						if (!u) return;
 						if (isEmptyUnsent(u)) s.delete(key);
 						else s.put(storedUnsent(u), key);
 					};
 					return req;
-				});
-				return true;
+				}, recorder === undefined ? undefined : META);
+				return !switched;
 			} catch {
 				return false;
 			}
@@ -415,11 +423,11 @@ function openDb(): Promise<IDBDatabase> {
 }
 
 /** 開一個交易做一件事，等交易寫完（不只是 request 成功）才算數。 */
-async function run(name: string, mode: IDBTransactionMode, op: (store: IDBObjectStore) => IDBRequest): Promise<unknown> {
+async function run(name: string, mode: IDBTransactionMode, op: (store: IDBObjectStore) => IDBRequest, also?: string): Promise<unknown> {
 	const db = await openDb();
 	try {
 		return await new Promise((resolve, reject) => {
-			const tx = db.transaction(name, mode);
+			const tx = db.transaction(also ? [name, also] : name, mode);
 			const req = op(tx.objectStore(name));
 			tx.oncomplete = () => resolve(req.result);
 			tx.onerror = tx.onabort = () => reject(tx.error);
