@@ -195,8 +195,8 @@ export class CloudSteps {
 	runRefused = $state.raw<RunRefused | null>(null);
 	/** 斷線後又連上了（伺服器說可以送步，#261）：從離線副本打開的，流程檔接上換成最新的。 */
 	onback: () => void = () => {};
-	/** 最後一步收到回答，畫面可能原本就一樣，仍要通知離線副本。 */
-	onaccepted: () => void = () => {};
+	/** 最後一步收下、權限改了：編排可能和畫面一樣，仍要通知離線副本。 */
+	onconfirmed: () => void = () => {};
 	/** 換人了、本人連回來了（#447）：這台登入的是誰變了，流程檔接上（首頁重問「我是誰」，不清這台存的）。 */
 	onswitched: () => void = () => {};
 	/**
@@ -640,6 +640,7 @@ export class CloudSteps {
 			this.ondeleted();
 		} else if (m.kind === 'roleChanged') {
 			this.#roleChanged(m.role, m.flow as Flow, m.step);
+			this.onconfirmed();
 		} else if (m.kind === 'present') {
 			this.present = m.people;
 		} else if (m.kind === 'changed') {
@@ -675,7 +676,7 @@ export class CloudSteps {
 			this.#queue = this.#queue.slice(1);
 			if (!this.#queue.length) this.#hidden.clear();
 			this.#settleScreen();
-			if (!this.#queue.length) this.onaccepted();
+			if (!this.#queue.length) this.onconfirmed();
 			this.#sendHead();
 		} else {
 			// 退回：這一步和後面還沒送的一起不要，換成伺服器的樣子

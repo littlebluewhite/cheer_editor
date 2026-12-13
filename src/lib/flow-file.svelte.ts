@@ -569,7 +569,7 @@ export class FlowFile {
 		// 從離線副本打開的：連上了就換成最新的
 		// 換上之前再問一次還開著這支（等的時候回首頁了就不換）
 		const stillOpen = () => this.cloud === cloud;
-		cloud.onaccepted = () => this.#saveCopyLater();
+		cloud.onconfirmed = () => this.#saveCopyLater();
 		cloud.onback = () => {
 			if (this.#source.kind === 'offline' && this.cloud === cloud) void this.openCloud(id, true, stillOpen);
 		};

@@ -168,6 +168,17 @@ describe('離線副本只存已收的步（#466）', () => {
 		} else expect(s.offline.copyIds()).toEqual([]);
 	});
 
+	it('只改權限不改編排，副本也跟著更新', async () => {
+		const s = home([cloudFlow('c1', '流程1', 'recorder')]);
+		await settle();
+		await openFromHome('流程1');
+		vi.useFakeTimers();
+		await vi.advanceTimersByTimeAsync(1100);
+		s.changeRole('c1', lin.email, 'editor');
+		await vi.advanceTimersByTimeAsync(1100);
+		expect(s.offline.copy('c1')).toMatchObject({ role: 'editor', step: 0 });
+	});
+
 	it('等清單時斷線，不更新副本', async () => {
 		const s = await readingCopies();
 		s.disconnect();
