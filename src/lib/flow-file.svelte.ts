@@ -35,7 +35,7 @@ import { flowFileName, type FileSaver, type PickedFile, type SaveOutcome } from 
 import type { Editor } from '#lib/editor.svelte.js';
 import { MAX_CLOUD_AUDIO_BYTES, type MusicLibrary } from '#lib/music-library.svelte.js';
 import { dropCopy, OfflineCopies } from '#lib/offline-copies.js';
-import { myUnsent, type OfflineCopy } from '#lib/offline-store.js';
+import { myUnsent, unsentFlows, type OfflineCopy } from '#lib/offline-store.js';
 import { cloudFailText, signedOutError, type CloudFlow } from '#lib/server-api.js';
 import { LOCAL, whatCanDo, type Abilities, type FlowSource } from '#lib/flow-source.js';
 import type { DroppedRecord } from '#lib/practice-rights.js';
@@ -194,6 +194,7 @@ export class FlowFile {
 			void this.finishDiscard(false);
 			this.pageClosed();
 			this.#tabs.disconnect();
+			clearTimeout(this.#lossRetry);
 			clearTimeout(this.#draftTimer);
 		};
 	}
@@ -619,6 +620,8 @@ export class FlowFile {
 		this.#editor.session.readOnly = m.cloud_only_view();
 	}
 
+	#lossRetry?: ReturnType<typeof setTimeout>;
+
 	/**
 	 * 被收回、流程被刪了時還沒傳的（#260）：擋住畫面的框列出來；按「知道了」才丟掉、回首頁。沒有是 null。
 	 * deleted：流程被擁有者刪了（那支的名字，框寫被刪掉了）；被收回是 undefined。byYou：擁有者就是我（在另一個分頁刪的，#436）。
@@ -630,6 +633,7 @@ export class FlowFile {
 
 	/** 只有刪除時直接核對結清，不用開空表。 */
 	async #reviewLoss(loss: ReturnType<UnsentJournal['loss']> | null, deleted: string | undefined, byYou: boolean, done: () => void | Promise<void>) {
+		clearTimeout(this.#lossRetry);
 		if (!loss) return done();
 		const cloud = this.cloud;
 		let busy = false;
@@ -642,6 +646,7 @@ export class FlowFile {
 			const next = await loss.confirm(current);
 			if (next === 'retry') {
 				busy = false;
+				if (!loss.rows.length && current()) this.#lossRetry = setTimeout(() => void confirm(), 1000);
 				return;
 			}
 			this.#lost = null;
@@ -659,26 +664,33 @@ export class FlowFile {
 	async dropGoneCopies(cloudIds: string[], deletedIds: string[] = []) {
 		const store = this.#editor.adapters.offline;
 		const open = new Set(cloudIds);
-		const gone = (await store.copies()).filter((c) => !open.has(c.flowId));
-		if (!gone.length) return;
-		const owner = await this.#editor.home.myId();
-		if (owner === null) return;
-		const unsent = await myUnsent(store, owner);
+		const owner = this.#editor.home.account?.id;
+		if (owner === undefined) return;
+		const copies = new Map((await store.copies()).map((c) => [c.flowId, c]));
+		// 登出會清副本，仍要讓記的人回來核對自己的紀錄。
+		const pending = new Map((await unsentFlows(store, owner)).map((u) => [u.flowId, u]));
+		const gone = [...new Set([...copies.keys(), ...pending.keys()])].filter((id) => !open.has(id));
 		const names: string[] = [];
 		const deleted = new Set(deletedIds);
+		let dropped = false;
 		const next = async (): Promise<void> => {
-			const c = gone.shift();
-			if (!c) return;
-			const byYou = c.role === 'owner';
-			const removed = deleted.has(c.flowId);
+			const id = gone.shift();
+			if (!id || this.#editor.home.account?.id !== owner) return;
+			const copy = copies.get(id);
+			const u = pending.get(id);
+			const name = copy?.name || u?.flowName || '—';
+			const byYou = copy?.role === 'owner';
+			const removed = deleted.has(id);
 			const done = async () => {
-				await dropCopy(store, c.flowId);
-				names.push(removed ? deletedText(c.name, byYou) : revokedText(c.name));
-				this.#revoked = joinSentences([...names, m.file_copy_dropped()]);
+				if (copy) {
+					await dropCopy(store, id);
+					dropped = true;
+				}
+				names.push(removed ? deletedText(name, byYou) : revokedText(name));
+				this.#revoked = joinSentences(dropped ? [...names, m.file_copy_dropped()] : names);
 				await next();
 			};
-			const u = unsent.find((x) => x.flowId === c.flowId);
-			await this.#reviewLoss(UnsentJournal.copyLoss(store, c.flowId, owner, c, u), removed ? c.name : undefined, byYou, done);
+			await this.#reviewLoss(UnsentJournal.copyLoss(store, id, owner, copy, u), removed ? name : undefined, byYou, done);
 		};
 		await next();
 	}

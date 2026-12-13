@@ -52,7 +52,7 @@
 		if (passwordSet && email) tick().then(() => passwordInput?.focus());
 		server.me().then((who) => (signedIn = who ?? null));
 		server.loginExpired().then((e) => (expired = e));
-		offline.unsent().then((list) => (unsent = list.reduce((n, u) => n + unsentCount(u), 0)));
+		offline.unsent().catch(() => []).then((list) => (unsent = list.reduce((n, u) => n + unsentCount(u), 0)));
 	});
 
 	async function submit(e: SubmitEvent) {

@@ -164,7 +164,7 @@ export class UnsentJournal {
 
 /** 已知登入者按 ADR 0026 認領舊資料；身分未知的工作階段留在原存放位置。 */
 async function readForOpen(store: OfflineStore, flowId: string, owner: number | undefined) {
-	const all = owner === undefined ? await store.unsent() : await myUnsent(store, owner);
+	const all = owner === undefined ? await store.unsent().catch(() => []) : await myUnsent(store, owner);
 	return all.find((u) => u.flowId === flowId && u.owner === owner);
 }
 

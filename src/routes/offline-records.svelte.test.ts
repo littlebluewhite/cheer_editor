@@ -899,10 +899,13 @@ describe('首頁、登出', () => {
 	});
 
 	it('有網路時登出、這台還有傳不上去的（流程不在了）：小框列每支流程幾筆，不叫人先連上網路；「先不要登出」（預設）、「丟掉，登出」（#436 B18）', async () => {
-		const offline = fakeOfflineStore({ unsent: [unsentOf('c8', '區賽 2026', 1), unsentOf('c9', '春季盃', 2)] });
+		const offline = fakeOfflineStore();
 		const fake = fakeServer({ users: [lin, wang], signedIn: lin.email, flows: [wangsFlow()] });
 		render(Page, editorPage(null, { server: fake.server, offline: offline.store }).props);
 		await settle();
+		// 首頁核對完清單後，另一分頁又留下傳不上去的紀錄。
+		await offline.store.saveUnsent(unsentOf('c8', '區賽 2026', 1));
+		await offline.store.saveUnsent(unsentOf('c9', '春季盃', 2));
 		const logout = async () => {
 			await fireEvent.click(screen.getByRole('button', { name: '林教練 ▾' }));
 			await fireEvent.click(screen.getByRole('menuitem', { name: '登出' }));

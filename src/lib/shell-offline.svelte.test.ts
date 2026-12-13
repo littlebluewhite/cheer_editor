@@ -106,9 +106,10 @@ describe('App 裡的離線存放', () => {
 		expect(await s.saveCopy(copy(0, 0), { a1: new Uint8Array([1]) })).toBe('incomplete');
 	});
 
-	it('殼讀不到（殼回錯）：當作沒有，打開流程、首頁不會卡住', async () => {
+	it('殼讀不到時待傳清單回報失敗，打開流程、首頁不會卡住', async () => {
 		const failing = shellOfflineStore({ ...appShell(scenarioShell('offline.json', '不像流程 id、音樂 id 的不存').bridge), send: () => Promise.reject(new Error('failed')) });
-		expect(await failing.unsent()).toEqual([]);
+		await expect(failing.unsent()).rejects.toThrow();
+		expect(await myUnsent(failing, 1)).toEqual([]);
 		expect(await failing.copies()).toEqual([]);
 		expect(await failing.copyAudio('c1')).toEqual({});
 		expect(await failing.signedInHere()).toBeNull();
