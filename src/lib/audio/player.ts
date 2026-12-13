@@ -1,7 +1,7 @@
 // 播放器：把流程核心算好的播放計畫排進音訊引擎，再把「喇叭正在播的時間」換回流程秒數。
 // 拍子和段的換算都在流程核心；這裡只做時鐘的加減。播放（#lib/playback.svelte.js）的內部，只有它在用。
 
-import { playbackPlan, rangeSeconds, totalSeconds, type Flow, type PlaybackPlan, type RepeatRange } from '#lib/core';
+import { playbackPlan, playStartSec, rangeSeconds, totalSeconds, type Flow, type PlaybackPlan, type RepeatRange } from '#lib/core';
 import type { AudioEngine } from './engine.js';
 
 /** 排程往後留一點時間，第一個音才不會被切掉。 */
@@ -22,11 +22,11 @@ export function outsideRepeat(span: { a: number; b: number | null }, sec: number
 }
 
 /** 每圈使用這次起播的流程；改段時由 reconfigure 換上新計畫。 */
-export function repeatLoop(flow: Flow, a: number, b: number): () => Lap {
+function repeatLoop(flow: Flow, a: number, b: number): () => Lap {
 	return () => ({ fromSec: a, plan: playbackPlan(flow, a, b) });
 }
 
-export type StartIntent = 'play' | 'seek' | 'resumeScrub';
+export type StartIntent = 'play' | 'seek' | 'resumeScrub' | 'setB';
 
 interface StartOptions {
 	fromSec: number;
@@ -55,6 +55,8 @@ export interface Player {
 	 * loop 提供下一圈。repeatPauseSec 是兩圈之間的實際秒數。
 	 */
 	start(plan: PlaybackPlan, options: StartOptions): void;
+	/** 依操作和重複範圍決定從哪一秒播，回傳實際起播位置。 */
+	startFlow(flow: Flow, options: Omit<StartOptions, 'loop'>): number;
 	/** 變速或改段：從喇叭正在播的位置重排，回傳接續的位置或已停下的結尾。 */
 	reconfigure(flow: Flow, range: RepeatRange | null, rate: number, latencyMs: number): number;
 	/** 改總次數，0 是無限。回傳播放頭的位置；若已播滿且正在倒數，立即停在 B。 */
@@ -203,10 +205,22 @@ export function createPlayer(engine: AudioEngine): Player {
 		get waitSeconds() {
 			return waitSeconds;
 		},
+		startFlow(flow, options) {
+			const span = options.range && rangeSeconds(flow, options.range);
+			const b = span?.b ?? undefined;
+			let fromSec = options.fromSec;
+			if (!span || b == null) fromSec = playStartSec(flow, fromSec);
+			else if (options.intent === 'setB' || outsideRepeat(span, fromSec)) fromSec = span.a;
+			player.start(playbackPlan(flow, fromSec, b), {
+				...options, fromSec, loop: span && b != null ? repeatLoop(flow, span.a, b) : undefined
+			});
+			return fromSec;
+		},
 		start(plan, options) {
 			const { intent = 'play', latencyMs = 0, range = null } = options;
 			let firstPass = 1;
-			if (intent === 'seek' && session?.loop) {
+			// 按 B 定出新範圍從第 1 次算；同一範圍則跟跳回 A 一樣接續。
+			if (session?.loop && (intent === 'seek' || (intent === 'setB' && range === session.range))) {
 				firstPass = positionForSeek(latencyMs).pass;
 				if (!session) return;
 			} else if (intent === 'resumeScrub') {

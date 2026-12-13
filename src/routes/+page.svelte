@@ -2148,7 +2148,7 @@
 	{/if}
 {/if}
 {#if editor.file.lost}
-	{@const { rows, deleted, byYou } = editor.file.lost}
+	{@const { rows, deleted, byYou, confirm } = editor.file.lost}
 	{@const message =
 		deleted === undefined
 			? (rows.length === 1 ? m.editor_lost_revoked_one : m.editor_lost_revoked)({ n: rows.length })
@@ -2177,7 +2177,9 @@
 						{/each}
 					</tbody>
 				</table>
-				<div class="buttons"><button type="button" class="primary" data-autofocus onclick={() => editor.file.lostKnown()}>{m.editor_got_it()}</button></div>
+				{#key confirm}
+					<div class="buttons"><button type="button" class="primary" data-autofocus onclick={confirm}>{m.editor_got_it()}</button></div>
+				{/key}
 			</div>
 		{/snippet}
 	</Modal>

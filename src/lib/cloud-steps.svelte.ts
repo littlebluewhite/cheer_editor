@@ -293,7 +293,7 @@ export class CloudSteps {
 		this.role = 'viewer';
 		this.#lock();
 		const flow = this.#session.flow!;
-		return this.#keep!.loss(flow, takeRecords(flow).records, this.#keptUnsent);
+		return this.#keep!.loss(flow, takeRecords(flow).records, this.#keptUnsent, this.recorderId);
 	}
 
 	/**

@@ -49,9 +49,13 @@ export function shellOfflineStore(shell: Shell): OfflineStore {
 			await serial(() => save(u), undefined);
 		},
 		// App 只有一個網頁在寫（沒有別的分頁），但問殼要等：一個一個來（排在上一個存完之後讀），不然後一個讀到的是舊的（#448）
-		updateUnsent(flowId, owner, change) {
+		updateUnsent(flowId, owner, change, recorder) {
 			return serial(async () => {
 				const now = (await listUnsent()).find((u) => u?.flowId === flowId && u.owner === owner);
+				if (recorder !== undefined) {
+					const current = ((await ask('signedInLoad')) as SignedInHere | null)?.me.id;
+					if (current !== undefined && current !== recorder) return false;
+				}
 				const u = change(now ?? null);
 				if (u) await save(u);
 				return true;

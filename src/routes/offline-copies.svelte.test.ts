@@ -673,6 +673,49 @@ describe('登出、被收回、被刪掉', () => {
 		expect(s.offline.of('c2', 1)).toBeNull();
 	});
 
+	it('另一頁更改同批的一次、拿掉另一次，確認後只留改過的那次和它的操作', async () => {
+		const s = await openedTwo();
+		s.view.unmount();
+		const pending = { ...unsentOf('c2', '王教練的流程', 3), owner: 1 };
+		const [first, second, third] = pending.records.map((r) => r.record);
+		const changes = (attempts: StoredAttempt[]) => ({ ids: attempts.map((a) => a.attempt.id), request: { kind: 'changeRecords' as const, attempts } });
+		await s.offline.store.saveUnsent({ ...pending, records: [], amends: [changes([first, second, third])] });
+		s.changeRole('c2', lin.email, null);
+		render(Page, editorPage(null, { server: s.server, offline: s.offline.store }).props);
+		await settle();
+		const box = screen.getByRole('dialog', { name: /這 3 筆沒存進去/ });
+		const changed: StoredAttempt = { ...second, attempt: { ...second.attempt, marks: { p1: '△' } } };
+		const ids = [second.attempt.id];
+		const restore = { ids, request: { kind: 'restoreRecords' as const, ids } };
+		await s.offline.store.saveUnsent({ ...pending, records: [], amends: [changes([first, changed]), restore] });
+		await fireEvent.click(within(box).getByRole('button', { name: '知道了' }));
+		await settle();
+		expect(s.offline.of('c2', 1)?.amends).toEqual([changes([changed]), restore]);
+		expect(screen.getByRole('dialog', { name: /這 1 筆沒存進去/ }).textContent).toContain('△');
+	});
+
+	it.each(['只剩刪除', '沒有待傳'])('首頁清單原先%s，核對時另一頁記的那一次要另行提示', async (before) => {
+		const s = await openedTwo();
+		s.view.unmount();
+		const pending = { ...unsentOf('c2', '王教練的流程', 1), owner: 1 };
+		const ids = ['deleted'];
+		const amends = before === '只剩刪除' ? [{ ids, request: { kind: 'deleteRecords' as const, ids } }] : [];
+		const store = s.offline.store;
+		await store.saveUnsent({ ...pending, records: [], amends });
+		const update = store.updateUnsent;
+		store.updateUnsent = async (...args) => {
+			store.updateUnsent = update;
+			await store.saveUnsent({ ...pending, amends });
+			return update(...args);
+		};
+		s.changeRole('c2', lin.email, null);
+		render(Page, editorPage(null, { server: s.server, offline: store }).props);
+		await settle();
+		expect(s.offline.copyIds()).toContain('c2');
+		expect(s.offline.of('c2', 1)).toEqual(pending);
+		expect(screen.getByRole('dialog', { name: /這 1 筆沒存進去/ }).textContent).toContain('✓');
+	});
+
 	it('只剩刪除時說明原因，不開空表，保留獨立的沒存進去清單和別人的紀錄', async () => {
 		const s = await openedTwo();
 		s.view.unmount();

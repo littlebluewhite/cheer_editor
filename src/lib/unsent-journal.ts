@@ -6,6 +6,11 @@ import { settleRecordReplies, type RecordReply } from '#lib/record-replies.js';
 
 type Contents = Omit<UnsentRecords, 'flowId' | 'owner'>;
 
+interface Loss {
+	rows: DroppedRecord[];
+	confirm(current: () => boolean): Promise<Loss | null | 'retry'>;
+}
+
 /** 一個分頁打開一支流程時，按記錄的人核對裝置上的待傳操作。 */
 export class UnsentJournal {
 	#wrote: Map<string, string>;
@@ -26,15 +31,17 @@ export class UnsentJournal {
 		return new UnsentJournal(store, flowId, owner, pending);
 	}
 
-	static copyLoss(store: OfflineStore, copy: OfflineCopy | undefined, pending: UnsentRecords | undefined) {
-		if (!pending || (!pending.records.length && !pending.amends.length)) return null;
-		const journal = new UnsentJournal(store, pending.flowId, pending.owner, pending);
-		return journal.loss(copy?.flow as Flow | undefined, (copy?.records ?? []) as StoredAttempt[], pending);
+	static copyLoss(store: OfflineStore, flowId: string, owner: number, copy?: OfflineCopy, pending?: UnsentRecords) {
+		// 首頁清單讀完後別頁仍可能記一次，即使清單為空也要核對裝置。
+		const journal = new UnsentJournal(store, flowId, owner, pending);
+		return journal.loss(copy?.flow as Flow | undefined, (copy?.records ?? []) as StoredAttempt[],
+			pending ?? { flowName: copy?.name ?? '', records: [], amends: [], dropped: [] });
 	}
 
 	/** 刪除只隱藏那一次，救回時仍有最後的記號。只有救回 id 時才找原紀錄。 */
-	loss(flow: Flow | undefined, originals: StoredAttempt[], contents: Contents) {
+	loss(flow: Flow | undefined, originals: StoredAttempt[], contents: Contents, recorder = this.owner): Loss {
 		const pending = this.#keyed(contents);
+		const shown = unsentById(pending);
 		const rows = new Map(pending.records.map(({ row }) => [row.id, row]));
 		const deleted = new Set<string>();
 		for (const { request } of pending.amends) {
@@ -53,7 +60,24 @@ export class UnsentJournal {
 		}
 		return {
 			rows: [...rows.values()].filter(({ id }) => !deleted.has(id)),
-			confirm: () => this.save({ ...pending, records: [], amends: [] })
+			confirm: async (current) => {
+				await this.#writing;
+				let left: UnsentRecords = { ...pending, records: [], amends: [], dropped: [] };
+				const ok = await this.store.updateUnsent(this.flowId, this.owner, (now) => {
+					if (!current() || !now) return null;
+					const gone = new Set<string>();
+					for (const [id, value] of unsentById(now)) {
+						// 提示裡的新記號可能還沒存成功；裝置上仍是本頁上次存好的舊值才一起清。
+						if (value === shown.get(id) || value === this.#wrote.get(id)) gone.add(id);
+					}
+					left = mergeUnsent({ ...left, flowName: now.flowName, dropped: now.dropped }, now, gone);
+					return left;
+				}, recorder);
+				if (!ok || !current()) return 'retry';
+				if (!left.records.length && !left.amends.length) return null;
+				this.#wrote = unsentById(left);
+				return this.loss(flow, originals, left, recorder);
+			}
 		};
 	}
 
@@ -149,7 +173,12 @@ function unsentById(u: UnsentRecords): Map<string, string> {
 	const byId = new Map<string, unknown[]>();
 	const add = (id: string, x: unknown) => byId.set(id, [...(byId.get(id) ?? []), x]);
 	for (const r of u.records) add(r.record.attempt.id, r);
-	for (const a of u.amends) for (const id of a.ids) add(id, a);
+	// 同批裡別次的修改或移除，不會改變這一次。
+	for (const { ids, request } of u.amends) {
+		if (request.kind === 'changeRecords') {
+			for (const a of request.attempts as StoredAttempt[]) add(a.attempt.id, [request.kind, a]);
+		} else for (const id of ids) add(id, request.kind);
+	}
 	for (const d of u.dropped) add(d.id, d);
 	return new Map([...byId].map(([id, xs]) => [id, JSON.stringify(xs)]));
 }
