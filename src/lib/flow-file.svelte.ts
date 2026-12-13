@@ -18,7 +18,6 @@ import {
 	putRecords,
 	readFlowFile,
 	segmentSpans,
-	takeRecords,
 	totalSeconds,
 	writeFlowFile,
 	type Attempt,
@@ -35,7 +34,8 @@ import { DraftWriter } from '#lib/file/draft-writer.js';
 import { flowFileName, type FileSaver, type PickedFile, type SaveOutcome } from '#lib/file/save.js';
 import type { Editor } from '#lib/editor.svelte.js';
 import { MAX_CLOUD_AUDIO_BYTES, type MusicLibrary } from '#lib/music-library.svelte.js';
-import { copiesToDrop, myUnsent, unsentCount, type OfflineCopy } from '#lib/offline-store.js';
+import { OfflineCopies } from '#lib/offline-copies.js';
+import { myUnsent, unsentCount, type OfflineCopy } from '#lib/offline-store.js';
 import { cloudFailText, signedOutError, type CloudFlow } from '#lib/server-api.js';
 import { LOCAL, whatCanDo, type Abilities, type FlowSource } from '#lib/flow-source.js';
 import type { DroppedRecord } from '#lib/practice-rights.js';
@@ -52,11 +52,6 @@ import { m } from '#lib/paraglide/messages.js';
 const revokedText = (name: string) => m.file_revoked({ name });
 /** 流程被擁有者刪了回首頁時，黃條說的（#252）。byYou：我就是擁有者（在另一個分頁、另一台裝置刪的），寫「你（另一個分頁）」（#436 U145）。 */
 const deletedText = (name: string, byYou = false) => (byYou ? m.file_deleted_by_you : m.file_deleted)({ name });
-
-/** 伺服器拿到的雲端流程存成離線副本的樣子（時間之後填）。 */
-function copyOf(found: CloudFlow, name: string): Omit<OfflineCopy, 'savedAt' | 'openedAt'> {
-	return { flowId: found.id, name, role: found.role, step: found.step, flow: found.flow, records: found.records };
-}
 
 /** 上次那支是雲端流程時，記的是這個加流程的 id（#383；草稿 id 不會有冒號）。 */
 const CLOUD_LAST = 'cloud:';
@@ -439,6 +434,7 @@ export class FlowFile {
 
 	#closeCloud() {
 		this.cloud?.close();
+		this.#copies = null;
 		clearTimeout(this.#copyTimer);
 		if (this.#source.kind === 'link') this.#editor.session.readOnly = '';
 		this.#source = LOCAL;
@@ -534,7 +530,7 @@ export class FlowFile {
 		this.#start(flow, 'cloud', newDraftId(), music, null, !refresh);
 		const room = server.openRoom(id);
 		room.me = previous?.recorderId ?? owner ?? undefined;
-		const cloud = new CloudSteps(room, found.step, this.#editor.session, found.role, unsent, !!first);
+		const cloud = new CloudSteps(room, found.step, this.#editor.session, found.role, unsent, !!first, found.records);
 		if (newVersion) cloud.knownNewVersion();
 		this.#source = copy ? { kind: 'offline', id, steps: cloud, savedAt: copy.savedAt } : { kind: 'cloud', id, steps: cloud };
 		this.#rememberLast();
@@ -576,6 +572,7 @@ export class FlowFile {
 		// 從離線副本打開的：連上了就換成最新的
 		// 換上之前再問一次還開著這支（等的時候回首頁了就不換）
 		const stillOpen = () => this.cloud === cloud;
+		cloud.onaccepted = () => this.#saveCopyLater();
 		cloud.onback = () => {
 			if (this.#source.kind === 'offline' && this.cloud === cloud) void this.openCloud(id, true, stillOpen);
 		};
@@ -587,72 +584,18 @@ export class FlowFile {
 			const now = this.#source;
 			if (lost && 'steps' in now && now.id === id && now.steps !== cloud) this.#editor.session.notice = (lost === 1 ? m.cloud_replaced_lost_one : m.cloud_replaced_lost)({ count: lost });
 		};
-		await this.#keepCopy(
-			copy ?? { ...copyOf(found, flow.name), savedAt: Date.now(), openedAt: 0 },
-			copy || sameAudio ? undefined : audio,
-			stillOpen
-		);
-		if (sameAudio) this.#copyAudioIds = Object.keys(audio).sort().join();
+		this.#copies = new OfflineCopies(this.#editor);
+		await this.#copies.save({ found, audio, refresh, sameAudio });
 	}
 
-	/** 離線副本存進這台（打開時、開著時換成最新的）時，存的那幾個音樂檔：換了才再存音樂。 */
-	#copyAudioIds = '';
-	/** 開著時換成最新的：停手 1 秒才存。 */
+	#copies: OfflineCopies | null = null;
 	#copyTimer: ReturnType<typeof setTimeout> | undefined;
-
-	/**
-	 * 存一份離線副本（這次打開：最近打開的時間換成現在），再刪掉超過 5 支的（有沒傳紀錄的不刪）。
-	 * still：讀完這台的離線副本後還開著它（剛打開就被收回、被刪掉回首頁時，刪掉的那份不再存回來）。
-	 */
-	async #keepCopy(copy: OfflineCopy, audio: AudioBytes | undefined, still: () => boolean) {
-		const store = this.#editor.adapters.offline;
-		const copies = await store.copies();
-		if (!still()) return;
-		const openedAt = Math.max(Date.now(), ...copies.filter((c) => c.flowId !== copy.flowId).map((c) => c.openedAt + 1));
-		await store.saveCopy({ ...copy, openedAt }, audio);
-		if (audio) this.#copyAudioIds = Object.keys(audio).sort().join();
-		const all = [...copies.filter((c) => c.flowId !== copy.flowId), { ...copy, openedAt }];
-		for (const drop of copiesToDrop(all, await store.unsent())) await store.dropCopy(drop);
-	}
 
 	/** 開著的雲端流程改了（自己、別人的改動、紀錄）：停手 1 秒後把離線副本換成現在的樣子。 */
 	#saveCopyLater() {
 		clearTimeout(this.#copyTimer);
-		if (!this.cloud) return;
-		this.#copyTimer = setTimeout(() => void this.#saveCopyNow(), DRAFT_DELAY_MS);
-	}
-
-	/**
-	 * 離線副本換成現在的樣子：只在連著、沒有還沒送到的步時（不然記的第幾步對不上）；這台還沒傳的紀錄不放進去（另外存）。
-	 * 已經被擠掉的不再放回來。
-	 */
-	async #saveCopyNow() {
-		const { session, adapters, music } = this.#editor;
-		const source = this.#source;
-		if (source.kind !== 'cloud' || !session.flow || source.steps.offline || source.steps.unsent) return;
-		const { id, steps: cloud } = source;
-		const old = (await adapters.offline.copies()).find((c) => c.flowId === id);
-		if (!old || this.cloud !== cloud) return;
-		const { flow, records } = takeRecords(session.flow);
-		const unsent = new Set(cloud.unsentIds);
-		const by = cloud.practice.recordedBy;
-		const audioIds = flow.audio.map((a) => a.id).sort().join();
-		const audio = audioIds !== this.#copyAudioIds ? music.bytes(flow) : undefined;
-		await adapters.offline.saveCopy(
-			{
-				...old,
-				name: flow.name,
-				savedAt: Date.now(),
-				role: cloud.role,
-				step: cloud.seen,
-				flow,
-				records: records
-					.filter((r) => !unsent.has(r.attempt.id))
-					.map((r) => ({ ...r, by: by[r.attempt.id] || null, mine: !(r.attempt.id in by) }))
-			},
-			audio
-		);
-		if (audio) this.#copyAudioIds = audioIds;
+		const copies = this.#copies;
+		if (copies) this.#copyTimer = setTimeout(() => void copies.save(), DRAFT_DELAY_MS);
 	}
 
 	/** 最後一次用分享連結打開（openLink）：還在讀就換了連結，前一次讀到的不用。 */
