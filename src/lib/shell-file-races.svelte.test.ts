@@ -5,7 +5,7 @@ import { createFlow, readFlowFile, renameFlow, writeFlowFile } from '#lib/core';
 import type { SaveOutcome } from '#lib/file/save.js';
 import type { Shell } from '#lib/host.js';
 import { OPEN_FILE_FEATURE } from '#lib/shell-open-file.js';
-import { audioFlow, cloudEditor, fakeDraftStore, fakeHost, fakePendingInput, fakeSaver, fakeSettings, flush, testEditor } from '#lib/test-fakes.js';
+import { audioFlow, cloudEditor, fakeDecode, fakeDraftStore, fakeHost, fakePendingInput, fakeSaver, fakeSettings, flush, testEditor } from '#lib/test-fakes.js';
 import { flowOf } from '#lib/test-flows.js';
 
 const contest = () => flowOf(createFlow({ name: '全國賽', field: { strips: 9, layout: 'vertical' } }));
@@ -19,7 +19,7 @@ function later<T>() {
 }
 
 /** 會交檔（也會存小設定）的殼：held 是收著的檔；hand() 是「檔案」又交來一個、殼說 fileOpened；broken 時讀不到檔（拿的時候出錯）。 */
-function handShell(handed: { name: string; bytes: Uint8Array } | null = null, init: { broken?: boolean } = {}) {
+function handShell(handed: { name: string; bytes: Uint8Array; target?: string } | null = null, init: { broken?: boolean } = {}) {
 	let held = handed;
 	const listeners = new Set<() => void>();
 	const shell: Shell = {
@@ -31,7 +31,7 @@ function handShell(handed: { name: string; bytes: Uint8Array } | null = null, in
 				held = null;
 				throw new Error('read failed');
 			}
-			const r = held && { name: held.name, bytes: held.bytes.toBase64() };
+			const r = held && { ...held, bytes: held.bytes.toBase64() };
 			held = null;
 			return r;
 		},
@@ -44,7 +44,7 @@ function handShell(handed: { name: string; bytes: Uint8Array } | null = null, in
 	};
 	return {
 		shell,
-		hand(file: { name: string; bytes: Uint8Array }) {
+		hand(file: NonNullable<typeof handed>) {
 			held = file;
 			for (const l of listeners) l();
 		}
@@ -98,6 +98,51 @@ describe('存檔還沒好就換了流程（#385）', () => {
 });
 
 describe('兩個檔一前一後交來（#384）', () => {
+	it.each(['成功', '失敗'])('答應丟掉格子後第一個檔解碼%s，最後仍開第二個檔、存回它的原檔和草稿（#470）', async (result) => {
+		const decoding = later<void>();
+		const drafts = fakeDraftStore();
+		const first = fakeSaver();
+		const second = fakeSaver();
+		const { shell, hand } = handShell();
+		fakeHost({ shell });
+		const { editor, session } = testEditor(null, {
+			draftStore: drafts.store,
+			createSaver: (target) => target === 'b' ? second.saver : first.saver,
+			decode: async () => {
+				await decoding.promise;
+				if (result === '失敗') throw new Error('cannot decode');
+				return fakeDecode();
+			}
+		});
+		const disconnect = editor.file.connect();
+		await settle();
+		editor.file.create(practice());
+		const asked: (() => void)[] = [];
+		session.practiceLeave = (go) => void asked.push(go);
+		hand({ name: '練習用.cheer', target: 'a', bytes: writeFlowFile(audioFlow(), { a1: new Uint8Array([7]) }) });
+		await settle();
+		asked[0]();
+		await settle();
+		session.practiceLeave = null;
+		hand({ name: '全國賽.cheer', target: 'b', bytes: writeFlowFile(contest(), {}) });
+		await settle();
+		expect(session.flow?.name).toBe('練習');
+		expect(editor.file.handingFile).toBe(true);
+		decoding.resolve();
+		await settle();
+		expect(session.flow?.name).toBe('全國賽');
+		expect(asked).toHaveLength(1);
+		expect(editor.file.handingFile).toBe(false);
+		session.change(flowOf(renameFlow(session.flow!, '全國賽改')));
+		await editor.file.save();
+		await settle();
+		expect(first.saves).toHaveLength(0);
+		const saved = readFlowFile(second.saves[0]);
+		expect(saved.kind === 'ok' && saved.flow.name).toBe('全國賽改');
+		expect(drafts.latest()).toEqual(second.saves[0]);
+		disconnect();
+	});
+
 	it('App 打開時第一個檔還在問草稿、又交來第二個：問完都開得了，之後照常存草稿', async () => {
 		const drafts = fakeDraftStore();
 		const a = { name: '全國賽.cheer', bytes: writeFlowFile(contest(), {}) };
@@ -152,7 +197,7 @@ describe('還在問「丟掉修改」時又交來一個檔（#384 審查）', ()
 	it('第一個檔還在問：第二個等它問完才問，第一個按取消後第二個照樣問、丟掉才開', async () => {
 		const { shell, hand } = handShell();
 		fakeHost({ shell });
-		const { editor, session } = testEditor(null);
+		const { editor, session } = testEditor(null, { createSaver: () => fakeSaver('cancelled').saver });
 		const disconnect = editor.file.connect();
 		await settle();
 		editor.file.create(practice());
@@ -162,6 +207,10 @@ describe('還在問「丟掉修改」時又交來一個檔（#384 審查）', ()
 		expect(editor.file.askingToOpen).toBe(true);
 		hand({ name: '區賽.cheer', bytes: writeFlowFile(flowOf(createFlow({ name: '區賽', field: { strips: 9, layout: 'vertical' } })), {}) });
 		await settle();
+		await editor.file.answer('save');
+		await settle();
+		expect(editor.file.askingToOpen).toBe(true);
+		expect(editor.file.handingFile).toBe(true);
 		await editor.file.answer('cancel');
 		await settle();
 		expect(session.flow?.name).toBe('練習二');
@@ -199,19 +248,50 @@ describe('交檔時還有沒存的東西（#384）', () => {
 		const disconnect = editor.file.connect();
 		await settle();
 		await editor.file.open(new File([writeFlowFile(practice(), {}).slice()], '練習.cheer'));
-		const asked: (() => void)[] = [];
-		session.practiceLeave = (go) => void asked.push(go);
-		const file = { name: '全國賽.cheer', bytes: writeFlowFile(contest(), {}) };
-		hand(file);
+		session.change(flowOf(renameFlow(session.flow!, '練習二')));
+		const asked: { go: () => void; stay: () => void }[] = [];
+		session.practiceLeave = (go, stay) => void asked.push({ go, stay: stay! });
+		hand({ name: '練習用.cheer', bytes: writeFlowFile(audioFlow(), {}) });
+		await settle();
+		hand({ name: '全國賽.cheer', bytes: writeFlowFile(contest(), {}) });
 		await settle();
 		expect(asked).toHaveLength(1);
-		expect(session.flow?.name).toBe('練習');
-		// 按取消（不叫 go）：不開；再交一次、這次丟掉格子：才開
-		hand(file);
+		expect(editor.file.handingFile).toBe(true);
+		expect(editor.file.asking).toBe(false);
+		asked[0].stay();
 		await settle();
-		asked[1]();
+		expect(asked).toHaveLength(2);
+		asked[0].go();
+		await settle();
+		expect(session.flow?.name).toBe('練習二');
+		expect(editor.file.asking).toBe(false);
+		asked[1].go();
+		await settle();
+		expect(editor.file.askingToOpen).toBe(true);
+		await editor.file.answer('discard');
 		await settle();
 		expect(session.flow?.name).toBe('全國賽');
+		expect(editor.file.handingFile).toBe(false);
+		disconnect();
+	});
+
+	it('已經換到別支流程，先前的丟掉格子回答不能再開舊檔', async () => {
+		const { shell, hand } = handShell();
+		fakeHost({ shell });
+		const { editor, session } = testEditor(null);
+		const disconnect = editor.file.connect();
+		await settle();
+		editor.file.create(practice());
+		let discard!: () => void;
+		session.practiceLeave = (go) => void (discard = go);
+		hand({ name: '全國賽.cheer', bytes: writeFlowFile(contest(), {}) });
+		await settle();
+		session.practiceLeave = null;
+		editor.file.create(audioFlow());
+		discard();
+		await settle();
+		expect(session.flow?.name).toBe('練習用');
+		expect(editor.file.handingFile).toBe(false);
 		disconnect();
 	});
 
@@ -240,11 +320,12 @@ describe('交檔時還有沒存的東西（#384）', () => {
 		await settle();
 		expect(asked).toHaveLength(1);
 		expect(session.flow?.name).toBe(audioFlow().name);
+		expect(session.notice).toContain('有音樂檔讀不出來');
 		disconnect();
 	});
 
-	it('丟掉一張全上表後重開、解碼時又開了另一張改了格子：那張也先問', async () => {
-		let decoding = later<void>();
+	it('丟掉一張全上表後接續開檔、解碼時又開了另一張改了格子：那張也先問', async () => {
+		const decoding = later<void>();
 		const { shell, hand } = handShell();
 		fakeHost({ shell });
 		const { editor, session } = testEditor(null, {
@@ -256,13 +337,10 @@ describe('交檔時還有沒存的東西（#384）', () => {
 		const disconnect = editor.file.connect();
 		await settle();
 		await editor.file.open(new File([writeFlowFile(practice(), {}).slice()], '練習.cheer'));
-		hand({ name: '練習用.cheer', bytes: writeFlowFile(audioFlow(), { a1: new Uint8Array([7, 7]) }) });
-		await settle();
 		const first: (() => void)[] = [];
 		session.practiceLeave = (go) => void first.push(go);
-		decoding.resolve();
+		hand({ name: '練習用.cheer', bytes: writeFlowFile(audioFlow(), { a1: new Uint8Array([7, 7]) }) });
 		await settle();
-		decoding = later<void>();
 		session.practiceLeave = null;
 		first[0]();
 		await settle();
@@ -279,9 +357,11 @@ describe('交檔時還有沒存的東西（#384）', () => {
 		const decoding = later<void>();
 		const { shell, hand } = handShell();
 		fakeHost({ shell });
+		const pendingInput = fakePendingInput();
 		const s = await cloudEditor(
 			{},
 			{
+				pendingInput,
 				decode: async () => {
 					await decoding.promise;
 					throw new Error('cannot decode');
@@ -294,13 +374,36 @@ describe('交檔時還有沒存的東西（#384）', () => {
 		hand({ name: '練習用.cheer', bytes: writeFlowFile(audioFlow(), { a1: new Uint8Array([7, 7]) }) });
 		await settle();
 		s.state.holdRoom = true;
-		s.session.ask.send({ name: 'renameFlow', args: ['區賽'] });
-		expect(s.editor.file.cloud!.unsent).toBe(1);
+		pendingInput.pending = true;
+		pendingInput.onflush = () => s.session.ask.send({ name: 'renameFlow', args: ['區賽'] });
 		decoding.resolve();
 		await settle();
 		expect(s.session.flow!.name).toBe('區賽');
 		expect(s.session.flow!.name).not.toBe(name);
 		expect(s.editor.file.cloud!.unsent).toBe(1);
+		expect(s.session.notice).toContain('送到了再打開「練習用.cheer」一次');
+		s.releaseRoom();
+		await settle();
+		expect(s.editor.file.cloud?.unsent).toBe(0);
+		expect(s.session.flow?.name).toBe('區賽');
+		disconnect();
+	});
+
+	it('只有成功率紀錄尚未送到，不擋下交來的檔', async () => {
+		const { shell, hand } = handShell();
+		fakeHost({ shell });
+		const s = await cloudEditor();
+		const disconnect = s.editor.file.connect();
+		await settle();
+		s.state.holdRoom = true;
+		s.session.recordAsk().send({
+			name: 'recordAttempt',
+			args: ['x1', { date: '2026-11-04', who: 'g1', practice: 'drill', whole: true, marks: { p1: '✓' } }]
+		});
+		expect(s.editor.file.cloud?.unsentCount).toBe(1);
+		hand({ name: '全國賽.cheer', bytes: writeFlowFile(contest(), {}) });
+		await settle();
+		expect(s.session.flow?.name).toBe('全國賽');
 		disconnect();
 	});
 });
@@ -428,7 +531,8 @@ describe('殼讀不到交來的檔（#384）', () => {
 	});
 
 	it('App 開著時殼讀不到：說打不開，原本那支不動', async () => {
-		const { shell, hand } = handShell(null, { broken: true });
+		const init = { broken: true };
+		const { shell, hand } = handShell(null, init);
 		fakeHost({ shell });
 		const { editor, session } = testEditor(null);
 		const disconnect = editor.file.connect();
@@ -439,6 +543,10 @@ describe('殼讀不到交來的檔（#384）', () => {
 		await settle();
 		expect(session.flow?.name).toBe('練習');
 		expect(session.notice).not.toBe('');
+		init.broken = false;
+		hand({ name: '全國賽.cheer', bytes: writeFlowFile(contest(), {}) });
+		await settle();
+		expect(session.flow?.name).toBe('全國賽');
 		disconnect();
 	});
 });
