@@ -53,7 +53,7 @@ describe('App 裡的離線存放', () => {
 
 	it('離線副本存了列得出來（不帶音樂）、音樂另外拿、沒給音樂時音樂不動、刪得掉', async () => {
 		const { fake, store: s } = store('離線副本存了列得出來、音樂另外一個一個拿、刪得掉');
-		await s.saveCopy(copy(1767225600000, 3), { a1: new Uint8Array([1, 2, 3]) });
+		expect(await s.saveCopy(copy(1767225600000, 3), { a1: new Uint8Array([1, 2, 3]) })).toBe('saved');
 		expect(await s.copies()).toEqual([copy(1767225600000, 3)]);
 		expect(await s.copyAudio('c1')).toEqual({ a1: new Uint8Array([1, 2, 3]) });
 		await s.saveCopy(copy(1767225700000, 4));
@@ -94,8 +94,16 @@ describe('App 裡的離線存放', () => {
 
 	it('殼存不了：跟網頁版一樣不丟錯（只是沒存到）', async () => {
 		const { store: s } = store('不像流程 id、音樂 id 的不存');
-		await s.saveCopy({ ...copy(0, 0), flowId: '../x' } as OfflineCopy);
+		expect(await s.saveCopy({ ...copy(0, 0), flowId: '../x' } as OfflineCopy)).toBe('failed');
 		expect(await s.copies()).toEqual([]);
+	});
+
+	it.each(['copyAudioKeep', 'copyAudioSave'])('殼存好編排但 %s 失敗，回報音樂不完整', async (failure) => {
+		const s = shellOfflineStore({ send: async (name: string) => {
+			if (name === failure) throw new Error('quota');
+			return null;
+		} } as Shell);
+		expect(await s.saveCopy(copy(0, 0), { a1: new Uint8Array([1]) })).toBe('incomplete');
 	});
 
 	it('殼讀不到（殼回錯）：當作沒有，打開流程、首頁不會卡住', async () => {

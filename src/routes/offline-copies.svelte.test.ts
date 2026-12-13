@@ -3,10 +3,11 @@
 // 伺服器、離線存放換成測試共用的假的（fakeServer 的 network() 換網路，fakeOfflineStore 存在記憶體）；瀏覽器的有沒有網路用 testEditor 的 net。
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadSegmentAudio, writeFlowFile, type StoredAttempt } from '#lib/core';
+import { addSegment, loadSegmentAudio, writeFlowFile, type StoredAttempt } from '#lib/core';
 import { NARROW_SCREEN } from '#lib/editor-layout.js';
 import { localDate } from '#lib/local-date.js';
 import type { UnsentRecords } from '#lib/offline-store.js';
+import { shellOfflineStore } from '#lib/shell-offline.js';
 import type { Me } from '#lib/server-api.js';
 import { editorPage, fakeDraftStore, fakeOfflineStore, fakeServer, flush, type FakeCloudFlow } from '#lib/test-fakes.js';
 import { flowOf, libSample } from '#lib/test-flows.js';
@@ -77,6 +78,108 @@ afterEach(() => {
 	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
 	vi.useRealTimers();
+});
+
+/** App 殼照流程分開存，指定的音樂第一次寫不進去。 */
+function appCopies(failOnce: string, failFlow = 'c1') {
+	const copies = new Map<string, unknown>();
+	const songs = new Map<string, Map<string, string>>();
+	const writes: string[] = [];
+	const shell = shellOfflineStore({
+		inApp: true,
+		can: () => true,
+		on: () => () => {},
+		async send(name, body) {
+			if (name === 'copyList') return [...copies.values()];
+			const { flowId, audioId, bytes, ids, value } = body as { flowId: string; audioId: string; bytes: string; ids: string[]; value: unknown };
+			const audio = songs.get(flowId) ?? new Map<string, string>();
+			songs.set(flowId, audio);
+			if (name === 'copySave') copies.set(flowId, value);
+			if (name === 'copyAudioKeep') for (const id of audio.keys()) if (!ids.includes(id)) audio.delete(id);
+			if (name === 'copyAudioList') return [...audio.keys()];
+			if (name === 'copyAudioLoad') return audio.get(audioId);
+			if (name === 'copyAudioSave') {
+				writes.push(audioId);
+				if (flowId === failFlow && audioId === failOnce) {
+					failOnce = '';
+					throw new Error('quota');
+				}
+				audio.set(audioId, bytes);
+			}
+			return null;
+		}
+	});
+	const offline = fakeOfflineStore();
+	const { copies: list, copyAudio, saveCopy } = shell;
+	Object.assign(offline.store, { copies: list, copyAudio, saveCopy });
+	return { ...offline, writes };
+}
+
+describe('App 離線副本的音樂', () => {
+	it('兩支流程用相同音樂 id，第二支沒存好，斷網重開提示缺音樂，連回後補自己的歌', async () => {
+		const one = cloudFlow('c1', '流程1', 'owner', { a1: new Uint8Array([1]) });
+		const two = cloudFlow('c2', '流程2', 'owner', { a1: new Uint8Array([2]) });
+		for (const f of [one, two]) f.flow = flowOf(loadSegmentAudio(f.flow, 's1', '主歌.mp3'));
+		const offline = appCopies('a1', 'c2');
+		const s = home([one, two], offline);
+		await settle();
+		await openFromHome('流程1');
+		await goHome();
+		await openFromHome('流程2');
+		await goHome();
+		const o = await reloadOffline(s);
+		await openFromHome('流程2');
+		const segment = () => screen.getByRole('button', { name: /^音樂 1/ }).textContent;
+		expect(segment()).toContain('找不到音樂');
+		await network(o, 'online');
+		expect(segment()).not.toContain('找不到音樂');
+		expect(await offline.store.copyAudio('c1')).toEqual(one.audio);
+		expect(await offline.store.copyAudio('c2')).toEqual(two.audio);
+	});
+
+	it.each(['改名', '換歌'])('其中一首存不了仍保留其他首，%s時只補最新編排需要的音樂', async (change) => {
+		const f = cloudFlow('c1', '流程1', 'recorder', { a1: new Uint8Array([1]), a2: new Uint8Array([2]) });
+		f.flow = flowOf(loadSegmentAudio(f.flow, 's1', '主歌.mp3'));
+		f.flow = flowOf(loadSegmentAudio(flowOf(addSegment(f.flow, 'music')), 's2', '副歌.mp3'));
+		const offline = appCopies('a1');
+		const s = home([f], offline);
+		await settle();
+		await openFromHome('流程1');
+		expect(await offline.store.copyAudio('c1')).toEqual({ a2: new Uint8Array([2]) });
+		vi.useFakeTimers();
+		const owner = s.joinAs('c1', wang.email);
+		if (change === '改名') owner.step({ name: 'renameFlow', args: ['全國賽'] });
+		else owner.step({ name: 'updateSegment', args: ['s1', { audioId: 'a2' }] });
+		await vi.advanceTimersByTimeAsync(1100);
+		vi.useRealTimers();
+		await settle();
+		expect(await offline.store.copyAudio('c1')).toEqual(change === '改名' ? f.audio : { a2: new Uint8Array([2]) });
+	});
+
+	it.each(['失敗', '成功'])('第一次寫音樂%s，改名後斷網重開能播，已存好的不重寫', async (first) => {
+		const f = cloudFlow('c1', '流程1', 'recorder', { a1: new Uint8Array([5, 1]) });
+		f.flow = flowOf(loadSegmentAudio(f.flow, 's1', '主歌.mp3'));
+		const offline = appCopies(first === '失敗' ? 'a1' : '');
+		const s = home([f], offline);
+		await settle();
+		await openFromHome('流程1');
+		expect(await offline.store.copies()).toMatchObject([{ name: '流程1' }]);
+		expect(await offline.store.copyAudio('c1')).toEqual(first === '失敗' ? {} : f.audio);
+		vi.useFakeTimers();
+		s.joinAs('c1', wang.email).step({ name: 'renameFlow', args: ['全國賽'] });
+		await vi.advanceTimersByTimeAsync(1100);
+		vi.useRealTimers();
+		await settle();
+		expect(await offline.store.copies()).toMatchObject([{ name: '全國賽' }]);
+		expect(await offline.store.copyAudio('c1')).toEqual(f.audio);
+		expect(offline.writes).toEqual(first === '失敗' ? ['a1', 'a1'] : ['a1']);
+		await goHome();
+		const o = await reloadOffline(s);
+		await openFromHome('全國賽');
+		expect(screen.getByRole('button', { name: /^音樂 1/ }).textContent).not.toContain('找不到音樂');
+		await fireEvent.click(screen.getByRole('button', { name: '播放' }));
+		expect(o.page.editor.playback.playing).toBe(true);
+	});
 });
 
 describe('打開過的雲端流程這台留一份', () => {

@@ -35,6 +35,7 @@ import { DraftWriter } from '#lib/file/draft-writer.js';
 import { flowFileName, type FileSaver, type PickedFile, type SaveOutcome } from '#lib/file/save.js';
 import type { Editor } from '#lib/editor.svelte.js';
 import { MAX_CLOUD_AUDIO_BYTES, type MusicLibrary } from '#lib/music-library.svelte.js';
+import { OfflineAudio } from '#lib/offline-audio.js';
 import { copiesToDrop, myUnsent, unsentCount, type OfflineCopy } from '#lib/offline-store.js';
 import { cloudFailText, signedOutError, type CloudFlow } from '#lib/server-api.js';
 import { LOCAL, whatCanDo, type Abilities, type FlowSource } from '#lib/flow-source.js';
@@ -587,16 +588,17 @@ export class FlowFile {
 			const now = this.#source;
 			if (lost && 'steps' in now && now.id === id && now.steps !== cloud) this.#editor.session.notice = (lost === 1 ? m.cloud_replaced_lost_one : m.cloud_replaced_lost)({ count: lost });
 		};
+		this.#copyAudio = new OfflineAudio();
 		await this.#keepCopy(
 			copy ?? { ...copyOf(found, flow.name), savedAt: Date.now(), openedAt: 0 },
-			copy || sameAudio ? undefined : audio,
+			audio,
+			!!copy || sameAudio,
 			stillOpen
 		);
-		if (sameAudio) this.#copyAudioIds = Object.keys(audio).sort().join();
 	}
 
 	/** 離線副本存進這台（打開時、開著時換成最新的）時，存的那幾個音樂檔：換了才再存音樂。 */
-	#copyAudioIds = '';
+	#copyAudio = new OfflineAudio();
 	/** 開著時換成最新的：停手 1 秒才存。 */
 	#copyTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -604,13 +606,12 @@ export class FlowFile {
 	 * 存一份離線副本（這次打開：最近打開的時間換成現在），再刪掉超過 5 支的（有沒傳紀錄的不刪）。
 	 * still：讀完這台的離線副本後還開著它（剛打開就被收回、被刪掉回首頁時，刪掉的那份不再存回來）。
 	 */
-	async #keepCopy(copy: OfflineCopy, audio: AudioBytes | undefined, still: () => boolean) {
+	async #keepCopy(copy: OfflineCopy, audio: AudioBytes, knownOnDevice: boolean, still: () => boolean) {
 		const store = this.#editor.adapters.offline;
 		const copies = await store.copies();
 		if (!still()) return;
 		const openedAt = Math.max(Date.now(), ...copies.filter((c) => c.flowId !== copy.flowId).map((c) => c.openedAt + 1));
-		await store.saveCopy({ ...copy, openedAt }, audio);
-		if (audio) this.#copyAudioIds = Object.keys(audio).sort().join();
+		if (!(await this.#copyAudio.save(store, { ...copy, openedAt }, () => audio, knownOnDevice))) return;
 		const all = [...copies.filter((c) => c.flowId !== copy.flowId), { ...copy, openedAt }];
 		for (const drop of copiesToDrop(all, await store.unsent())) await store.dropCopy(drop);
 	}
@@ -636,9 +637,8 @@ export class FlowFile {
 		const { flow, records } = takeRecords(session.flow);
 		const unsent = new Set(cloud.unsentIds);
 		const by = cloud.practice.recordedBy;
-		const audioIds = flow.audio.map((a) => a.id).sort().join();
-		const audio = audioIds !== this.#copyAudioIds ? music.bytes(flow) : undefined;
-		await adapters.offline.saveCopy(
+		await this.#copyAudio.save(
+			adapters.offline,
 			{
 				...old,
 				name: flow.name,
@@ -650,9 +650,8 @@ export class FlowFile {
 					.filter((r) => !unsent.has(r.attempt.id))
 					.map((r) => ({ ...r, by: by[r.attempt.id] || null, mine: !(r.attempt.id in by) }))
 			},
-			audio
+			() => music.bytes(flow)
 		);
-		if (audio) this.#copyAudioIds = audioIds;
 	}
 
 	/** 最後一次用分享連結打開（openLink）：還在讀就換了連結，前一次讀到的不用。 */

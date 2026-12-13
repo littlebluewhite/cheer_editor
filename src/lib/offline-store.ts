@@ -54,6 +54,9 @@ export interface SignedInHere {
 	cloudIds: string[];
 }
 
+/** 編排和指定音樂都存好、編排存好但音樂沒存齊、編排沒存好。 */
+export type CopySaveResult = 'saved' | 'incomplete' | 'failed';
+
 export interface OfflineStore {
 	/** 每支流程這台還沒傳的（和沒存進去的清單），不照順序。讀不到是空的。 */
 	unsent(): Promise<UnsentRecords[]>;
@@ -77,7 +80,7 @@ export interface OfflineStore {
 	/** 一支離線副本的音樂（audio id → 位元組）。 */
 	copyAudio(flowId: string): Promise<AudioBytes>;
 	/** 存一支離線副本，蓋掉舊的；audio 沒給是音樂不動。 */
-	saveCopy(copy: OfflineCopy, audio?: AudioBytes): Promise<void>;
+	saveCopy(copy: OfflineCopy, audio?: AudioBytes): Promise<CopySaveResult>;
 	/** 刪掉一支離線副本（和它的音樂）。 */
 	dropCopy(flowId: string): Promise<void>;
 	/** 登出：離線副本、這台登入的是誰都清掉（還沒傳的紀錄不動）。 */
@@ -335,9 +338,14 @@ export function createIndexedDbOfflineStore(): OfflineStore {
 		async saveCopy(copy, audio) {
 			try {
 				await run(COPIES, 'readwrite', (s) => s.put(storedCopy(copy), copy.flowId));
-				if (audio) await run(COPY_AUDIO, 'readwrite', (s) => s.put(audio, copy.flowId));
 			} catch {
-				// 存不了（空間不夠）：這支就沒有離線副本
+				return 'failed';
+			}
+			try {
+				if (audio) await run(COPY_AUDIO, 'readwrite', (s) => s.put(audio, copy.flowId));
+				return 'saved';
+			} catch {
+				return 'incomplete';
 			}
 		},
 		async dropCopy(flowId) {
