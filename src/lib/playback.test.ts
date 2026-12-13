@@ -585,6 +585,8 @@ describe('播放：慢速、重複', () => {
 		playback.setB();
 		expect(playback.range).toEqual({ a: 6.4, b: expect.closeTo(9.6, 6) });
 		expect(playback.repeat).toBe(true);
+		expect(playback.playing).toBe(false);
+		expect(playback.sec).toBeCloseTo(9.7);
 		playback.seek(8.2); // 3-5&
 		playback.play();
 		const t0 = engine.clicks[0].when;
@@ -596,17 +598,82 @@ describe('播放：慢速、重複', () => {
 		expect(position()).toBe('音樂 1 3-1');
 	});
 
-	it('播放中按 B：馬上跳回 A 開始重複（B 吸到後面那一拍也一樣）', () => {
-		const { playback, position } = setup();
-		playback.seek(3.3); // 2-1 再過一點
+	it.each([-500, 0, 500])('播放中按 B：只從 A 起播，完整播兩次（延遲校正 %i ms）', (latency) => {
+		const { playback, engine, frames } = setup(flowOf(loadSegmentAudio(sample(), 's1', 'test.mp3')));
+		playback.setLatency(latency);
+		playback.setRepeatCount(2);
+		playback.setRepeatPause(3);
+		playback.seek(3.3);
 		playback.setA();
 		playback.play();
-		playback.seek(6.3); // 2-8&，B 吸到 3-1，在播放頭後面
+		const step = (time: number) => {
+			engine.time = engine.audible = time;
+			frames.step();
+		};
+		step(engine.clips[0].when + 3 + latency / 1000);
+		expect(playback.sec).toBeCloseTo(6.3);
+
+		// stopAll 會清掉排程，連排過又取消的短音也要檢查。
+		const clips = vi.spyOn(engine, 'playClip');
 		playback.setB();
 		expect(playback.range).toEqual({ a: 3.2, b: expect.closeTo(6.4, 6) });
-		expect(playback.playing).toBe(true);
-		expect(position()).toBe('音樂 1 2-1');
-		expect(playback.startSec).toBeCloseTo(3.2, 6);
+		expect(playback.repeat).toBe(true);
+		expect(playback.sec).toBeCloseTo(3.2);
+		expect(playback.startSec).toBeCloseTo(3.2);
+		expect.soft(playback.repeatPass).toBe(1);
+		expect.soft(clips.mock.calls.map(([, , offset]) => offset)).toEqual([3.2]);
+
+		const start = engine.clips[0].when;
+		step(start + 3.95);
+		expect(playback.waitSeconds).toBeGreaterThan(0);
+		expect(playback.repeatPass).toBe(1);
+		expect(engine.clips).toHaveLength(2);
+		expect(engine.clips[1].when).toBeCloseTo(start + 6.2);
+		for (const clip of engine.clips) {
+			expect(clip.offset).toBeCloseTo(3.2);
+			expect(clip.duration).toBeCloseTo(3.2);
+		}
+		step(start + 6.2 + latency / 1000);
+		expect(playback.sec).toBeCloseTo(3.2);
+		expect(playback.repeatPass).toBe(2);
+		expect(playback.waitSeconds).toBe(0);
+		step(start + 9.4 + Math.max(0, latency / 1000));
+		expect(playback.playing).toBe(false);
+		expect(playback.sec).toBeCloseTo(6.4);
+		expect(playback.waitSeconds).toBe(0);
+	});
+
+	it('播放中按 B：還沒有 A 或 B 吸到 A 都不改變播放', () => {
+		const { playback, engine } = setup();
+		playback.seek(3.3);
+		playback.play();
+		const scheduled = engine.clicks;
+		playback.setB();
+		expect(playback.range).toBeNull();
+		playback.setA();
+		playback.setB();
+		expect(playback.range).toEqual({ a: 3.2, b: null });
+		expect(playback.repeat).toBe(false);
+		expect(engine.clicks).toBe(scheduled);
+	});
+
+	it('跨段重複時按 B 吸回原處：倒數時回 A 算下一次，還沒到 B 則沿用當次', () => {
+		const { playback, engine, frames } = setup();
+		playback.setRange(25.2, 26);
+		playback.setRepeatCount(2);
+		playback.setRepeatPause(3);
+		playback.play();
+		engine.time = engine.audible = engine.clicks[0].when + 0.9;
+		frames.step();
+		expect(playback.waitSeconds).toBe(3);
+		playback.setB();
+		expect(playback.repeatPass).toBe(2);
+		expect(playback.waitSeconds).toBe(0);
+		expect(playback.sec).toBeCloseTo(25.2);
+		playback.seek(25.99);
+		playback.setB();
+		expect(playback.repeatPass).toBe(2);
+		expect(playback.sec).toBeCloseTo(25.2);
 	});
 
 	it('播放中拖範圍：吸到的整拍沒變就不重排聲音（拖的時候不會一直斷）', () => {
@@ -615,6 +682,7 @@ describe('播放：慢速、重複', () => {
 		playback.play();
 		const scheduled = engine.clicks;
 		playback.setRange(3.25, 6.45);
+		playback.dragRangeEnd('b')(6.45);
 		expect(engine.clicks).toBe(scheduled);
 	});
 

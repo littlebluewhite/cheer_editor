@@ -8,8 +8,6 @@ import {
 	bookmarkOfRange,
 	bookmarkSeconds,
 	firstBeatPreview,
-	playbackPlan,
-	playStartSec,
 	rangeEnd,
 	rangeSeconds,
 	resumeSec,
@@ -26,7 +24,7 @@ import {
 	type RepeatRange
 } from '#lib/core';
 import type { AudioEngine } from '#lib/audio/engine.js';
-import { createPlayer, outsideRepeat, repeatLoop, type Player, type StartIntent } from '#lib/audio/player.js';
+import { createPlayer, outsideRepeat, type Player, type StartIntent } from '#lib/audio/player.js';
 import type { RangeFate, SessionPlayback } from '#lib/editor-session.svelte.js';
 import { loadReturnOnStop, MAX_LATENCY_MS, saveReturnOnStop } from '#lib/local-settings.js';
 import { host } from '#lib/host.js';
@@ -267,21 +265,17 @@ export class Playback implements SessionPlayback {
 		const f = this.#flow();
 		if (!f?.segments.length) return;
 		const span = this.#activeRange();
-		let fromSec = span ? this.#sec : playStartSec(f, this.#sec);
-		// 重複開著只在範圍裡播：播放頭、起播點在外面就是 A
-		if (span && outsideRepeat(span, fromSec)) fromSec = span.a;
 		if (span && outsideRepeat(span, this.#startSec)) this.#startSec = span.a;
 		const player = this.#getPlayer();
-		player.start(playbackPlan(f, fromSec, span?.b), {
-			fromSec,
+		const fromSec = player.startFlow(f, {
+			fromSec: this.#sec,
 			intent,
 			range: span ? this.#range : null,
 			latencyMs: this.#delayMs,
 			repeatCount: this.#repeatCount,
 			repeatPauseSec: this.#repeatPauseSec,
 			metronome: this.#metronome,
-			rate: this.#rate,
-			loop: span ? repeatLoop(f, span.a, span.b) : undefined
+			rate: this.#rate
 		});
 		this.#repeatPass = player.repeatPass;
 		this.#transport = player.playing ? 'playing' : 'stopped';
@@ -468,8 +462,7 @@ export class Playback implements SessionPlayback {
 	setB() {
 		const f = this.#flow();
 		if (!f || !this.#range) return;
-		if (!this.#setRange(f, { a: this.#range.a, b: rangeEnd(f, this.#sec) })) return;
-		if (this.#playing) this.seek(this.range!.a);
+		this.#setRange(f, { a: this.#range.a, b: rangeEnd(f, this.#sec) }, 'setB');
 	}
 
 	/** A 按得下去：有段，播放頭最近的整拍不是流程結尾。 */
@@ -554,12 +547,16 @@ export class Playback implements SessionPlayback {
 	}
 
 	/** 換成這個範圍、打開重複；不到一格就不動，回傳 false。 */
-	#setRange(f: Flow, range: RepeatRange): boolean {
+	#setRange(f: Flow, range: RepeatRange, intent: 'play' | 'setB' = 'play'): boolean {
 		if (!rangeSeconds(f, range)?.b) return false;
 		// 拖的時候每動一下都會叫；吸到的整拍沒變就不重排聲音
-		if (this.#repeat && samePosition(this.#range?.a, range.a) && samePosition(this.#range?.b, range.b)) return true;
-		this.#range = range;
-		this.#setRepeatOn(true);
+		const same = this.#repeat && samePosition(this.#range?.a, range.a) && samePosition(this.#range?.b, range.b);
+		if (!same) this.#range = range;
+		this.#repeat = true;
+		if (this.#playing) {
+			if (intent === 'setB') this.#playFromHead(intent);
+			else if (!same) this.#run();
+		}
 		return true;
 	}
 
