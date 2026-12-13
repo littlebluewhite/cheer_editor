@@ -505,9 +505,6 @@ export class FlowFile {
 		const audio = copy
 			? await store.copyAudio(id)
 			: await this.#cloudAudio(fromServer, (audioId) => (have[audioId] ? Promise.resolve(have[audioId]) : server.audioBytes(id, audioId)));
-		// 音樂跟離線副本存著的一樣：存離線副本時音樂不動
-		const sameAudio =
-			!!fromCopy && !copy && fromServer.audio.length === Object.keys(have).length && fromServer.audio.every((a) => a.id in have);
 		// App 打開時先開離線副本（first）：不等音樂解碼好，先畫場地（#379）
 		const music = first ? this.#editor.musicLater(audio).music : await this.#editor.readMusic(audio);
 		// 讀完音樂才讀這台存著的：等的時候別的分頁記的也拿到
@@ -585,7 +582,7 @@ export class FlowFile {
 			if (lost && 'steps' in now && now.id === id && now.steps !== cloud) this.#editor.session.notice = (lost === 1 ? m.cloud_replaced_lost_one : m.cloud_replaced_lost)({ count: lost });
 		};
 		this.#copies = new OfflineCopies(this.#editor);
-		await this.#copies.save({ found, audio, refresh, sameAudio });
+		await this.#copies.save({ found, audio, refresh, loaded: fromCopy ? have : undefined });
 	}
 
 	#copies: OfflineCopies | null = null;

@@ -229,6 +229,7 @@ export function fakeOfflineStore(init: { unsent?: UnsentRecords[]; volatile?: bo
 		async saveCopy(copy, bytes) {
 			copies.set(copy.flowId, storedCopy(copy));
 			if (bytes) audio.set(copy.flowId, structuredClone(bytes));
+			return 'saved';
 		},
 		async dropCopy(flowId) {
 			copies.delete(flowId);
